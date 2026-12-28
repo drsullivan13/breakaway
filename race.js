@@ -1145,7 +1145,10 @@ export function race(saved, start = "rolling") {
       // Reuse the traffic scan. Count depth along the wind direction
       // and weight neighbouring files most strongly about a metre away.
       if (sheltering && miss < flankReach) {
-        const overlap = Math.min(1, d - 1);
+        // A wheel coming alongside loses the last metre of shelter
+        // progressively, with zero slope at both ends of the transition.
+        const tail = d - 1;
+        const overlap = tail >= 1 ? 1 : tail * tail * (3 - 2 * tail);
         if (miss < 1.1) {
           const reduction = shelter(d, miss) * overlap;
           draft = Math.max(draft, reduction);

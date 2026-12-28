@@ -111,3 +111,38 @@ for (const wind of [-1, 0, 1]) {
   }
 }
 console.log("Moving-wheel shelter matches the starting formation at 8–144 Hz");
+
+// Follow a wheel out into clean air, then pass it at a safe separation.
+// Check both sides against actual race drag and the watts shown on Radio.
+function passingDraft(side, offset, gap) {
+  const sim = race();
+  const leader = sim.group[8];
+  sim.direct = true;
+  sim.group.splice(0, sim.group.length, leader, sim.p);
+  Object.assign(leader, { s: 14610 + gap, v: 12, x: 0 });
+  Object.assign(sim.p, { s: 14610, v: 14, x: side * offset });
+  sim.tick(1 / 60);
+  return sim.p;
+}
+for (const side of [-1, 1]) {
+  let prior = passingDraft(side, 0, 2.7);
+  assert(Math.abs(prior.draft - 0.47) < 1e-12);
+  for (const offset of [0.01, 0.21, 0.22, 0.5, 0.88, 0.89, 1.09, 1.1]) {
+    const next = passingDraft(side, offset, 2.7);
+    assert(next.draft < prior.draft && next.draftWatts < prior.draftWatts);
+    if (offset === 0.01) assert(next.draft > 0.4696);
+    if (offset === 1.09) assert(next.draft < 0.0006);
+    prior = next;
+  }
+  assert.equal(prior.draftWatts, 0);
+  const full = passingDraft(side, 0.75, 2).draft;
+  assert(full > 0);
+  for (const gap of [2, 1.99, 1.5, 1.01, 1, 0.1]) {
+    const next = passingDraft(side, 0.75, gap);
+    assert(next.draft <= full);
+    if (gap === 1.99) assert(next.draft > 0.999 * full);
+    if (gap === 1.5) assert.equal(next.draft, full / 2);
+    if (gap <= 1.01) assert(next.draft < 0.001 * full);
+    if (gap <= 1) assert.equal(next.draft, 0);
+  }
+}

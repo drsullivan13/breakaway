@@ -149,7 +149,9 @@ export function bikeSound(ctx) {
     const relative = r.wind
       ? airflow(p.s, v, r.wind, state, p.crossSpeed).speed
       : v;
-    const exposure = Math.sqrt(1 - 0.82 * (p.draft || 0));
+    // Air noise brightens as the rider leaves a wake, even before
+    // wheel speed changes. Keep tyre and drivetrain pitch independent.
+    const exposedAir = Math.min(relative, 32) * Math.sqrt(1 - 0.82 * (p.draft || 0));
     const wet = r.weather === 1,
       snow = r.weather === 2;
     const powder = snow
@@ -171,8 +173,8 @@ export function bikeSound(ctx) {
     }
     previous = shifts;
     if (riders) passingWheels(r, riders, now);
-    wind.level(0.012 * Math.min(relative, 32) * exposure, now, 0.09);
-    wind.tone(340 + 335 * fast, now, 0.1);
+    wind.level(0.012 * exposedAir, now, 0.09);
+    wind.tone(340 + 335 * unit(exposedAir / 22), now, 0.1);
     tyres.tone((snow ? 320 : 520) + 500 * fast - 280 * impact, now, 0.035);
     tyres.level(moving * (0.045 + 0.075 * fast + 0.055 * powder + 0.16 * impact), now, 0.024);
     spray.level(wet ? moving * (0.005 + 0.019 * fast) : 0, now, 0.06);

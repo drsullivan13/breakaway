@@ -95,6 +95,7 @@ try {
         seam: { impact: 1 },
         stopped: { ...coast, v: 0, impact: 1 },
         resumed: { restart: true },
+        wheel: { draft: 0.47 },
         shelter: { draft: 0.72 },
         coast,
         fast: { ...coast, v: 26 },
@@ -118,7 +119,7 @@ try {
     assert(data.seam.rms > data.pedal.rms);
     assert(data.pedal.rms > data.easy.rms);
     assert(Math.abs(data.resumed.rms / data.pedal.rms - 1) < 0.02);
-    assert(data.pedal.rms > data.shelter.rms);
+    assert(data.pedal.rms > data.wheel.rms && data.wheel.rms > data.shelter.rms);
     assert(data.fast.rms > data.coast.rms);
     assert(data.brake.rms > data.coast.rms);
     assert(data.wet.rms > data.pedal.rms);

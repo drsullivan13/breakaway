@@ -42,8 +42,18 @@ fn wakeStrength(gap: f64) -> f64 {
     (1.0 - x) / (1.0 + 0.5 * x * (x - 0.55))
 }
 
+// Match the original profile and its slope at the joins. Ease the
+// inner and outer 22 cm to zero slope at the wheel and in clean air.
+fn wakeShoulder(distance: f64) -> f64 {
+    let t = distance * 5.0
+    distance * t * (2.0 - t)
+}
+
 fn wakeProfile(strength: f64, lateral: f64) -> f64 {
-    let y = lateral / 1.1
+    let offset = lateral / 1.1
+    let y = if offset < 0.2 { wakeShoulder(offset) } else {
+        if offset > 0.8 { 1.0 - wakeShoulder(1.0 - offset) } else { offset }
+    }
     0.47 * (1.0 - y) * (1.0 + 0.3 * y) * strength
 }
 
@@ -52,6 +62,14 @@ pub fn shelter(gap: f64, lateral: f64) -> f64 {
     if gap >= 13.0 || lateral >= 1.1 { 0.0 } else {
         wakeProfile(wakeStrength(gap), lateral)
     }
+}
+
+test "shelter tapers at the centre and boundary of a pass" {
+    assert shelter(2.7, 0.0) == 0.47
+    assert shelter(2.7, 0.01) > 0.4696
+    assert shelter(2.7, 0.55) == 0.47 * 0.5 * 1.15
+    assert shelter(2.7, 1.09) < 0.0006
+    assert shelter(2.7, 1.1) == 0.0
 }
 
 // The HUD needs the inner edge of the 30% contour within 2 mm.
