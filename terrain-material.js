@@ -1,3 +1,4 @@
+import { groundCover } from "./ground-cover.js";
 import { mountainBlend } from "./mountain-blend.js";
 import { bankShader, turfShader } from "./hillside.js";
 import { valleyShader } from "./valley.js";
@@ -57,7 +58,7 @@ export function terrainMaterial(ortho, ridges, ground, rock) {
       ridgeShader +
       (ground ? valleyShader : "") +
       reliefShader +
-      (ground ? turfShader + bankShader : "") +
+      (ground ? groundCover + turfShader + bankShader : "") +
       `
   uniform sampler2D aerial,stoneMap;
   uniform float weather;
@@ -75,7 +76,7 @@ export function terrainMaterial(ortho, ridges, ground, rock) {
     if(c.b>.82)c=vec3(.24,.26,.19);
     #ifdef NEAR_GROUND
       vec3 local=texture2D(surfaceMap,detail).rgb;
-      c=mix(mix(local*vec3(.72,.84,.67),texture2D(stoneMap,detail).rgb,stone),c,tint.z);
+      c=mix(groundCover(surfaceMap,stoneMap,detail,local*vec3(.72,.84,.67),stone,slope.x,slope.w),c,tint.z);
     #endif
     // Skew the two projections in opposite directions on steep faces.
     vec2 m=photo*vec2(57466.88,28733.44);

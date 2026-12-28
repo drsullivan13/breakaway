@@ -41,6 +41,7 @@ try {
       };
     }, mode);
     for (const [s, w] of [
+      [3420, 0], // low-altitude shoulder and terrain meet under the trees
       [64700, 0],
       [64890, 0],
       [61000, 0],

@@ -1,3 +1,4 @@
+import { groundCover } from "./ground-cover.js";
 import { roadSurface, pavementField } from "./road-surface.js";
 import { chalk } from "./chalk.js";
 import { canopyFragment, canopyVertex, canopyCoordinates } from "./canopy.js";
@@ -34,7 +35,7 @@ export function ribbon(map, road, stone = null, shade = null) {
     varying vec3 tint;
     varying float haze;
     #ifdef GRASS
-      varying float outcrop;
+      varying vec3 bank;
     #endif
     uniform float weather;
     void main(){
@@ -53,7 +54,7 @@ export function ribbon(map, road, stone = null, shade = null) {
       #else
         diffuse*=color;
         #ifdef GRASS
-          outcrop=smoothstep(1870.,2050.,position.y+95.*(1.-n.y));
+          bank=vec3(smoothstep(1870.,2050.,position.y+95.*(1.-n.y)),position.y,-eye.z);
           float grade=clamp(.95+.18*dot(n,vec3(-.69,.52,.49)),.77,1.12);
           tint=grade*grade*color;
         #else
@@ -64,7 +65,7 @@ export function ribbon(map, road, stone = null, shade = null) {
       haze=1.-exp(-d*d*dot(eye.xyz,eye.xyz));
     }`,
     fragmentShader:
-      (road ? canopyFragment : "") +
+      (road ? canopyFragment : stone ? groundCover : "") +
       `
     uniform sampler2D surface,stoneMap,pavementField;
     uniform float weather;
@@ -72,7 +73,7 @@ export function ribbon(map, road, stone = null, shade = null) {
     varying vec3 tint;
     varying float haze;
     #ifdef GRASS
-      varying float outcrop;
+      varying vec3 bank;
     #endif
     void main(){
       vec3 base;
@@ -82,7 +83,7 @@ export function ribbon(map, road, stone = null, shade = null) {
       #else
         base=texture2D(surface,st).rgb;
         #ifdef GRASS
-          base=mix(base*vec3(.72,.84,.67),texture2D(stoneMap,st).rgb,outcrop);
+          base=groundCover(surface,stoneMap,st,base*vec3(.72,.84,.67),bank.x,bank.y,bank.z);
         #endif
         if(weather>1.5)base=vec3(.72,.79,.92)*(.77+.5*base.g);
         else if(weather>.5)base*=.66;

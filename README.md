@@ -52,6 +52,8 @@ The retaining faces under upper switchbacks use the same rock and weather shadin
 
 Run `node tests/hillside-test.mjs` to check grounding, road clearance, shared normals and instance counts across the stage. Run `node tests/hillside-view.mjs` with Chromium and the local server for six camera positions in both graphics modes. It accepts a previous engine bundle as an optional argument for comparison, and a comma-separated list of stage metres in STATIONS to select views.
 
+The verge and nearby terrain share a nine-metre ground texture. In the valley a rotated copy adds roughly 2.75 m patches of finer soil and grass. This layer fades between 10 and 36 m from the camera and between 1,450 and 1,650 m elevation. It uses the texture lookup otherwise reserved for exposed rock. Run `STATIONS=3420,63970 node tests/hillside-view.mjs` to compare the wooded roadside and snowy upper slopes in both graphics modes.
+
 Grass and scrub use the road canopy mask at both ends of each nearby patch. Taller plants darken the existing shoulder mesh around their roots. These shadows are approximate and fixed when a section loads. The planting thins near the pavement and pale wildflowers grow in smaller groups. Tree crowns vary in width and lean. In High, grass tips share the branch wind and pause with reduced motion. Performance keeps plants still.
 
 Run `node tests/verge-height-test.mjs` for root contact and shadow limits and `node tests/tree-wind-test.mjs` for synchronized wind and reduced motion. Use `VERGE=1 node tests/treeline-view.mjs` with the local server to capture dry and wet roads in both modes.

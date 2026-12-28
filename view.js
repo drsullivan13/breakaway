@@ -1,3 +1,4 @@
+import { groundCover } from "./ground-cover.js";
 import { bendSigns, chevrons } from "./bend-signs.js";
 import { markingProfile, markingAt, pavementVertex, scanOrigin } from "./road-markings.js";
 import { carbonTyre, raceTyre } from "./bike-fit.js";
@@ -1172,6 +1173,7 @@ async function mountains(scene, baseMaps, volume) {
             "void main() {",
             aerialShade +
               valleyShader +
+              groundCover +
               turfShader +
               bankShader +
               "void main() {",
@@ -1182,7 +1184,7 @@ async function mountains(scene, baseMaps, volume) {
       vec3 colour=valleyPhoto(photoUv,ridgePhoto(photoUv,texture2D(aerial,photoUv).rgb));
       vec4 snow=snowLayer(photoUv,altitude,surveyNormal,mountainWeather);
       float stone=smoothstep(1870.,2050.,altitude+95.*(1.-abs(incline))+90.*(colour.r-colour.g));
-      diffuseColor.rgb=mix(diffuseColor.rgb,texture2D(outcrop,vMapUv).rgb,stone);
+      diffuseColor.rgb=groundCover(map,outcrop,vMapUv,diffuseColor.rgb,stone,altitude,vFogDepth);
       float mottling=texture2D(map,vMapUv*.137).g;
       float amount=(.12+.68*smoothstep(5.,92.,vFogDepth))*(1.-smoothstep(.65,.9,colour.b));
       diffuseColor.rgb=mix(diffuseColor.rgb,colour*(.68+mottling*2.1),amount);
