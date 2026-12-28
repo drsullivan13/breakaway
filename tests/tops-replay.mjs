@@ -68,7 +68,7 @@ try {
   });
   await page.waitForLoadState("networkidle");
   for (let i = 0; i < 80; i++) {
-    const [tops, stand, data] = await page.evaluate((i) => frame(i), i);
+    const [tops, stand, data] = await page.evaluate((i) => window.frame(i), i);
     assert.deepEqual(errors, []);
     if (i % 10 === 0) console.log(i, tops, stand);
     if (i === 36) assert.equal(tops, 1);

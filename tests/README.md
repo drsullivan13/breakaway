@@ -1,9 +1,10 @@
 # Testing Breakaway
 
-Run commands from the project root after `npm ci`. Node 22 or newer is recommended.
+Run commands from the project root after `npm ci`. Node 22.12 or newer is recommended.
 
 | Command | Coverage |
 | --- | --- |
+| `npm run lint` | Check game modules, tools and tests for undefined names, unused code and common mistakes. Both the build and the quick suite run this check. Generated engine.js and the vendored Basis transcoder are excluded. |
 | `npm run test:quick` | Race timing, adaptive resolution, terrain and grass clipping, camera tracking, pursuit, emergency stops and passing |
 | `npm test` | Full stage with a rolling start |
 | `npm test -- --grid` | Full stage from the standing grid |
@@ -86,3 +87,9 @@ git show HEAD^:view.js > ../previous-view.js
 node tests/rider-bench.mjs ../previous-view.js
 node tests/rider-bench.mjs
 ```
+
+## Replay capture
+
+The descent, pass, rider, shadow, summit, support, surge and treeline scripts share [replay.mjs](replay.mjs). Start the local server on port 3000 and install Chromium and FFmpeg. Run `STILLS=1 node tests/pass-replay.mjs` for four stills in `../scratch/glances`. Omit `STILLS=1` to encode the whole pass.
+
+Each shot starts from its own checkpoint. Frame numbers for power changes and wheel release are zero-based within the shot. Skipping a still skips rendering only. The simulation advances through every intermediate step. JPEG files use consecutive numbers across shots so FFmpeg can read them as one sequence.

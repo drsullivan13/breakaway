@@ -48,11 +48,11 @@ try {
       r.camera = "pack";
       draw(r, 1, false);
     };
-    shot(0);
+    window.shot(0);
   }, snapshots);
   await page.waitForLoadState("networkidle");
   for (let i = 0; i < snapshots.length; i++) {
-    await page.evaluate((i) => shot(i), i);
+    await page.evaluate((i) => window.shot(i), i);
     await page.screenshot({
       path: "../scratch/turn-" + i + ".jpg",
       quality: 97,

@@ -74,13 +74,13 @@ try {
         f.elapsed = u * f.duration;
         draw(r, 1, false);
       };
-      shot(0);
+      window.shot(0);
     },
     { mode, field },
   );
   await page.waitForLoadState("networkidle");
   for (const u of [0, 0.18, 0.28, 0.5, 0.73, 0.95]) {
-    await page.evaluate((x) => shot(x), u);
+    await page.evaluate((x) => window.shot(x), u);
     await page.screenshot({
       path:
         (field ? "../scratch/field-drink-" : "../scratch/gel-") +

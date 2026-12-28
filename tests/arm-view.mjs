@@ -97,13 +97,13 @@ try {
         draw(r, 0.05, false);
         return canvas.toDataURL("image/jpeg", 0.97).split(",")[1];
       };
-      shot("drink");
+      window.shot("drink");
     }, mode);
     await page.waitForLoadState("networkidle");
     if (clip) {
       const { writeFileSync } = await import("node:fs");
       for (let i = 0; i < 104; i++) {
-        const data = await page.evaluate((i) => capture(i), i);
+        const data = await page.evaluate((i) => window.capture(i), i);
         assert.deepEqual(errors, []);
         writeFileSync(
           dir + "/" + String(i).padStart(3, "0") + ".jpg",
@@ -136,7 +136,7 @@ try {
       continue;
     }
     for (const pose of ["drink", "reach", "gel", "stand", "tuck", "pack"]) {
-      await page.evaluate((p) => shot(p), pose);
+      await page.evaluate((p) => window.shot(p), pose);
       await page.screenshot({
         path:
           "../scratch/arms-" +

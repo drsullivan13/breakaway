@@ -37,7 +37,7 @@ try {
       /Power fades in ≈37 s/,
     );
     for (const value of [0.24, 0.1, 0.169]) {
-      await page.evaluate((x) => render(x), value);
+      await page.evaluate((x) => window.render(x), value);
       const size = await page
         .locator("#radio")
         .evaluate((d) => [

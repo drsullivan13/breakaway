@@ -52,34 +52,34 @@ try {
   const events = await page.evaluate(() => {
     const read = () => JSON.parse(localStorage.getItem("breakaway-stage17-v1"));
     const initial = read().effort;
-    const counts = [serializations];
-    frameStep(performance.now() + 16000);
-    due();
-    counts.push(serializations);
+    const counts = [window.serializations];
+    window.frameStep(performance.now() + 16000);
+    window.due();
+    counts.push(window.serializations);
     // Save the latest input, even if it came in after the timer fired.
     window.dispatchEvent(new KeyboardEvent("keydown", { code: "ArrowUp" }));
-    idleSave();
+    window.idleSave();
     const effort = read().effort - initial;
-    counts.push(serializations);
-    due();
+    counts.push(window.serializations);
+    window.due();
     document.querySelector("#pause").click();
-    const canceled = due === null && idleSave === null;
-    counts.push(serializations);
+    const canceled = window.due === null && window.idleSave === null;
+    counts.push(window.serializations);
     const hide = () => window.dispatchEvent(new Event("pagehide"));
     hide();
     hide();
-    counts.push(serializations);
+    counts.push(window.serializations);
     const wind = document.querySelector("#wind");
     wind.value = "-1";
     wind.dispatchEvent(new Event("change"));
     hide();
-    counts.push(serializations);
+    counts.push(window.serializations);
     const updated = read().inventory.wind;
     window.requestIdleCallback = undefined;
     document.querySelector("#resume").click();
-    due();
-    counts.push(serializations);
-    return { period, timeout, counts, effort, updated, canceled };
+    window.due();
+    counts.push(window.serializations);
+    return { period: window.period, timeout: window.timeout, counts, effort, updated, canceled };
   });
   assert.deepEqual(events, {
     period: 15000,
@@ -92,10 +92,10 @@ try {
   await page.reload();
   await page.click("#continue");
   await page.waitForFunction(() => window.frameStep);
-  assert.deepEqual(await page.evaluate(() => [serializations, writes]), [0, 0]);
+  assert.deepEqual(await page.evaluate(() => [window.serializations, window.writes]), [0, 0]);
   await page.keyboard.press("ArrowUp");
   await page.click("#pause");
-  assert.deepEqual(await page.evaluate(() => [serializations, writes]), [1, 1]);
+  assert.deepEqual(await page.evaluate(() => [window.serializations, window.writes]), [1, 1]);
   assert.deepEqual(errors, []);
   console.log(
     "Idle saves, pause cancellation, page hide, weather and timer fallback passed",

@@ -30,11 +30,11 @@ try {
         r.rear = rear;
         draw(r, 1, false);
       };
-      turn(false);
+      window.turn(false);
     }, mode);
     await page.waitForLoadState("networkidle");
     for (const rear of [true, false]) {
-      await page.evaluate((rear) => turn(rear), rear);
+      await page.evaluate((rear) => window.turn(rear), rear);
       await page.screenshot({
         path: "../scratch/look-" + mode + "-" + rear + ".jpg",
         quality: 97,

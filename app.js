@@ -346,7 +346,9 @@ const desktop = {
 window.onkeydown = (e) => {
   if (e.code === "KeyG" && (playing || radio.open)) {
     e.preventDefault();
-    if (!e.repeat) radio.open ? closeRadio() : openRadio();
+    if (e.repeat) return;
+    if (radio.open) closeRadio();
+    else openRadio();
   } else if (e.code === "Escape" && playing) {
     e.preventDefault();
     stop();

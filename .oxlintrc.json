@@ -1,0 +1,26 @@
+{
+  "env": {
+    "browser": true
+  },
+  "ignorePatterns": ["engine.js", "basis/**"],
+  "rules": {
+    "no-undef": "error",
+    "no-unused-vars": [
+      "error",
+      {
+        "ignoreRestSiblings": true,
+        "varsIgnorePattern": "^_$"
+      }
+    ],
+    "unicorn/no-new-array": "off"
+  },
+  "overrides": [
+    {
+      "files": ["tests/**", "tools/**"],
+      "env": {
+        "node": true,
+        "browser": true
+      }
+    }
+  ]
+}

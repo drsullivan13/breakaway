@@ -463,7 +463,7 @@ export function branding(g) {
     ["#ffd108", "#15192b", "BREAKAWAY"],
     ["#00616b", "#ffffff", "PYRÉNÉES"],
     ["#fffaf1", "#da1a34", "VÉLOCE"],
-  ].forEach(([bg, fg, word], i) => {
+  ].forEach(([bg, fg, word]) => {
     ink.fillStyle = bg;
     ink.fillRect(0, 0, 1024, 256);
     ink.fillStyle = fg;

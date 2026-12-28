@@ -56,7 +56,7 @@ try {
           .toDataURL("image/jpeg", 0.98)
           .split(",")[1];
       };
-      shot(57069.27, 2.16, 0);
+      window.shot(57069.27, 2.16, 0);
     }, mode);
     await page.waitForLoadState("networkidle");
     for (const [s, x, w] of [
@@ -64,7 +64,7 @@ try {
       [57072.54, 1.6, 1],
       [61300, 0, 0],
     ]) {
-      const data = await page.evaluate((a) => shot(...a), [s, x, w]);
+      const data = await page.evaluate((a) => window.shot(...a), [s, x, w]);
       assert.deepEqual(errors, []);
       fs.writeFileSync(
         "../scratch/tyres-" +

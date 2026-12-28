@@ -16,7 +16,7 @@ for (let id = 0; id < 176; id++) {
       const b = balance(r, tuck, 0, size, 2, 0, lean);
       assert(Math.abs(b.headRoll + lean) < 0.4 * Math.abs(lean));
       assert(Math.sign(b.headRoll + lean) === sign);
-      assert.equal(balance(r, tuck, 1, size, 2, 0, lean).kneeOpen, 0 * sign);
+      assert.equal(balance(r, tuck, 1, size, 2, 0, lean).kneeOpen, sign < 0 ? -0 : 0);
       for (const side of [-1, 1]) {
         const half = side * 0.175 * breadth;
         const anchor = new Vector3(

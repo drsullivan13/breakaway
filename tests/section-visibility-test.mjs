@@ -51,7 +51,7 @@ for (const soft of [false, true]) {
     const update = sectionVisibility(batch, start, materials, soft);
     Object.defineProperty(batch, "children", {
       get() {
-        assert.fail("Frame rescanned section");
+        throw new Error("Frame rescanned section");
       },
     });
     for (const rear of [false, true])

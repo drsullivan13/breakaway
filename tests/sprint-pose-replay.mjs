@@ -79,7 +79,7 @@ try {
   );
   await page.waitForLoadState("networkidle");
   for (let i = 0; i < 80; i++) {
-    const [tops, stand, drops, data] = await page.evaluate((i) => frame(i), i);
+    const [tops, stand, drops, data] = await page.evaluate((i) => window.frame(i), i);
     assert.deepEqual(errors, []);
     if (i % 10 === 0) console.log(i, tops, stand, drops);
     if (i === 5) assert.equal(tops, 1);

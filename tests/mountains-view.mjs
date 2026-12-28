@@ -54,7 +54,7 @@ try {
         continue;
       await page.evaluate(([s, w]) => window.shot(s, w), [s, w]);
       await waitForTerrain(page);
-      console.log("decoded", await page.evaluate(() => decoded));
+      console.log("decoded", await page.evaluate(() => window.decoded));
       await page.evaluate(([s, w]) => window.shot(s, w), [s, w]);
       await page.screenshot({
         path:

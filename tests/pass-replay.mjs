@@ -1,85 +1,13 @@
-import { fetchAsset } from "./assets.mjs";
-import fs from "node:fs";
-import { launchBrowser } from "./browser.mjs";
-import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { race, recordReplay } from "./replay.mjs";
 import { scenario } from "./pass-scenario.mjs";
-const original = global.fetch;
-global.fetch = fetchAsset;
-const { race } = await import("../race.js");
-global.fetch = original;
-const shots = [JSON.parse(scenario(race).checkpoint())];
+
 const stills = process.env.STILLS === "1";
 const dir = stills ? "../scratch/glances" : "../scratch/passing";
-fs.mkdirSync(dir, { recursive: true });
-const b = await launchBrowser();
-try {
-  for (const [scene, saved] of shots.entries()) {
-    const page = await b.newPage({ viewport: { width: 896, height: 560 } });
-    const errors = [];
-    page.on("pageerror", (e) => errors.push(e.message));
-    page.on("console", (m) => {
-      if (m.type() === "error") errors.push(m.text().slice(0, 500));
-    });
-    await page.goto("http://localhost:3000");
-    await page.evaluate(
-      async ({ scene, saved }) => {
-        const { create } = await import("../engine.js"),
-          { race } = await import("../race.js");
-        const r = race(saved),
-          draw = await create("high");
-        const canvas = document.querySelector("canvas");
-        r.camera = "chase";
-        draw(r, 1);
-        let frame = -1;
-        window.capture = (i) => {
-          if (!i) draw(r, 1, false);
-          while (frame < i) {
-            r.tick(0.05);
-            frame++;
-          }
-          draw(r, 0.05, false);
-          return canvas.toDataURL("image/jpeg", 0.95).split(",")[1];
-        };
-      },
-      { scene, saved },
-    );
-    await page.waitForLoadState("networkidle");
-    for (let i = 0; i < 100; i++) {
-      if (stills && ![0, 6, 54, 81].includes(i)) continue;
-      const data = await page.evaluate((i) => window.capture(i), i);
-      assert.deepEqual(errors, []);
-      fs.writeFileSync(
-        dir + "/" + String(scene * 100 + i).padStart(3, "0") + ".jpg",
-        Buffer.from(data, "base64"),
-      );
-      if (i % 25 === 0) console.log(scene, i);
-    }
-    await page.close();
-  }
-} finally {
-  await b.close();
-}
-if (!stills)
-  execFileSync("ffmpeg", [
-    "-loglevel",
-    "error",
-    "-y",
-    "-framerate",
-    "20",
-    "-i",
-    dir + "/%03d.jpg",
-    "-frames:v",
-    "100",
-    "-c:v",
-    "libx264",
-    "-preset",
-    "fast",
-    "-crf",
-    "17",
-    "-pix_fmt",
-    "yuv420p",
-    "-movflags",
-    "+faststart",
-    "../Breakaway-pass.mp4",
-  ]);
+await recordReplay({
+  dir,
+  shots: [{ saved: scenario(race).checkpoint(), camera: "chase" }],
+  fps: 20,
+  frames: 100,
+  stills: stills ? [0, 6, 54, 81] : undefined,
+  output: "../Breakaway-pass.mp4",
+});

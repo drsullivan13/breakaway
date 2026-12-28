@@ -97,7 +97,7 @@ try {
   await page.evaluate(async () => {
     await import("../inspect-kit.js");
   });
-  const dry = await page.evaluate(() => inspectKit(0));
+  const dry = await page.evaluate(() => window.inspectKit(0));
   assert.deepEqual(errors, []);
   assert.equal(dry.gl, 0);
   assert.equal(new Set(dry.colours.map((c) => c.join(","))).size, 22);
@@ -105,7 +105,7 @@ try {
   const { writeFileSync } = await import("node:fs");
   writeFileSync("../scratch/jerseys.png", Buffer.from(dry.png, "base64"));
   const wet = await page.evaluate(() => {
-    const { colours, gl } = inspectKit(1);
+    const { colours, gl } = window.inspectKit(1);
     return { colours, gl };
   });
   assert.equal(wet.gl, 0);

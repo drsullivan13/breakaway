@@ -60,13 +60,13 @@ try {
           .toDataURL("image/jpeg", 0.97)
           .split(",")[1];
       };
-      shot("chase");
+      window.shot("chase");
     }, mode);
     await page.waitForLoadState("networkidle");
     for (const cam of ["chase", "shoulder", "rear", "pack"]) {
       if (cam === "pack")
         await page.setViewportSize({ width: 880, height: 500 });
-      const data = await page.evaluate((c) => shot(c), cam);
+      const data = await page.evaluate((c) => window.shot(c), cam);
       assert.deepEqual(errors, []);
       fs.writeFileSync(
         "../scratch/projection-" +

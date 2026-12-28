@@ -48,12 +48,12 @@ try {
     const connect = GainNode.prototype.connect,
       createSource = AudioContext.prototype.createBufferSource;
     GainNode.prototype.connect = function (target, ...args) {
-      if (target === this.context.destination) gains.push(this);
+      if (target === this.context.destination) window.gains.push(this);
       return connect.call(this, target, ...args);
     };
     AudioContext.prototype.createBufferSource = function () {
       const source = createSource.call(this);
-      sources.push(source);
+      window.sources.push(source);
       return source;
     };
   });
@@ -62,27 +62,27 @@ try {
   await p.tap("#sound");
   await p.waitForFunction(
     () =>
-      sources.length === 7 &&
-      sources.every((s) => s.loop) &&
-      sources.some(
+      window.sources.length === 7 &&
+      window.sources.every((s) => s.loop) &&
+      window.sources.some(
         (s) => s.buffer.numberOfChannels === 2 && s.buffer.duration > 18,
       ),
   );
   await p.tap("#start");
   await p.waitForFunction(
-    () => gains[1].gain.value > 0.5 && gains[0].gain.value > 0.5,
+    () => window.gains[1].gain.value > 0.5 && window.gains[0].gain.value > 0.5,
   );
   await p.tap("#pause");
-  await p.waitForFunction(() => gains[1].gain.value < 0.001);
+  await p.waitForFunction(() => window.gains[1].gain.value < 0.001);
   await p.selectOption("#mix", "off");
   await p.tap("#resume");
   await p.waitForTimeout(400);
   assert.equal(
     await p.evaluate(
       () =>
-        gains[1].gain.value < 0.001 &&
-        gains[0].gain.value < 0.001 &&
-        gains[0].context.state === "suspended",
+        window.gains[1].gain.value < 0.001 &&
+        window.gains[0].gain.value < 0.001 &&
+        window.gains[0].context.state === "suspended",
     ),
     true,
   );
@@ -90,7 +90,7 @@ try {
   await p.selectOption("#mix", "on");
   await p.tap("#resume");
   await p.waitForFunction(
-    () => gains[1].gain.value > 0.5 && gains[0].gain.value > 0.5,
+    () => window.gains[1].gain.value > 0.5 && window.gains[0].gain.value > 0.5,
   );
   // Resume inside the 180 ms fade window, at the same grid position.
   await p.evaluate(() => {
@@ -102,16 +102,16 @@ try {
   assert(
     await p.evaluate(
       () =>
-        sources.length === 7 &&
-        gains[0].context.state === "running" &&
-        gains.every((node) => node.gain.value > 0.5),
+        window.sources.length === 7 &&
+        window.gains[0].context.state === "running" &&
+        window.gains.every((node) => node.gain.value > 0.5),
     ),
   );
   await p.tap("#radio-open");
-  await p.waitForFunction(() => gains[0].context.state === "suspended");
+  await p.waitForFunction(() => window.gains[0].context.state === "suspended");
   await p.tap("#back-to-race");
   await p.waitForFunction(
-    () => gains[0].context.state === "running" && gains[0].gain.value > 0.5,
+    () => window.gains[0].context.state === "running" && window.gains[0].gain.value > 0.5,
   );
   assert.equal(downloads, 1);
   assert.deepEqual(errors, []);

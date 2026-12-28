@@ -46,7 +46,7 @@ try {
   });
   await page.waitForLoadState("networkidle");
   for (let i = 0; i < 110; i++) {
-    const [id, gap, data] = await page.evaluate((i) => frame(i), i);
+    const [id, gap, data] = await page.evaluate((i) => window.frame(i), i);
     assert.deepEqual(errors, []);
     if (i % 10 === 0) console.log(i, id, gap);
     fs.writeFileSync(

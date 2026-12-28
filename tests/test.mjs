@@ -149,7 +149,7 @@ for (const drink of [true, false]) {
     const sy = 1.403 - (drink ? pose.down * 0.2 : 0);
     const shoulder = new Vector3(0.175, sy - 0.036, -0.274);
     const objects = [];
-    feedHand(hand, pose, 1, (key, ...rest) => objects.push(key), sy, -0.274);
+    feedHand(hand, pose, 1, (key) => objects.push(key), sy, -0.274);
     if (drink) assert.equal(objects.filter((x) => x === "bidon").length, 2);
     bendElbow(shoulder, hand, 1, elbow);
     assert.ok(Number.isFinite(elbow.length()));

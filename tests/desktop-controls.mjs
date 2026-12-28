@@ -23,35 +23,35 @@ try {
       document.querySelector("#meters").textContent.includes("Reserve"),
   );
   const k = page.keyboard;
-  const watts = () => page.evaluate(() => ride().power);
+  const watts = () => page.evaluate(() => window.ride().power);
   const start = await watts();
   await k.down("w");
-  await page.waitForFunction((p) => ride().power > p, start);
+  await page.waitForFunction((p) => window.ride().power > p, start);
   await k.up("w");
   const raised = await watts();
   await k.down("s");
-  await page.waitForFunction((p) => ride().power < p, raised);
+  await page.waitForFunction((p) => window.ride().power < p, raised);
   await k.up("s");
   for (const [key, dir] of [
     ["a", -1],
     ["d", 1],
   ]) {
     await k.down(key);
-    await page.waitForFunction((d) => ride().steer === d, dir);
+    await page.waitForFunction((d) => window.ride().steer === d, dir);
     await k.up(key);
   }
   const pace = await watts();
   await k.down("ShiftLeft");
   await page.waitForFunction(
     () =>
-      ride().sprinting &&
+      window.ride().sprinting &&
       document.querySelector("#meters").textContent.includes("Sprint 720 W"),
   );
   await k.down("ShiftRight");
   await k.up("ShiftLeft");
-  await page.waitForFunction(() => ride().sprinting);
+  await page.waitForFunction(() => window.ride().sprinting);
   await k.up("ShiftRight");
-  await page.waitForFunction(() => !ride().sprinting);
+  await page.waitForFunction(() => !window.ride().sprinting);
   assert.equal(await watts(), pace);
   assert.deepEqual(errors, []);
   console.log("WASD, both Shift keys and pace restoration passed");

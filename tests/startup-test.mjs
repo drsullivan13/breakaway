@@ -75,11 +75,11 @@ try {
       }));
     const sum = (a) => a.reduce((s, t) => s + t.bytes, 0);
     return {
-      menu: sum(resources.filter((t) => t.start < tap)),
-      beforeHUD: sum(resources.filter((t) => t.end <= raceVisible)),
+      menu: sum(resources.filter((t) => t.start < window.tap)),
+      beforeHUD: sum(resources.filter((t) => t.end <= window.raceVisible)),
       all: sum(resources),
-      twoFramesMs: Math.round(paintWindow - tap),
-      startMs: Math.round(raceVisible - tap),
+      twoFramesMs: Math.round(window.paintWindow - window.tap),
+      startMs: Math.round(window.raceVisible - window.tap),
       resources,
     };
   });
