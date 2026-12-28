@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { Matrix4 } from "three";
-import { ventedShell, fieldHelmet } from "../helmet.js";
-import { legSurface, pedalStroke } from "../rider-leg.js";
-import { detailSelection } from "../rider-detail.js";
+import { ventedShell, fieldHelmet } from "../render/riders/helmet.js";
+import { legSurface, pedalStroke } from "../render/riders/rider-leg.js";
+import { detailSelection } from "../render/riders/rider-detail.js";
 
 for (const low of [true, false]) {
   for (const mesh of [ventedShell(low), fieldHelmet(low)]) {

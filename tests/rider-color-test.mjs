@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { Color, InstancedMesh, InstancedBufferAttribute } from "three";
 import { teams } from "../teams.js";
-import { riderColor, setRiderColor, setTrim, setKitIndex } from "../rider-color.js";
+import { riderColor, setRiderColor, setTrim, setKitIndex } from "../render/riders/rider-color.js";
 
 const swatches = [
   0,

@@ -1,7 +1,7 @@
 import { fetchAsset } from "./assets.mjs";
 import assert from "node:assert/strict";
 import { scenario } from "./pass-scenario.mjs";
-import { passGlance } from "../rider-motion.js";
+import { passGlance } from "../render/riders/rider-motion.js";
 global.fetch = fetchAsset;
 const { race } = await import("../race.js");
 for (const dt of [0.1, 0.05, 1 / 60]) {

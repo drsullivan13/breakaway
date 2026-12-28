@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { Matrix4, Vector3 } from "three";
 import { balance } from "../cycling-motion.js";
-import { legBuffer, legSurface, pedalStroke } from "../rider-leg.js";
+import { legBuffer, legSurface, pedalStroke } from "../render/riders/rider-leg.js";
 const frame = new Matrix4(),
   tmp = legBuffer();
 const a = new Vector3(),

@@ -2,7 +2,7 @@ import { fetchAsset } from "./assets.mjs";
 import assert from "node:assert/strict";
 import * as T from "three";
 global.fetch = fetchAsset;
-const { sunFrame, riderLight } = await import("../rider-light.js");
+const { sunFrame, riderLight } = await import("../render/riders/rider-light.js");
 const { at, direction, roadSlope } = await import("../race.js");
 const { sunVector } = await import("../woodland.js");
 const sun = new T.Vector3(...sunVector);

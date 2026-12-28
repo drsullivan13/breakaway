@@ -1,6 +1,6 @@
 import * as T from "three";
-import { uploadSpan } from "./instance-updates.js";
-import { wheelRadius } from "./gearing.js";
+import { uploadSpan } from "../../instance-updates.js";
+import { wheelRadius } from "../../gearing.js";
 
 // One unit is the angular distance between neighbouring spokes. Once
 // more than half a period passes in a frame, a sharp pattern can appear

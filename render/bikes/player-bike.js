@@ -1,7 +1,7 @@
-import { cages } from "./rider-motion.js";
-import { saddleRise } from "./bike-fit.js";
+import { cages } from "../riders/rider-motion.js";
+import { saddleRise } from "../../bike-fit.js";
 import { rivalBike, teamFinish } from "./rival-bike.js";
-import { sprockets } from "./gearing.js";
+import { sprockets } from "../../gearing.js";
 import {
   buildChain,
   driveLine,

@@ -1,4 +1,4 @@
-import { saddleRise } from "./bike-fit.js";
+import { saddleRise } from "../../bike-fit.js";
 import * as T from "three";
 import { teamFinish } from "./rival-bike.js";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";

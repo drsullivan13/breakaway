@@ -1,9 +1,9 @@
-import { steeringRig } from "../steering.js";
+import { steeringRig } from "../render/bikes/steering.js";
 import * as T from "three";
 import assert from "node:assert/strict";
-import { shadowField } from "../rider-shadow.js";
+import { shadowField } from "../render/riders/rider-shadow.js";
 import { balance } from "../cycling-motion.js";
-import { pedalStroke } from "../rider-leg.js";
+import { pedalStroke } from "../render/riders/rider-leg.js";
 const light = [-20, 15, 14],
   field = shadowField(light);
 const front = steeringRig();

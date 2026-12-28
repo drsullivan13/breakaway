@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { fieldHelmet, ventedShell, helmetPaint, shellMask } from "../helmet.js";
+import { fieldHelmet, ventedShell, helmetPaint, shellMask } from "../render/riders/helmet.js";
 const mask = shellMask(),
   { width, height, data } = mask.image;
 assert(mask.generateMipmaps);

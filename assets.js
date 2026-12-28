@@ -1,9 +1,9 @@
 import { loadPavement } from "./road-surface.js";
-import { knitLayer, insignia } from "./racewear.js";
+import { knitLayer, insignia } from "./render/riders/racewear.js";
 import { crown, crownMaterial } from "./treeline.js";
 import { slates, pavingMaterial } from "./village.js";
 import { treeEdges } from "./woodland.js";
-import { fabricNormals, sleeveSheet } from "./tailoring.js";
+import { fabricNormals, sleeveSheet } from "./render/riders/tailoring.js";
 import { meadowMaterial } from "./roadside.js";
 import * as T from "three";
 

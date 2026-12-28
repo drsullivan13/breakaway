@@ -1,4 +1,4 @@
-import { gears, sprockets } from "./gearing.js";
+import { gears, sprockets } from "../../gearing.js";
 import * as T from "three";
 
 const tau = Math.PI * 2,

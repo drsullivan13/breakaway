@@ -1,11 +1,11 @@
 // Exercise the real section builder without counting GPU rasterization time.
 import { build } from "esbuild";
 import { launchBrowser } from "./browser.mjs";
-import fs from "node:fs";
+import { viewSource } from "./view-source.mjs";
 import assert from "node:assert/strict";
 const args = process.argv.slice(2);
 const previous = args.find(arg => arg !== "--all");
-const source = fs.readFileSync(previous || "view.js", "utf8");
+const source = viewSource(previous);
 const result = await build({
   stdin: {
     resolveDir: process.cwd(),

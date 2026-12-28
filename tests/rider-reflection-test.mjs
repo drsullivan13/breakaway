@@ -1,8 +1,8 @@
-import { steeringRig } from "../steering.js";
+import { steeringRig } from "../render/bikes/steering.js";
 import assert from "node:assert/strict";
 import * as T from "three";
-import { mirrorBatch, reflections } from "../rider-reflection.js";
-import { shadowField } from "../rider-shadow.js";
+import { mirrorBatch, reflections } from "../render/riders/rider-reflection.js";
+import { shadowField } from "../render/riders/rider-shadow.js";
 import { balance } from "../cycling-motion.js";
 const b = mirrorBatch(),
   shadow = shadowField([-20, 15, 14]);

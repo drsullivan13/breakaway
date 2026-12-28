@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import { armSurface } from "../rider-arm.js";
-import { legSurface } from "../rider-leg.js";
-import { kitDepth } from "../rider-depth.js";
+import { armSurface } from "../render/riders/rider-arm.js";
+import { legSurface } from "../render/riders/rider-leg.js";
+import { kitDepth } from "../render/riders/rider-depth.js";
 import { shadowRange } from "../visibility.js";
 import * as T from "three";
 

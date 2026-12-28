@@ -1,7 +1,7 @@
-import { canopyLighting } from "./canopy.js";
+import { canopyLighting } from "../../canopy.js";
 import * as T from "three";
-import { at, direction, roadSlope } from "./race.js";
-import { span, sunVector } from "./woodland.js";
+import { at, direction, roadSlope } from "../../race.js";
+import { span, sunVector } from "../../woodland.js";
 
 // Invert the local road frame along sunlight rays. The first two coordinates
 // stay constant at every point on a ray, even on a steep climb.

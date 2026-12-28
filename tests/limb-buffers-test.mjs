@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { Matrix4, Vector3 } from "three";
-import { armSurface } from "../rider-arm.js";
-import { legSurface, pedalStroke } from "../rider-leg.js";
+import { armSurface } from "../render/riders/rider-arm.js";
+import { legSurface, pedalStroke } from "../render/riders/rider-leg.js";
 
 const frame = new Matrix4();
 const shoulder = new Vector3(0, 0.304, 0);

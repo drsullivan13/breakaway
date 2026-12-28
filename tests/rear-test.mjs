@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { Euler, Vector3 } from "three";
 import { balance, grip } from "../cycling-motion.js";
-import { bendElbow } from "../rider-motion.js";
-import { detailSelection } from "../rider-detail.js";
+import { bendElbow } from "../render/riders/rider-motion.js";
+import { detailSelection } from "../render/riders/rider-detail.js";
 let reach = 0,
   poses = 0;
 for (const stand of [0, 0.5, 1])

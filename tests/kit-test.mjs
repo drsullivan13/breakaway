@@ -1,8 +1,8 @@
 import { launchBrowser } from "./browser.mjs";
 import fs from "node:fs";
 import assert from "node:assert/strict";
-import { fabricNormals } from "../tailoring.js";
-import { equipment } from "../equipment.js";
+import { fabricNormals } from "../render/riders/tailoring.js";
+import { equipment } from "../render/bikes/equipment.js";
 const map = fabricNormals();
 assert.equal(map.image.data.length, 512 * 256 * 4);
 let raised = 0;

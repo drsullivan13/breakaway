@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import { buildBike } from "../player-bike.js";
-import { bikeSelection } from "../rival-bike.js";
-import { pedalStroke } from "../rider-leg.js";
+import { buildBike } from "../render/bikes/player-bike.js";
+import { bikeSelection } from "../render/bikes/rival-bike.js";
+import { pedalStroke } from "../render/riders/rider-leg.js";
 import { advanceCranks } from "../cycling-motion.js";
 import { gears } from "../gearing.js";
 import { Vector3 } from "three";

@@ -240,11 +240,23 @@ Riders brake early when closing on a slower wheel and check for merging traffic.
 
 The visual references include the peloton at [Langon in 2023](https://commons.wikimedia.org/wiki/File:Tour_de_France_2023_-_franchissement_de_la_Garonne_%C3%A0_Langon_-_Peloton.webm) and [Pau in 2025](https://commons.wikimedia.org/wiki/File:Tour_de_France_2025_%C3%A0_Pau.webm). The [2018 stage 17 live report](https://www.cyclingnews.com/races/tour-de-france-2018/stage-17/live-report/) informed the tactical rules. Race events are simulated, with no historical results scripted.
 
+## Project layout
+
+| Path | Purpose |
+| --- | --- |
+| `app.js`, `race.js` | Browser controls, stage state and simulation. Shared modules such as `gearing.js` and `bike-fit.js` stay at the root. |
+| `physics/` | Blood source for the compiled `physics.wasm` model. |
+| `view.js` | Three.js renderer entry point. The build generates `engine.js`. |
+| `render/riders/` | Rider geometry, clothing, animation, lighting, shadows and reflections. |
+| `render/bikes/` | Bike models, components, steering, drivetrain and wheels. |
+| [tools/](tools/README.md) | Offline preparation of route, terrain and graphics assets. |
+| [tests/](tests/README.md) | Simulation tests, browser checks and benchmarks. |
+
 ## Build and test
 
 See the [test guide](tests/README.md) for the quick suite, browser setup and performance comparisons.
 
-The compiled modules are included. Run `npm ci` with a current Node.js release for development. Run `npm run build` after editing `view.js` or any of its bundled dependencies, including `rider-silhouette.js`. The build bundles Three.js into `engine.js` and leaves `race.js` external. The browser imports `app.js`, `race.js` and their dependencies directly. Some modules are shared between rendering and simulation, so rebuild when changing shared code.
+The compiled modules are included. Run `npm ci` with a current Node.js release for development. Run `npm run build` after editing `view.js` or any of its bundled dependencies, including `render/riders/rider-silhouette.js`. The build bundles Three.js into `engine.js` and leaves `race.js` external. The browser imports `app.js`, `race.js` and their dependencies directly. Some modules are shared between rendering and simulation, so rebuild when changing shared code.
 
 To rebuild physics.wasm with Anomaly Blood 0.0.25 and the LLVM WebAssembly toolchain, run these commands inside physics.
 

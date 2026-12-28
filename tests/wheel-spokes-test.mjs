@@ -1,10 +1,10 @@
 import { fetchAsset } from "./assets.mjs";
 import assert from "node:assert/strict";
 import { Matrix4 } from "three";
-import { spokeLayer, spokeTravel } from "../wheel-spokes.js";
+import { spokeLayer, spokeTravel } from "../render/bikes/wheel-spokes.js";
 import { advanceCranks } from "../cycling-motion.js";
 import { wheelRadius } from "../gearing.js";
-import { buildBike } from "../player-bike.js";
+import { buildBike } from "../render/bikes/player-bike.js";
 const tau = Math.PI * 2;
 for (const count of [20, 24]) {
   for (const fps of [20, 30, 60, 90, 120]) {

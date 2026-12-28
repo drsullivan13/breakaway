@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import * as T from "three";
-import { sleeveRotation } from "../tailoring.js";
-import { legSurface } from "../rider-leg.js";
-import { armSurface } from "../rider-arm.js";
-import { limbFinish, fabricFinish } from "../racewear.js";
+import { sleeveRotation } from "../render/riders/tailoring.js";
+import { legSurface } from "../render/riders/rider-leg.js";
+import { armSurface } from "../render/riders/rider-arm.js";
+import { limbFinish, fabricFinish } from "../render/riders/racewear.js";
 
 const q = new T.Quaternion(),
   axis = new T.Vector3(),

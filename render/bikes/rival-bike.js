@@ -1,5 +1,5 @@
 import * as T from "three";
-import { gears } from "./gearing.js";
+import { gears } from "../../gearing.js";
 
 // Reserve one bike for the rider nearest the camera. Hold the current
 // choice over small changes in line or distance.

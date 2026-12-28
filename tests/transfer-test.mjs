@@ -7,7 +7,7 @@ import {
   sprintGrip,
   climbingGrip,
 } from "../cycling-motion.js";
-import { pedalStroke, legBuffer } from "../rider-leg.js";
+import { pedalStroke, legBuffer } from "../render/riders/rider-leg.js";
 import { saddleRise } from "../bike-fit.js";
 
 let cases = 0,

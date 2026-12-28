@@ -137,7 +137,7 @@ for (let i = 0; i < 33; i++) during.tick(0.1);
 assert.equal(during.p.feed, null);
 assert.equal(during.bottles, 1);
 assert.equal(during.gels, 2);
-const { feedHand, feedPose, bendElbow } = await import("../rider-motion.js");
+const { feedHand, feedPose, bendElbow } = await import("../render/riders/rider-motion.js");
 const { Vector3 } = await import("three");
 for (const drink of [true, false]) {
   for (let i = 0; i <= 100; i++) {

@@ -1,9 +1,9 @@
 import { fetchAsset } from "./assets.mjs";
 import assert from "node:assert/strict";
 import { Matrix4, Vector3 } from "three";
-import { legSurface, pedalStroke } from "../rider-leg.js";
-import { cyclingShoe } from "../cycling-shoe.js";
-import { packShoe } from "../rider-kit.js";
+import { legSurface, pedalStroke } from "../render/riders/rider-leg.js";
+import { cyclingShoe } from "../render/riders/cycling-shoe.js";
+import { packShoe } from "../render/riders/rider-kit.js";
 
 const va = new Vector3(),
   vb = new Vector3(),
@@ -109,7 +109,7 @@ for (const key of ["Space", "ArrowLeft", "ArrowRight"]) {
   assert.equal(r.followId, null);
   assert.equal(r.msg, "Wheel released");
 }
-const { shoulderClearance } = await import("../rider-motion.js");
+const { shoulderClearance } = await import("../render/riders/rider-motion.js");
 const captain = { s: 1432, x: -0.55 };
 const pressureAt = (s, x) =>
   shoulderClearance(captain, [captain, { s: captain.s + s, x: captain.x + x }]);

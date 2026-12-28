@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { Vector3 as V, Quaternion } from "three";
 import { balance, grip } from "../cycling-motion.js";
-import { feedHand, feedPose, bendElbow, feedingGlove } from "../rider-motion.js";
+import { feedHand, feedPose, bendElbow, feedingGlove } from "../render/riders/rider-motion.js";
 for (const [drink, slot] of [
   [true, 0],
   [true, 1],
@@ -103,7 +103,7 @@ for (const [drink, slot] of [
   console.log({ drink, slot, max, minimum, swing, when });
 }
 import { Matrix4 } from "three";
-import { armSurface } from "../rider-arm.js";
+import { armSurface } from "../render/riders/rider-arm.js";
 for (const low of [true, false]) {
   const capacity = low ? 8 : 22;
   const arms = armSurface(low, capacity),

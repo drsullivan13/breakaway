@@ -2,7 +2,7 @@ import { fetchAsset } from "./assets.mjs";
 import assert from "node:assert/strict";
 import { Vector3 } from "three";
 import { balance, grip } from "../cycling-motion.js";
-import { pedalStroke } from "../rider-leg.js";
+import { pedalStroke } from "../render/riders/rider-leg.js";
 
 let maxReach = 0,
   maxOpen = 0;

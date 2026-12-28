@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { glove } from "../gloves.js";
-import { facialSurface, portraitPaint } from "../portrait.js";
+import { glove } from "../render/riders/gloves.js";
+import { facialSurface, portraitPaint } from "../render/riders/portrait.js";
 import { Vector3 } from "three";
 function check(g) {
   const p = g.attributes.position,

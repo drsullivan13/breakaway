@@ -1,4 +1,4 @@
-import { uploadSpan } from "./instance-updates.js";
+import { uploadSpan } from "../../instance-updates.js";
 import { Color } from "three";
 
 // Only the fixed team, equipment and skin swatches belong here. Scenery

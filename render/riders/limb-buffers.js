@@ -1,5 +1,5 @@
 import { BufferAttribute, BufferGeometry, DynamicDrawUsage } from "three";
-import { uploadSpan } from "./instance-updates.js";
+import { uploadSpan } from "../../instance-updates.js";
 
 // Both limbs use rings joined by the same triangles. Keep the draw range
 // separate from the optional shadow indices appended by limbDepth.

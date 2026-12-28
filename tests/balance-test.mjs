@@ -2,8 +2,8 @@ import { fetchAsset } from "./assets.mjs";
 import assert from "node:assert/strict";
 import { Euler, Vector3 } from "three";
 import { advanceCranks, balance, grip } from "../cycling-motion.js";
-import { bendElbow } from "../rider-motion.js";
-import { pedalStroke } from "../rider-leg.js";
+import { bendElbow } from "../render/riders/rider-motion.js";
+import { pedalStroke } from "../render/riders/rider-leg.js";
 let cases = 0,
   maxDrift = 0,
   maxReach = 0;

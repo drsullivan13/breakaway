@@ -131,7 +131,7 @@ assert(Math.abs(soloPower(true) / fullPower - 0.57) < 1e-8);
 console.log("Empty water limits simulated power to 57 percent");
 const { Vector3: V } = await import("three");
 const { balance, grip } = await import("../cycling-motion.js");
-const { feedPose, feedHand } = await import("../rider-motion.js");
+const { feedPose, feedHand } = await import("../render/riders/rider-motion.js");
 let maxReach = 0,
   minReach = 1;
 for (const r of race().group) {

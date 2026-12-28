@@ -16,8 +16,8 @@ try {
     stdin: {
       contents: `
 import * as T from "three";
-import {legSurface,pedalStroke} from "./rider-leg.js";
-import {raceKit,packShoe} from "./rider-kit.js";
+import {legSurface,pedalStroke} from "./render/riders/rider-leg.js";
+import {raceKit,packShoe} from "./render/riders/rider-kit.js";
 const render=new T.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});
 render.setSize(1100,620);
 document.body.style.margin="0";

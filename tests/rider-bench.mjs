@@ -1,16 +1,13 @@
 // Time rider preparation separately from rasterization. Instrument an in-memory
 // build so the production draw loop never pays for benchmark hooks.
 import { build } from "esbuild";
-import { readFileSync } from "node:fs";
+import { viewSource } from "./view-source.mjs";
 import assert from "node:assert/strict";
 import { launchBrowser } from "./browser.mjs";
 
 const args = process.argv.slice(2);
 const mode = args.includes("--performance") ? "performance" : "high";
-const source = readFileSync(
-  args.find((arg) => !arg.startsWith("--")) ?? "view.js",
-  "utf8",
-);
+const source = viewSource(args.find((arg) => !arg.startsWith("--")));
 const start = source.indexOf("    if (shadows) shadows.batch.reset(");
 const end = source.indexOf("    if (shadows) shadows.render(", start);
 assert(start > 0 && end > start);

@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { Vector3 } from "three";
 import { balance } from "../cycling-motion.js";
-import { pedalStroke } from "../rider-leg.js";
+import { pedalStroke } from "../render/riders/rider-leg.js";
 import { saddleRise } from "../bike-fit.js";
-import { cyclingShoe } from "../cycling-shoe.js";
+import { cyclingShoe } from "../render/riders/cycling-shoe.js";
 
 const axis = new Vector3(1, 0, 0);
 const shoe = cyclingShoe(false).attributes.position;

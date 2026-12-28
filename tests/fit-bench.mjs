@@ -2,9 +2,9 @@
 // No scene, road, GPU submission or simulation ticks are timed here.
 import { Matrix4, Vector3 } from "three";
 import { balance, grip } from "../cycling-motion.js";
-import { bendElbow } from "../rider-motion.js";
-import { armSurface } from "../rider-arm.js";
-import * as current from "../rider-leg.js";
+import { bendElbow } from "../render/riders/rider-motion.js";
+import { armSurface } from "../render/riders/rider-arm.js";
+import * as current from "../render/riders/rider-leg.js";
 import assert from "node:assert/strict";
 const version = process.argv[2] ? await import(process.argv[2]) : current;
 const joint = new Vector3(),

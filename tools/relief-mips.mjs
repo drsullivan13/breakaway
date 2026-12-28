@@ -1,5 +1,5 @@
 import { readFileSync, writeFileSync } from "node:fs";
-import { reliefMips } from "../relief-mips.js";
+import { reliefMips } from "./relief-mips.js";
 for (const name of ["woodlight", "crags", "pasture"]) {
   const data = readFileSync(name + ".bin");
   const channels = name === "pasture" ? 2 : 1;

@@ -1,7 +1,7 @@
 import { fetchAsset } from "./assets.mjs";
 import assert from "node:assert/strict";
 import { balance } from "../cycling-motion.js";
-import { pedalStroke } from "../rider-leg.js";
+import { pedalStroke } from "../render/riders/rider-leg.js";
 global.fetch = fetchAsset;
 const { race } = await import("../race.js");
 for (const hz of [8, 20, 60]) {

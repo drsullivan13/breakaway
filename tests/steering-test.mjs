@@ -1,10 +1,10 @@
-import { steeringRig } from "../steering.js";
+import { steeringRig } from "../render/bikes/steering.js";
 import { grip, balance } from "../cycling-motion.js";
 import { Vector3, Quaternion } from "three";
 import assert from "node:assert/strict";
-import { feedHand, feedPose } from "../rider-motion.js";
-import { buildBike } from "../player-bike.js";
-import { equipment } from "../equipment.js";
+import { feedHand, feedPose } from "../render/riders/rider-motion.js";
+import { buildBike } from "../render/bikes/player-bike.js";
+import { equipment } from "../render/bikes/equipment.js";
 for (const low of [true, false]) {
   const g = {},
     m = {};

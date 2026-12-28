@@ -40,7 +40,7 @@ for (const wind of [0, -1, 1]) {
 }
 import { elbowCue } from "../relay.js";
 import { Vector3 } from "three";
-import { bendElbow } from "../rider-motion.js";
+import { bendElbow } from "../render/riders/rider-motion.js";
 for (const dt of [1 / 60, 0.05, 0.1, 0.125]) {
   const r = escape(race);
   for (let i = 0; i < 100 / dt && r.relay?.signal === undefined; i++)

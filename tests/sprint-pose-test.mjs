@@ -2,8 +2,8 @@ import { fetchAsset } from "./assets.mjs";
 import assert from "node:assert/strict";
 import { Vector3 } from "three";
 import { sprintGrip, balance, grip } from "../cycling-motion.js";
-import { feedPose, bendElbow } from "../rider-motion.js";
-import { pedalStroke } from "../rider-leg.js";
+import { feedPose, bendElbow } from "../render/riders/rider-motion.js";
+import { pedalStroke } from "../render/riders/rider-leg.js";
 global.fetch = fetchAsset;
 const { race } = await import("../race.js");
 let maximum = 0,

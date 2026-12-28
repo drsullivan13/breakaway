@@ -2,8 +2,8 @@ import { fetchAsset } from "./assets.mjs";
 import assert from "node:assert/strict";
 import { gears, autoGear, spunOut, wheelRadius } from "../gearing.js";
 import { advanceCranks } from "../cycling-motion.js";
-import { layouts, chainPath, cogX, ringX } from "../drivetrain.js";
-import { buildBike } from "../player-bike.js";
+import { layouts, chainPath, cogX, ringX } from "../render/bikes/drivetrain.js";
+import { buildBike } from "../render/bikes/player-bike.js";
 
 const tau = 2 * Math.PI;
 const near = (a, b, eps = 1e-6) =>

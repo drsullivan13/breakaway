@@ -5,7 +5,7 @@ import { build } from "esbuild";
 import { launchBrowser } from "./browser.mjs";
 import { execFileSync } from "node:child_process";
 import assert from "node:assert/strict";
-import { driveRatio } from "../drivetrain.js";
+import { driveRatio } from "../render/bikes/drivetrain.js";
 const climb = process.argv.includes("--climb");
 const shifts = process.argv.includes("--shifts");
 const drive = shifts || process.argv.includes("--drive");

@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import { Vector3 } from "three";
-import { buildBike } from "../player-bike.js";
+import { buildBike } from "../render/bikes/player-bike.js";
 import {
   chainPath,
   wheels,
   chainOffset,
   frontTeeth,
   driveRatio,
-} from "../drivetrain.js";
+} from "../render/bikes/drivetrain.js";
 import { advanceCranks } from "../cycling-motion.js";
 
 for (const low of [true, false]) {

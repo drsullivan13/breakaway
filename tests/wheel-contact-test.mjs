@@ -57,7 +57,7 @@ function error(s) {
 }
 const fit = process.argv.includes("--baseline")
   ? null
-  : (await import("../wheel-contact.js")).fitWheels;
+  : (await import("../render/bikes/wheel-contact.js")).fitWheels;
 for (let i = 0; i <= 65000; i++) {
   const s = i === 65000 ? i : i + [0, 0.27, 0.54, 0.89][i % 4],
     d = direction(s);

@@ -1,9 +1,9 @@
 import { fetchAsset } from "./assets.mjs";
 import assert from "node:assert/strict";
 import { Vector3, Euler } from "three";
-import { gelPacket, packedGels } from "../gel-packet.js";
+import { gelPacket, packedGels } from "../render/riders/gel-packet.js";
 import { balance, grip } from "../cycling-motion.js";
-import { feedPose, feedHand } from "../rider-motion.js";
+import { feedPose, feedHand } from "../render/riders/rider-motion.js";
 global.fetch = fetchAsset;
 const { race } = await import("../race.js");
 const geo = {};

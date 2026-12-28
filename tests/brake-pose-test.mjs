@@ -2,7 +2,7 @@ import { fetchAsset } from "./assets.mjs";
 import assert from "node:assert/strict";
 import { Vector3 } from "three";
 import { balance, brakePosture, grip } from "../cycling-motion.js";
-import { pedalStroke, legBuffer } from "../rider-leg.js";
+import { pedalStroke, legBuffer } from "../render/riders/rider-leg.js";
 const wrist = new Vector3(),
   arm = new Vector3(),
   leg = legBuffer();

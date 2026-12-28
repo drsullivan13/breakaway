@@ -1,7 +1,7 @@
 import { fetchAsset } from "./assets.mjs";
 import assert from "node:assert/strict";
 import { Vector3 } from "three";
-import { passHand } from "../rider-motion.js";
+import { passHand } from "../render/riders/rider-motion.js";
 global.fetch = fetchAsset;
 const { race } = await import("../race.js");
 

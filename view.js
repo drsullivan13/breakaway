@@ -1,31 +1,31 @@
 import { clearMeadow } from "./road-clearance.js";
 import { regularGrid, mountainGrid } from "./terrain-grid.js";
 import { terrainRange } from "./terrain-range.js";
-import { steeringRig } from "./steering.js";
-import { frameFinish } from "./frame-finish.js";
+import { steeringRig } from "./render/bikes/steering.js";
+import { frameFinish } from "./render/bikes/frame-finish.js";
 import { stageTexture } from "./stage-texture.js";
-import { kitDepth } from "./rider-depth.js";
+import { kitDepth } from "./render/riders/rider-depth.js";
 import { barrier } from "./barrier.js";
-import { gelPacket, packedGels } from "./gel-packet.js";
+import { gelPacket, packedGels } from "./render/riders/gel-packet.js";
 import { gardenTrees, loadGardens, gardenWindow } from "./gardens.js";
 import { loadCrests, refineCrests } from "./crests.js";
 import { wheelRadius } from "./gearing.js";
-import { spokeLayer } from "./wheel-spokes.js";
+import { spokeLayer } from "./render/bikes/wheel-spokes.js";
 import { trackingCamera, chaseHeading, chaseAim } from "./tracking-camera.js";
 import { sampleRoadPose, alignRoadPose, sectionFrames } from "./road-pose.js";
 import { finishRoad, joinTrack, roadEnd } from "./finish-road.js";
-import { bikeSelection } from "./rival-bike.js";
+import { bikeSelection } from "./render/bikes/rival-bike.js";
 import { resizeSectionInstances, uploadSpan } from "./instance-updates.js";
-import { setKitIndex, setTrim, setRiderColor } from "./rider-color.js";
-import { riderLight } from "./rider-light.js";
+import { setKitIndex, setTrim, setRiderColor } from "./render/riders/rider-color.js";
+import { riderLight } from "./render/riders/rider-light.js";
 import { audienceMesh, crowdMaterial, railGroup } from "./spectators.js";
 import { frontGrid } from "./start-grid.js";
 import { groveEdges } from "./treeline.js";
-import { sleeveRotation } from "./tailoring.js";
-import { fabricFinish, limbFinish } from "./racewear.js";
-import { armSurface } from "./rider-arm.js";
+import { sleeveRotation } from "./render/riders/tailoring.js";
+import { fabricFinish, limbFinish } from "./render/riders/racewear.js";
+import { armSurface } from "./render/riders/rider-arm.js";
 import { closeGrass, vergeSeeds } from "./verge-grass.js";
-import { fitWheels } from "./wheel-contact.js";
+import { fitWheels } from "./render/bikes/wheel-contact.js";
 import { vergeHeight } from "./verge-height.js";
 import { road as stageRoad } from "./race.js";
 import {
@@ -48,15 +48,15 @@ import {
   clearRock,
 } from "./hillside.js";
 import { nearest, rockSelection, shadowRange } from "./visibility.js";
-import { reflections } from "./rider-reflection.js";
-import { riderShadows } from "./rider-shadow.js";
+import { reflections } from "./render/riders/rider-reflection.js";
+import { riderShadows } from "./render/riders/rider-shadow.js";
 import { passing, animate } from "./placards.js";
 import { paintCoordinates, makeChalk } from "./chalk.js";
 import { resort, island } from "./resort.js";
 import { streets } from "./street.js";
 import { elbowCue } from "./relay.js";
 import { loadSurvey } from "./survey.js";
-import { detailSelection, riderProjection } from "./rider-detail.js";
+import { detailSelection, riderProjection } from "./render/riders/rider-detail.js";
 import { bankGround, bankGeometry } from "./road-bank.js";
 import { createValley, valleyShader } from "./valley.js";
 import { cutting } from "./cutting.js";
@@ -90,12 +90,12 @@ import {
   feedPose,
   bendElbow,
   shoulderClearance,
-} from "./rider-motion.js";
-import { legSurface, pedalStroke, legBuffer } from "./rider-leg.js";
-import { raceKit, bibPanel, packShoe } from "./rider-kit.js";
-import { chainOffset, driveRatio } from "./drivetrain.js";
-import { buildBike } from "./player-bike.js";
-import { equipment } from "./equipment.js";
+} from "./render/riders/rider-motion.js";
+import { legSurface, pedalStroke, legBuffer } from "./render/riders/rider-leg.js";
+import { raceKit, bibPanel, packShoe } from "./render/riders/rider-kit.js";
+import { chainOffset, driveRatio } from "./render/bikes/drivetrain.js";
+import { buildBike } from "./render/bikes/player-bike.js";
+import { equipment } from "./render/bikes/equipment.js";
 import { terrainMaterial } from "./terrain-material.js";
 import { snowTracks } from "./snow-tracks.js";
 import { climate, contact, lens, spray, surfaces } from "./effects.js";

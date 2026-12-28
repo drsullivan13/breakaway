@@ -7,9 +7,9 @@ const result = await build({
     resolveDir: process.cwd(),
     contents: `
 import * as T from "three";
-import {buildBike} from "./player-bike.js";
-import {frameFinish} from "./frame-finish.js";
-import {spokeLayer} from "./wheel-spokes.js";
+import {buildBike} from "./render/bikes/player-bike.js";
+import {frameFinish} from "./render/bikes/frame-finish.js";
+import {spokeLayer} from "./render/bikes/wheel-spokes.js";
 export async function demo(low,side){
  const gfx=new T.WebGLRenderer({antialias:true});
  gfx.setSize(1200,660);

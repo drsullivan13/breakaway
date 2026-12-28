@@ -2,7 +2,7 @@ import { fetchAsset } from "./assets.mjs";
 import assert from "node:assert/strict";
 import { Euler, Vector3 } from "three";
 import { balance, ridingStance } from "../cycling-motion.js";
-import { pedalStroke } from "../rider-leg.js";
+import { pedalStroke } from "../render/riders/rider-leg.js";
 
 const rider = (id = 0) => ({
   id,

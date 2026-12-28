@@ -2,7 +2,7 @@ import { fetchAsset } from "./assets.mjs";
 import assert from "node:assert/strict";
 import { Vector3 } from "three";
 import { balance, grip, topGrip, climbingGrip } from "../cycling-motion.js";
-import { bendElbow, feedPose } from "../rider-motion.js";
+import { bendElbow, feedPose } from "../render/riders/rider-motion.js";
 const old = global.fetch;
 global.fetch = fetchAsset;
 const { race } = await import("../race.js");

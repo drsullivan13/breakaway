@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { reliefMips } from "../relief-mips.js";
+import { reliefMips } from "../tools/relief-mips.js";
 for (const name of ["woodlight", "crags", "pasture"]) {
   const pixels = fs.readFileSync(name + ".bin");
   const channels = pixels.length / 512 / 512;
