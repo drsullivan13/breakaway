@@ -11,6 +11,36 @@ function brakeApproach(profile, allowance) {
     );
 }
 
+// Both the braking sweep and the descent line use integer headings
+// within 48 m of each station. Keep just that moving window, including
+// both ends, in double precision until the final profiles are written.
+function turnProfiles(curve, descentLines, direction, angle) {
+  const size = 128; // Power of two covering the 97 m window.
+  const metres = new Int32Array(size).fill(-size);
+  const yaw = new Float64Array(size);
+  function heading(s) {
+    const slot = s & (size - 1);
+    if (metres[slot] !== s) {
+      metres[slot] = s;
+      yaw[slot] = direction(s);
+    }
+    return yaw[slot];
+  }
+  // Positive heading changes turn left. Integrate over 24 m to reject
+  // survey noise and look one bend ahead and behind for entry and exit.
+  function arc(s) {
+    const turn = angle(heading(s + 12) - heading(s - 12));
+    return Math.max(-1.25, Math.min(1.25, turn));
+  }
+  for (let i = 0; i < curve.length; i++) {
+    const s = i * 5;
+    const sweep = Math.abs(angle(heading(s + 7) - heading(s - 7)));
+    curve[i] = Math.sqrt(65 / Math.max(0.055, sweep));
+    const line = 0.75 * (arc(s - 36) + arc(s + 36)) - 1.1 * arc(s);
+    descentLines[i] = Math.max(-1, Math.min(1, line));
+  }
+}
+
 export function roadProfiles({
   length,
   at,
@@ -27,11 +57,8 @@ export function roadProfiles({
     windSide = new Float32Array(count),
     curve = new Float32Array(count),
     tightTurn = new Uint8Array(count);
-  for (let i = 0; i < count; i++) {
-    const s = i * 5;
-    const sweep = Math.abs(angle(direction(s + 7) - direction(s - 7)));
-    curve[i] = Math.sqrt(65 / Math.max(0.055, sweep));
-  }
+  const descentLines = new Float32Array(count);
+  turnProfiles(curve, descentLines, direction, angle);
 
   // Keep three neighbouring samples in double precision. The first and
   // last samples repeat at the ends of the stage.
@@ -102,5 +129,13 @@ export function roadProfiles({
     }
   }
   for (const profile of bendProfiles) brakeApproach(profile, 27);
-  return { pitches, bends, windHead, windSide, tightTurn, bendProfiles };
+  return {
+    pitches,
+    bends,
+    windHead,
+    windSide,
+    tightTurn,
+    bendProfiles,
+    descentLines,
+  };
 }

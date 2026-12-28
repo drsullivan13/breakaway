@@ -114,7 +114,8 @@ const profiles =
     roundabout,
     bendSpeedSquared,
   });
-const { pitches, bends, windHead, windSide, tightTurn, bendProfiles } = profiles;
+const { pitches, bends, windHead, windSide, tightTurn, bendProfiles, descentLines } =
+  profiles;
 export const finishStage = { road, widths, profiles, module: stage.module };
 export const roadGrip = (weather) =>
   weather === 2 ? 0.6 : weather === 1 ? 0.83 : 1;
@@ -2473,22 +2474,6 @@ export function bendLimit(s, x) {
   const left = a[j] + (a[j + 1] - a[j]) * t;
   const right = b[j] + (b[j + 1] - b[j]) * t;
   return left + (right - left) * (lane - i);
-}
-
-// Positive change of heading turns left, towards negative lateral coordinates.
-// Integrate over 24 m to reject noise in the route and use adjacent stretches
-// to plan the entry and exit. Precompute once for all 176 riders.
-const descentLines = new Float32Array(13001);
-function arc(s) {
-  return clamp(angle(direction(s + 12) - direction(s - 12)), -1.25, 1.25);
-}
-for (let i = 0; i < descentLines.length; i++) {
-  const s = i * 5;
-  descentLines[i] = clamp(
-    0.75 * (arc(s - 36) + arc(s + 36)) - 1.1 * arc(s),
-    -1,
-    1,
-  );
 }
 
 // A rider keeps the same turn-in timing and line width throughout the
