@@ -1,3 +1,4 @@
+import { limbBuffers } from "./limb-buffers.js";
 import { riderColor } from "./rider-color.js";
 import { limbDepth } from "./rider-depth.js";
 import * as T from "three";
@@ -27,16 +28,8 @@ export function armSurface(low, capacity) {
   const rows = low
     ? profile.filter((_, i) => ![2, 4, 6, 9, 12].includes(i))
     : profile;
-  const size = rows.length * sides;
-  const geometry = new T.BufferGeometry();
-  const [pos, normal, color] = ["position", "normal", "color"].map((name) => {
-    const attr = new T.BufferAttribute(
-      new Float32Array(size * capacity * 3),
-      3,
-    ).setUsage(T.DynamicDrawUsage);
-    geometry.setAttribute(name, attr);
-    return attr;
-  });
+  const { geometry, position: pos, normal, next, reset, finish } =
+    limbBuffers(rows.length, sides, capacity, paint);
   const mesh = new T.Mesh(
     geometry,
     new T.MeshPhongMaterial({
@@ -48,21 +41,18 @@ export function armSurface(low, capacity) {
   mesh.frustumCulled = false;
   mesh.castShadow = mesh.receiveShadow = true;
   mesh.renderOrder = -4;
-  const indices = [];
-  for (let limb = 0; limb < capacity; limb++) {
-    for (let j = 1; j < rows.length; j++)
-      for (let i = 0; i < sides; i++) {
-        const a = limb * size + j * sides + i,
-          b = a + 1 - (i === sides - 1 ? sides : 0);
-        indices.push(a - sides, a, b, b, b - sides, a - sides);
-      }
-  }
-  geometry.setIndex(indices);
   if (!low) limbDepth(mesh, rows.length, sides, [0, 1, 3, 5, 7, 8, 11, 13, 14]);
   const ring = Array.from({ length: sides }, (_, i) => {
     const t = (i * Math.PI * 2) / sides;
     return [Math.sin(t), Math.cos(t)];
   });
+  // The elbow ridge changes both the silhouette and its baked shading.
+  const ridge = new Float64Array(rows.length * sides);
+  for (let j = 0; j < rows.length; j++) {
+    const bulge = Math.max(0, 1 - 2 * Math.abs(rows[j][0] - 1.5));
+    for (let i = 0; i < sides; i++)
+      ridge[j * sides + i] = Math.max(0, ring[i][1]) * bulge;
+  }
   const upper = new T.Vector3(),
     lower = new T.Vector3(),
     across = new T.Vector3(),
@@ -74,12 +64,27 @@ export function armSurface(low, capacity) {
     n = new T.Vector3(),
     tangent = new T.Vector3(),
     around = new T.Vector3();
-  let count = 0;
-  function add(frame, shoulder, elbow, hand, skin, width) {
-    if (count === capacity) throw new RangeError("Arm capacity exceeded");
-    if (!count) mesh.position.setFromMatrixPosition(frame);
-    const base = count++ * size;
+  function paint(color, base, skin) {
     const ink = riderColor(skin);
+    let k = 0;
+    for (const [f, , , light] of rows) {
+      const fold = Math.max(0, 1 - Math.abs(f - 1.5) * 1.6);
+      for (const [, z] of ring) {
+        const crease = Math.max(0, -z) * fold;
+        const bone = ridge[k++];
+        const shade = light * (1 - 0.38 * crease - 0.12 * Math.max(0, -z));
+        color.setXYZ(
+          base++,
+          ink.r * shade,
+          ink.g * shade * (1 - 0.08 * bone),
+          ink.b * shade * (1 - 0.1 * bone),
+        );
+      }
+    }
+  }
+  function add(frame, shoulder, elbow, hand, skin, width) {
+    const base = next(skin);
+    if (!base) mesh.position.setFromMatrixPosition(frame);
     upper.subVectors(elbow, shoulder).normalize();
     lower.subVectors(hand, elbow);
     const length = lower.length();
@@ -100,7 +105,7 @@ export function armSurface(low, capacity) {
     const radius = cut / Math.max(half, 1e-6);
     start.copy(elbow).addScaledVector(upper, -cut);
     for (let j = 0; j < rows.length; j++) {
-      const [f, w, d, light] = rows[j];
+      const [f, w, d] = rows[j];
       const turn = angle * Math.max(0, Math.min(f - 1, 1));
       radial
         .copy(outside)
@@ -119,15 +124,12 @@ export function armSurface(low, capacity) {
         center
           .copy(elbow)
           .addScaledVector(lower, cut + (length - 0.013 - cut) * (f - 2));
+      const depth = d * 0.001 * width;
+      const inner = f >= 1 && f <= 2 ? Math.min(radius * 0.85, depth) : depth;
       for (let i = 0; i < sides; i++) {
         const [x, z] = ring[i];
-        const crease =
-          Math.max(0, -z) * Math.max(0, 1 - Math.abs(f - 1.5) * 1.6);
-        const back =
-          z < 0 && f >= 1 && f <= 2
-            ? Math.min(radius * 0.85, d * 0.001 * width)
-            : d * 0.001 * width;
-        const bone = Math.max(0, z) * Math.max(0, 1 - 2 * Math.abs(f - 1.5));
+        const back = z < 0 ? inner : depth;
+        const bone = ridge[j * sides + i];
         p.copy(center)
           .addScaledVector(across, x * w * 0.001 * width)
           .addScaledVector(radial, z * back + 0.004 * bone * bone)
@@ -135,13 +137,6 @@ export function armSurface(low, capacity) {
           .sub(mesh.position);
         const k = base + j * sides + i;
         pos.setXYZ(k, p.x, p.y, p.z);
-        const shade = light * (1 - 0.38 * crease - 0.12 * Math.max(0, -z));
-        color.setXYZ(
-          k,
-          ink.r * shade,
-          ink.g * shade * (1 - 0.08 * bone),
-          ink.b * shade * (1 - 0.1 * bone),
-        );
       }
     }
     // Smooth normals from adjacent rings, including the moving joint.
@@ -158,21 +153,5 @@ export function armSurface(low, capacity) {
         normal.setXYZ(k, n.x, n.y, n.z);
       }
   }
-  return {
-    mesh,
-    add,
-    reset() {
-      count = 0;
-    },
-    finish() {
-      geometry.setDrawRange(0, count * (rows.length - 1) * sides * 6);
-      for (const attr of [pos, normal, color]) {
-        attr.clearUpdateRanges();
-        if (count) {
-          attr.addUpdateRange(0, count * size * 3);
-          attr.needsUpdate = true;
-        }
-      }
-    },
-  };
+  return { mesh, add, reset, finish };
 }

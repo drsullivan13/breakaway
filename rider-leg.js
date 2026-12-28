@@ -1,3 +1,4 @@
+import { limbBuffers } from "./limb-buffers.js";
 import { riderColor } from "./rider-color.js";
 import { limbDepth } from "./rider-depth.js";
 import * as T from "three";
@@ -172,32 +173,14 @@ export function legSurface(low) {
   );
   const sides = low ? 8 : 14,
     capacity = low ? 8 : 22;
-  const vertices = sides * profile.length * capacity;
-  const g = new T.BufferGeometry(),
-    idx = [];
-  for (let l = 0; l < capacity; l++)
-    for (let j = 1; j < profile.length; j++)
-      for (let i = 0; i < sides; i++) {
-        const k = (l * profile.length + j) * sides + i,
-          n = i + 1 === sides ? k - sides + 1 : k + 1;
-        idx.push(k - sides, k, n, n, n - sides, k - sides);
-      }
-  g.setIndex(idx);
+  const { geometry: g, position: pos, normal: norm, next, reset, finish } =
+    limbBuffers(profile.length, sides, capacity, paint);
   g.userData.bareBand = {
     sides,
     rows: profile.length,
     first: profile.findIndex((row) => row[4] === 2),
     last: profile.findLastIndex((row) => row[4] === 2),
   };
-  const attrs = ["position", "normal", "color"].map((key) => {
-    const attr = new T.BufferAttribute(
-      new Float32Array(vertices * 3),
-      3,
-    ).setUsage(T.DynamicDrawUsage);
-    g.setAttribute(key, attr);
-    return attr;
-  });
-  const [pos, norm, rgb] = attrs;
   const material = new T.MeshPhongMaterial({
     vertexColors: true,
     shininess: 15,
@@ -356,7 +339,19 @@ export function legSurface(low) {
     return data;
   });
   const bend = profile.map(([f]) => T.MathUtils.smoothstep(f, 0.56, 1.44));
-  let total = 0;
+  function paint(rgb, base, skin, kit, side) {
+    const data = contours[side > 0 ? 1 : 0];
+    colors[1] = riderColor(kit);
+    colors[2] = riderColor(skin);
+    let k = 11;
+    for (const row of profile) {
+      const col = colors[row[4]];
+      for (let i = 0; i < sides; i++, k += 12) {
+        const shade = data[k];
+        rgb.setXYZ(base++, shade * col.r, shade * col.g, shade * col.b);
+      }
+    }
+  }
   function add(frame, leg, side, skin, kit) {
     const { hip, knee, ankle } = leg;
     const a = Math.atan2(knee.z - hip.z, hip.y - knee.y),
@@ -369,15 +364,13 @@ export function legSurface(low) {
     let k = 0;
     // Pack vertices relative to the first nearby rider. Float32 world
     // coordinates tens of kilometres from zero lose millimetre-scale detail.
+    let total = next(skin, kit, side);
     if (!total) mesh.position.set(M[12], M[13], M[14]);
     const dx = M[12] - mesh.position.x,
       dy = M[13] - mesh.position.y,
       dz = M[14] - mesh.position.z;
-    colors[1] = riderColor(kit);
-    colors[2] = riderColor(skin);
     for (let j = 0; j < profile.length; j++) {
-      const f = profile[j][0],
-        zone = profile[j][4];
+      const f = profile[j][0];
       const from = f < 1 ? hip : knee,
         to = f < 1 ? knee : ankle,
         u = f < 1 ? f : f - 1;
@@ -389,8 +382,7 @@ export function legSurface(low) {
       const t = bend[j],
         ang = a + (b - a) * t;
       const sy = Math.sin(ang),
-        cz = Math.cos(ang),
-        col = colors[zone];
+        cz = Math.cos(ang);
       const force = f < 1 ? leg.quad : leg.calf;
       for (let i = 0; i < sides; i++, k += 12) {
         const lateral = data[k] + force * data[k + 6],
@@ -416,29 +408,9 @@ export function legSurface(low) {
           M[1] * nx + M[5] * ny + M[9] * nz,
           M[2] * nx + M[6] * ny + M[10] * nz,
         );
-        const shade = data[k + 11];
-        rgb.setXYZ(total++, shade * col.r, shade * col.g, shade * col.b);
+        total++;
       }
     }
   }
-  function finish() {
-    g.setDrawRange(
-      0,
-      (((total / sides) * (profile.length - 1)) / profile.length) * sides * 6,
-    );
-    for (const attr of attrs) {
-      attr.clearUpdateRanges();
-      attr.addUpdateRange(0, total * 3);
-      attr.needsUpdate = true;
-    }
-  }
-  return {
-    mesh,
-    add,
-    finish,
-    reset() {
-      total = 0;
-    },
-    rivals: capacity / 2 - 1,
-  };
+  return { mesh, add, finish, reset, rivals: capacity / 2 - 1 };
 }
