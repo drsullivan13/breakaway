@@ -86,6 +86,10 @@ try {
   assert.deepEqual(errors, []);
   assert(stats.resources.some((t) => t.path === "engine.js"));
   if (!process.argv[2]) {
+    for (const path of ["app.js", "race.js", "route.pack", "physics.wasm"])
+      assert.equal(stats.resources.filter((t) => t.path === path).length, 1, path);
+    for (const path of ["road.bin", "verge.bin", "places.json"])
+      assert(!stats.resources.some((t) => t.path === path), path);
     for (const name of ["near", "terrain", "relief"]) {
       assert(stats.resources.some((t) => t.path === name + ".pack"));
       assert(!stats.resources.some((t) => t.path === name + ".bin"));
@@ -103,7 +107,7 @@ try {
       );
       assert(!stats.resources.some((t) => t.path === name + ".jpg"));
     }
-    assert(stats.menu < 1800000);
+    assert(stats.menu < 1650000);
     assert(stats.beforeHUD < 13000000);
   }
 } finally {

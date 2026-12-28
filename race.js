@@ -1,3 +1,4 @@
+import { loadRoute } from "./stage-route.js";
 import {
   rideLine,
   rollToward,
@@ -31,17 +32,13 @@ import {
 } from "./cycling-motion.js";
 export const length = 65000,
   clamp = (x, l, h) => Math.max(l, Math.min(h, x));
-// Independent route assets can share a single network round trip.
-const binary = async (path) => (await fetch(path)).arrayBuffer();
-const [vergeBytes, places, roadBytes, physics] = await Promise.all([
-  binary("verge.bin"),
-  fetch("places.json").then((r) => r.json()),
-  binary("road.bin"),
-  binary("physics.wasm").then((bytes) => WebAssembly.instantiate(bytes)),
+const [route, physics] = await Promise.all([
+  loadRoute(),
+  fetch("physics.wasm")
+    .then((r) => r.arrayBuffer())
+    .then((bytes) => WebAssembly.instantiate(bytes)),
 ]);
-export { places };
-export const verge = new Int8Array(vergeBytes);
-export const road = new Float32Array(roadBytes);
+export const { road, verge, places } = route;
 const {
   velocityOnRoad: velocity,
   rollingResistance,

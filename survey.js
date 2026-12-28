@@ -1,3 +1,4 @@
+import { unpack } from "./packed.js";
 // Delta from a plane through the west, north and north-west samples.
 // Integer overflow in the typed arrays is intentional and exactly reversible.
 export const surveys = {
@@ -18,10 +19,7 @@ export function restoreSurvey(name, buffer) {
 export async function loadSurvey(name) {
   if (typeof DecompressionStream === "function") {
     try {
-      const res = await fetch(name + ".pack");
-      if (!res.ok) throw Error("Survey download " + res.status);
-      const stream = res.body.pipeThrough(new DecompressionStream("gzip"));
-      return restoreSurvey(name, await new Response(stream).arrayBuffer());
+      return restoreSurvey(name, await unpack(name + ".pack"));
     } catch (error) {
       console.warn("Using raw terrain for " + name, error);
     }

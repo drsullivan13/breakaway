@@ -1,12 +1,11 @@
+import { unpack } from "./packed.js";
 import * as T from "three";
 export const pavementField = { value: null };
 export async function loadPavement() {
   if (pavementField.value) return;
   let data;
   try {
-    const response = await fetch("pavement.pack");
-    const raw = response.body.pipeThrough(new DecompressionStream("gzip"));
-    data = new Uint8Array(await new Response(raw).arrayBuffer());
+    data = new Uint8Array(await unpack("pavement.pack"));
     if (data.length !== 256 * 2048 * 2) throw Error("Incomplete road data");
   } catch {
     data = new Uint8Array([0, 128]);

@@ -1,3 +1,4 @@
+import { unpack } from "./packed.js";
 import { chalk, paintShader } from "./chalk.js";
 import * as T from "three";
 import { cols, rows, sections, span } from "./woodland.js";
@@ -29,10 +30,7 @@ float canopyCover(){
 
 export async function loadCanopy() {
   try {
-    const res = await fetch("canopy.bin");
-    if (!res.ok) throw Error("Missing shade data");
-    const decompressed = res.body.pipeThrough(new DecompressionStream("gzip"));
-    const bits = new Uint8Array(await new Response(decompressed).arrayBuffer());
+    const bits = new Uint8Array(await unpack("canopy.bin"));
     const roadSize = (cols * rows * sections) / 8;
     if (bits.length <= roadSize || (bits.length - roadSize) % 2403 !== 0)
       throw Error("Incomplete shade data");

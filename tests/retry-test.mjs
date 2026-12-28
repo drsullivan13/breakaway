@@ -12,6 +12,7 @@ try {
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
   const url = "http://localhost:3000";
+  await page.route("**/route.pack", (route) => route.abort(), { times: 1 });
   await page.route("**/road.bin", (route) => route.abort(), { times: 1 });
   await page.goto(url);
   await page.waitForFunction(() =>
