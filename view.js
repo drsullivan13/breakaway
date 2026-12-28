@@ -1,3 +1,4 @@
+import { smoothEdges } from "./road-edge.js";
 import { cutMountains } from "./mountain-cut.js";
 import { cameraOffset } from "./camera-road.js";
 import { armKit } from "./render/riders/arm-kit.js";
@@ -163,6 +164,7 @@ const base = new T.Object3D(),
   color = new T.Color(),
   up = new V(0, 1, 0),
   tmp = new V();
+const edgeShift = smoothEdges(at, direction, shoulder);
 const sceneryPose = new Float64Array(4);
 function place(s, x = 0, lean = 0, heading = 0) {
   if (s > 65000) return finishRoad(base, s - 65000, x, lean, heading);
@@ -1394,6 +1396,7 @@ function* segment(n) {
     materials.paving,
     shadeWindow.verge,
     street,
+    edgeShift,
   );
   cutting(batch, start, frame, edgeAt, materials, soft);
   yield batch;
@@ -1431,7 +1434,9 @@ function* segment(n) {
     const town = verge[id + 5] === 1 && (s < 512 || s >= 816);
     for (const side of [-1, 1]) {
       const j = id + (side > 0 ? 2 : 0);
-      if (street?.width(s, side) > 1.76) continue;
+      // On a folded hairpin the verge is narrower than the tuft cards.
+      // Leave this short inside patch mown so grass cannot cross the paint.
+      if (edgeShift.has(side * s) || street?.width(s, side) > 1.76) continue;
       // Leave the footpath and drain clear, with occasional gaps at entrances.
       if (
         town &&
@@ -1478,6 +1483,7 @@ function* segment(n) {
       const spread = side && 0.47 + 0.53 * clamp((s - 770) / 120, 0, 1);
       const dip = side && 0.065 * Math.cos(s / 41);
       const ring = side && roundabout(s);
+      const vergeShift = side && edgeShift.get(side * s);
       for (let j = 0; j < strip.length; j++) {
         const x = side
             ? (edge + (strip[j] - 3.7) * spread) * side
@@ -1490,6 +1496,14 @@ function* segment(n) {
             offset ** 2 * 0.053
           : 0;
         tmp.set(x, y, 0).applyMatrix4(base.matrix);
+        // Carry the asphalt shift through the lip and fade it out
+        // before the outer bank. The centre vertex stays on the survey.
+        const shift = side ? vergeShift : edgeShift.get(Math.sign(x) * s);
+        if (shift) {
+          const weight = side ? Math.max(0, 1 - offset * 0.5) : 1;
+          tmp.x += weight * shift.x;
+          tmp.z += weight * shift.z;
+        }
         if (s > roadEnd - 8)
           joinTrack(tmp, s, groundAtBank(tmp.x, tmp.z) ?? tmp.y);
         if (side && j >= 3) {

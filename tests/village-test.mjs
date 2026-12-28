@@ -1,3 +1,4 @@
+import { smoothEdges } from "../road-edge.js";
 import { fetchAsset } from "./assets.mjs";
 import { streets } from "../street.js";
 import { spectatorZone } from "../summit.js";
@@ -8,6 +9,7 @@ import { village, pavement } from "../village.js";
 global.fetch = fetchAsset;
 const { roundabout, places, at, verge, direction, section, shoulder } =
   await import("../race.js");
+const edgeShift = smoothEdges(at, direction, shoulder);
 const { terrainHeight } = await import("../woodland.js");
 const surface = terrainHeight(new Uint16Array(readFileSync("near.bin").buffer));
 const texture = readFileSync("hamlet.ktx2");
@@ -62,6 +64,7 @@ for (const soft of [true, false]) {
       mat,
       () => 0,
       street,
+      edgeShift,
     );
     if (batch.children.length) segments++;
     let total = 0;

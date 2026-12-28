@@ -556,6 +556,7 @@ export function pavement(
   material,
   shade,
   street,
+  edgeShift,
 ) {
   const pos = [],
     colors = [],
@@ -583,6 +584,7 @@ export function pavement(
       // Share the sidewalk vertices across driveway transitions. A vertical
       // skirt closes its downhill edge, including between adjacent chunks.
       const width = street?.width(s, sign) ?? 1.35;
+      const shift = edgeShift?.get(sign * s);
       profile[6][0] = width;
       profile[6][2] = width > 1.76 ? 0.43 : 0.52;
       profile[7][0] = width + 0.01;
@@ -590,6 +592,10 @@ export function pavement(
         const [u, y, v] = profile[j],
           i = pos.length / 3;
         p.set(sign * (edge + u), y, 0).applyMatrix4(frame);
+        if (shift) {
+          p.x += shift.x;
+          p.z += shift.z;
+        }
         pos.push(p.x, p.y, p.z);
         colors.push(v * 0.72 * light, v * 0.69 * light, v * 0.63 * light);
         uv.push(u, s / 2);

@@ -1,9 +1,11 @@
+import { smoothEdges } from "../road-edge.js";
 import { fetchAsset } from "./assets.mjs";
 import { cameraOffset } from "../camera-road.js";
 import { spectatorZone } from "../summit.js";
 import assert from "node:assert/strict";
 global.fetch = fetchAsset;
 const { direction, shoulder, at } = await import("../race.js");
+const edgeShift = smoothEdges(at, direction, shoulder);
 const chunks = new Map();
 const rail = [];
 for (let n = 0; n <= 406; n++) {
@@ -16,7 +18,10 @@ for (let n = 0; n <= 406; n++) {
     for (const side of [-1, 1]) {
       const a = side * Math.cos(d),
         b = -side * Math.sin(d);
-      if (s % 2 === 0) data.push(x + a * shoulder(s), 0, z + b * shoulder(s));
+      if (s % 2 === 0) {
+        const shift = edgeShift.get(side * s);
+        data.push(x + a * shoulder(s) + (shift?.x ?? 0), 0, z + b * shoulder(s) + (shift?.z ?? 0));
+      }
       if (s % 2 === 0 && side < 0) data.push(x, 0, z);
       if (rail[s])
         rail[s].push([

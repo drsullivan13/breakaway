@@ -1,3 +1,4 @@
+import { smoothEdges } from "../road-edge.js";
 import { fetchAsset } from "./assets.mjs";
 import assert from "node:assert/strict";
 import { roadStrip, vergeHeight } from "../verge-height.js";
@@ -6,6 +7,7 @@ const prev = global.fetch;
 global.fetch = fetchAsset;
 const { at, roadDistance, roadSlope, direction, shoulder } = await import("../race.js");
 global.fetch = prev;
+const edgeShift = smoothEdges(at, direction, shoulder);
 const chunks = new Map();
 for (let n = 0; n <= 406; n++) {
   const begin = n * 160 || -32,
@@ -17,13 +19,14 @@ for (let n = 0; n <= 406; n++) {
       slope = roadSlope(s);
     for (const column of roadStrip) {
       const sign = Math.sign(column);
+      const shift = edgeShift.get(sign * s);
       const x = sign * shoulder(s),
         dist = extra / Math.hypot(1, slope);
       uv.push(column / 5, roadDistance(s) / 5);
       points.push(
-        at(s, 0) + x * Math.cos(d) - dist * Math.sin(d),
+        at(s, 0) + x * Math.cos(d) - dist * Math.sin(d) + (shift?.x ?? 0),
         at(s) + dist * slope,
-        at(s, 1) - x * Math.sin(d) - dist * Math.cos(d),
+        at(s, 1) - x * Math.sin(d) - dist * Math.cos(d) + (shift?.z ?? 0),
       );
     }
   }
