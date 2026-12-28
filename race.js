@@ -1,3 +1,4 @@
+import { roadProfiles, tracks, spacing } from "./road-profiles.js";
 import { loadRoute } from "./stage-route.js";
 import {
   rideLine,
@@ -96,33 +97,19 @@ export function direction(s) {
   return Math.atan2(at(s - 5, 0) - at(s + 5, 0), at(s - 5, 1) - at(s + 5, 1));
 }
 export const angle = (a) => Math.atan2(Math.sin(a), Math.cos(a));
-const curve = new Float32Array(13001);
-for (let i = 0; i < curve.length; i++) {
-  let a = Math.abs(angle(direction(i * 5 + 7) - direction(i * 5 - 7)));
-  curve[i] = Math.sqrt(65 / Math.max(0.055, a));
-}
-// The approach and exit of the Peyragudes roundabout bend in opposite
-// directions. A wide heading average cancels the turns. Look one sample
-// either way and plan for the tightest local radius at 4 m/s².
 export function roundabout(s) {
   return s >= 15948 && s <= 16066;
 }
-for (let i = 0; i < curve.length; i++) {
-  if (!roundabout(i * 5)) continue;
-  for (let k = i - 1; k <= i + 1; k++) {
-    const a = k * 5 - 5,
-      b = k * 5 + 5;
-    const run = Math.hypot(at(b, 0) - at(a, 0), at(b, 1) - at(a, 1));
-    const bend = Math.abs(angle(direction(b) - direction(a))) / run;
-    curve[i] = Math.min(curve[i], Math.sqrt(4 / Math.max(0.01, bend)));
-  }
-}
-// Mark the approach and exit before the braking pass smooths the speed limits.
-const tightTurn = new Uint8Array(curve.length);
-for (let i = 0; i < curve.length; i++)
-  if (curve[i] < 13) tightTurn.fill(1, Math.max(0, i - 30), i + 6);
-for (let i = 12999; i >= 0; i--)
-  curve[i] = Math.min(curve[i], Math.sqrt(curve[i + 1] ** 2 + 33));
+const { pitches, bends, windHead, windSide, tightTurn, bendProfiles } =
+  roadProfiles({
+    length,
+    at,
+    direction,
+    angle,
+    grade,
+    roundabout,
+    bendSpeedSquared,
+  });
 export const roadGrip = (weather) =>
   weather === 2 ? 0.6 : weather === 1 ? 0.83 : 1;
 const playerCritical = 337;
@@ -2372,18 +2359,6 @@ export function race(saved, start = "rolling") {
   });
 }
 
-// Stage metres are calibrated to the official distance. The actual horizontal
-// spacing of the mesh varies, particularly in the switchbacks.
-const pitches = new Float32Array(13001),
-  bends = new Float32Array(13001);
-for (let i = 0; i < pitches.length; i++) {
-  const s = i * 5,
-    a = Math.max(0, s - 5),
-    b = Math.min(length, s + 5);
-  const run = Math.max(1, Math.hypot(at(b, 0) - at(a, 0), at(b, 1) - at(a, 1)));
-  pitches[i] = (at(b) - at(a)) / run;
-  bends[i] = angle(direction(b) - direction(a)) / run;
-}
 function sample(values, s) {
   const f = clamp(s / 5, 0, 12999.99999),
     i = Math.floor(f);
@@ -2439,28 +2414,6 @@ export function arcScale(s, x) {
   return clamp(1 + x * roadBend(s), 0.82, 1.18);
 }
 
-// Plan each lateral line once for the entire peloton. The road samples
-// are five stage metres apart, but their physical separation varies. Use
-// the measured curvature for tyre load and stage distance for braking.
-const tracks = 6,
-  spacing = 2.68 / tracks;
-const bendProfiles = Array.from({ length: tracks * 2 + 1 }, (_, index) => {
-  const x = (index - tracks) * spacing;
-  const profile = curve.slice();
-  for (let i = 0; i < profile.length; i++) {
-    const k = bends[i],
-      s = i * 5;
-    if (Math.abs(k) < 0.017 || grade(s) > -0.018 || roundabout(s)) continue;
-    const safe = Math.sqrt(bendSpeedSquared(k, x, 4.45));
-    // Reach corner speed one sample early. This reserves time for the
-    // brake response and keeps the apex inside the speed plateau.
-    for (let j = Math.max(0, i - 1); j <= Math.min(i + 1, 13000); j++)
-      profile[j] = Math.min(profile[j], safe);
-  }
-  for (let i = 12999; i >= 0; i--)
-    profile[i] = Math.min(profile[i], Math.sqrt(profile[i + 1] ** 2 + 27));
-  return profile;
-});
 export function bendLimit(s, x) {
   const lane = clamp(x / spacing + tracks, 0, tracks * 2),
     i = Math.min(2 * tracks - 1, Math.floor(lane));
@@ -2509,17 +2462,6 @@ function descentLine(r, grip) {
   return sample(descentLines, r.s + r.v * lead) * (1 + style.width * grip);
 }
 
-// Wind flows east (+1) or west (-1). Project that fixed world vector
-// onto the heading and right axis. Exposure increases on the high passes.
-const windHead = new Float32Array(13001),
-  windSide = new Float32Array(13001);
-for (let i = 0; i < windHead.length; i++) {
-  const s = i * 5,
-    angle = direction(s);
-  const speed = 5 * (0.55 + 0.45 * clamp((at(s) - 600) / 1300, 0, 1));
-  windHead[i] = Math.sin(angle) * speed;
-  windSide[i] = Math.cos(angle) * speed;
-}
 export function airflow(s, v, wind, out = {}, lateral = 0) {
   const head = sample(windHead, s) * wind,
     side = sample(windSide, s) * wind;

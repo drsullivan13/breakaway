@@ -4,7 +4,7 @@
   "description": "A single-stage cycling simulator for desktop and mobile browsers",
   "scripts": {
     "test": "node tests/test.mjs",
-    "test:quick": "node tests/route-pack-test.mjs && node tests/frame-test.mjs && node tests/rider-shadow-test.mjs && node tests/rider-reflection-test.mjs && node tests/visibility-test.mjs && node tests/section-visibility-test.mjs && node tests/terrain-range-test.mjs && node tests/verge-grass-test.mjs && node tests/road-pose-test.mjs && node tests/road-clearance-test.mjs && node tests/race-clock-test.mjs && node tests/tracking-camera-test.mjs && node tests/pursuit-test.mjs && node tests/wake-calls-test.mjs && node tests/bunch-braking-test.mjs",
+    "test:quick": "node tests/route-pack-test.mjs && node tests/frame-test.mjs && node tests/rider-shadow-test.mjs && node tests/rider-reflection-test.mjs && node tests/visibility-test.mjs && node tests/section-visibility-test.mjs && node tests/terrain-range-test.mjs && node tests/verge-grass-test.mjs && node tests/road-profiles-test.mjs && node tests/road-pose-test.mjs && node tests/road-clearance-test.mjs && node tests/race-clock-test.mjs && node tests/tracking-camera-test.mjs && node tests/pursuit-test.mjs && node tests/wake-calls-test.mjs && node tests/bunch-braking-test.mjs",
     "bench": "node tests/simulation-bench.mjs",
     "compact": "node tools/compact.mjs",
     "prebuild": "node tools/route-pack.mjs && node tools/survey.mjs && node tools/relief-mips.mjs",

@@ -12,6 +12,7 @@ Run commands from the project root after `npm ci`. Node 22 or newer is recommend
 | `node tests/startup-test.mjs` | Measure the menu and race downloads in Chromium and check that the packed route loads once. Set `DESKTOP=1` for a desktop viewport |
 | `node tests/terrain-range-test.mjs` | Check terrain clipping against independent triangle bounds |
 | `node tests/road-clearance-test.mjs` | Check tree and meadow clearance against exhaustive route scans on both sides of the entire stage |
+| `node tests/road-profiles-test.mjs` | Verify wind and curvature against the survey at all 13,001 stations, check each riding line’s braking limits and count heading and grade lookups |
 | `node tests/road-pose-test.mjs` | Compare 3,168 rider transforms with independent placements across the grid, corners and finish and check reuse of two-metre section samples |
 | `node tests/verge-grass-test.mjs` | Check wind bounds, section boundaries, camera reversal and buffer reuse |
 | `node tests/terrain-photos-test.mjs` | Check the shared terrain photo tracker in Chromium through cancellation, fetch and decode failures |
