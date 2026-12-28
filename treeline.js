@@ -11,11 +11,23 @@ export function crown(kind, low) {
     (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
   const p = [],
     c = [],
+    growth = [],
     uv = [],
     idx = [];
   const vec = (x, y, z) => new T.Vector3(x, y, z);
   const point = (a, r, y) => vec(Math.cos(a) * r, y, Math.sin(a) * r);
-  function vertex(v, u, t, light, green = 1) {
+  // Signed bytes store the maximum tip displacement and a branch key.
+  // Roots and the main trunk have zero displacement. The two crossed
+  // leaf sprays share one tip and the woody stem stops 67% along it.
+  const tipDelta = vec(0, 0, 0);
+  let branchKey = 0;
+  function vertex(v, u, t, light, green = 1, reach = 0) {
+    growth.push(
+      Math.round(tipDelta.x * reach),
+      Math.round(tipDelta.y * reach),
+      Math.round(tipDelta.z * reach),
+      branchKey,
+    );
     p.push(v.x, v.y, v.z);
     uv.push(u, 1 - t);
     c.push(light, light * green, light * (green === 1 ? 1.04 : 0.85));
@@ -40,7 +52,7 @@ export function crown(kind, low) {
       const u = bark + 0.011 + (0.228 * j) / n,
         k = p.length / 3;
       vertex(a.clone().addScaledVector(normal, radius), u, 0.99, light * 0.71);
-      vertex(b.clone().addScaledVector(normal, end), u, 0.52, light);
+      vertex(b.clone().addScaledVector(normal, end), u, 0.52, light, 1, 0.67);
       if (j) idx.push(k - 2, k, k - 1, k, k + 1, k - 1);
     }
   }
@@ -73,6 +85,7 @@ export function crown(kind, low) {
         t,
         light * l,
         fir ? 1.04 : 0.98,
+        v === b ? 1 : 0,
       );
     }
     idx.push(k, k + 1, k + 2, k + 2, k + 1, k + 3);
@@ -97,6 +110,12 @@ export function crown(kind, low) {
       .clone()
       .add(point(angle, extent, Math.min(1.014 - h, rise)));
     const length = start.distanceTo(end);
+    branchKey = 1 + (i * 73) % 127;
+    // Draw some tips in toward the trunk and vary their elevation.
+    // Keep the maximum excursion proportional to the branch length.
+    tipDelta.subVectors(start, end).multiplyScalar(0.32);
+    tipDelta.y = length * (fir ? 0.085 : 0.14);
+    tipDelta.multiplyScalar(127 / 0.25);
     // Break up repeated silhouettes without advancing the station seed.
     const spread = 1 + 0.23 * Math.sin(i * 7.82 + kind);
     const width = (fir ? 0.43 : 0.39) * length * (low ? 1.18 : 1) * spread;
@@ -123,9 +142,13 @@ export function crown(kind, low) {
     ["color", c, 3],
   ])
     g.setAttribute(key, new T.Float32BufferAttribute(arr, size));
+  g.setAttribute("growth", new T.Int8BufferAttribute(growth, 4, true));
   g.setIndex(idx);
   g.computeVertexNormals();
   g.computeBoundingSphere();
+  // Three scales the sphere by tree height. The wider deciduous tips
+  // can exceed their static sphere under combined growth and wind.
+  if (!fir) g.boundingSphere.radius = Math.max(g.boundingSphere.radius, 0.8);
   return g;
 }
 export function crownMaterial(map, low) {
@@ -140,7 +163,7 @@ export function crownMaterial(map, low) {
   // keeps sunlit leaves facing the same way across the entire hillside.
   mat.onBeforeCompile = (shader) => {
     shader.vertexShader =
-      "uniform float weather;\n" +
+      "uniform float weather; attribute vec4 growth;\n" +
       shader.vertexShader.replace(
         "#include <color_vertex>",
         `
@@ -161,6 +184,11 @@ export function crownMaterial(map, low) {
       "#include <begin_vertex>",
       `#include <begin_vertex>
       vec2 habit = fract(instanceMatrix[3].xz * vec2(.319,.237)) - .5;
+      // The same tree and branch always resolve to the same two values.
+      // Move the whole tip together, including both sides of each spray.
+      vec2 shape = fract((habit.xy + habit.yx*.47) * (growth.w*19.+1.));
+      transformed.xz += .25*growth.xz*shape.x;
+      transformed.y += .25*growth.y*(shape.y*2.-1.);
       float crownHeight = smoothstep(.18,.94,position.y);
       transformed.xz *= 1. + habit*.37*crownHeight;
       transformed.xz += habit*.145*crownHeight*crownHeight;`,
