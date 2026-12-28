@@ -1,4 +1,4 @@
-import { surveyPhoto } from "./survey-photo.js";
+import { surveyPhoto, releasePhoto } from "./survey-photo.js";
 import * as T from "three";
 import { direction } from "./race.js";
 // overflorian, CC BY-SA 4.0. See d618/credits.txt for source sequences.
@@ -16,8 +16,12 @@ const offsets = [
 const heading = stations.map(
   (s, i) => direction(s) + (offsets[i] * Math.PI) / 180,
 );
+const coverageEnd = stations.at(-1);
+function outsideCoverage(s) {
+  return s < 0 || s >= coverageEnd;
+}
 export function stationAt(s) {
-  if (s < 0 || s >= 900) return -1;
+  if (outsideCoverage(s)) return -1;
   let i = 0;
   while (stations[i + 1] <= s) i++;
   return i;
@@ -26,15 +30,11 @@ export function stationAt(s) {
 // change or checkpoint jump. Release its backing store without uploading it.
 export function photoCache(fetchTexture) {
   const entries = new Map();
-  const release = (t) => {
-    t?.dispose();
-    t?.image?.close?.();
-  };
   function move(i) {
     for (const [j, entry] of entries) {
       if (i >= 0 && j >= i && j < i + 3) continue;
       entry.controller.abort();
-      release(entry.texture);
+      if (entry.texture) releasePhoto(entry.texture);
       entries.delete(j);
     }
     if (i < 0) return;
@@ -44,7 +44,7 @@ export function photoCache(fetchTexture) {
       entries.set(j, entry);
       entry.ready = fetchTexture(stations[j], entry.controller.signal)
         .then((t) => {
-          if (entries.get(j) !== entry) release(t);
+          if (entries.get(j) !== entry) releasePhoto(t);
           else entry.texture = t;
         })
         .catch(() => {
@@ -128,12 +128,23 @@ export function photoStart(scene, soft, initial) {
     "position:fixed;top:79px;right:18px;font:10px Inter;color:white;text-shadow:0 1px 3px #000";
   label.id = "attribution";
   document.querySelector("#hud").append(label);
+  let i = stationAt(initial);
+  label.hidden = true;
+  dome.visible = false;
   const update = (s, cam, rear = false) => {
-    const i = stationAt(s);
-    cache.move(i);
+    // The opening panorama is absent for the remaining 64.1 km.
+    if (i < 0 && outsideCoverage(s)) return false;
+    if (i < 0 || s < stations[i] || s >= stations[i + 1]) {
+      i = stationAt(s);
+      cache.move(i);
+    }
     const a = cache.get(i),
       b = cache.get(i + 1);
-    label.hidden = !(dome.visible = !rear && i >= 0 && !!(a || b));
+    const visible = !rear && i >= 0 && !!(a || b);
+    if (visible !== dome.visible) {
+      dome.visible = visible;
+      label.hidden = !visible;
+    }
     uniforms.first.value = a || b || null;
     uniforms.second.value = b || a || null;
     if (!dome.visible) return false;
@@ -144,9 +155,9 @@ export function photoStart(scene, soft, initial) {
     uniforms.blend.value = T.MathUtils.smoothstep(u, 0.28, 0.72);
     uniforms.axis.value.set(heading[left], heading[right]);
     uniforms.travel.value.set(s - stations[left], s - stations[right]);
-    uniforms.alpha.value = 1 - T.MathUtils.smoothstep(s, 817, 900);
+    uniforms.alpha.value = 1 - T.MathUtils.smoothstep(s, 817, coverageEnd);
     return s < 817;
   };
-  update.ready = cache.move(stationAt(initial));
+  update.ready = cache.move(i);
   return update;
 }

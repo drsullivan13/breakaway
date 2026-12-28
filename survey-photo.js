@@ -20,3 +20,8 @@ export async function surveyPhoto(path, soft, signal, width, height) {
     });
   }
 }
+
+export function releasePhoto(texture) {
+  texture.dispose();
+  texture.image.close();
+}

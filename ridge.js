@@ -1,64 +1,32 @@
-import { surveyPhoto } from "./survey-photo.js";
-import * as T from "three";
-
+import { terrainTiles } from "./terrain-tiles.js";
 // Survey coordinates in metres, increasing east and south. Each neighbouring
 // pair overlaps by 4000 m. The pair changes outside the visible detail radius.
 const north = [7300, 7900, 9000, 9700, 9800, 10500, 10400, 10600];
 export function createRidges(base, soft) {
-  const uniforms = {},
-    slots = [0, 1].map((i) => {
-      const map = (uniforms["ridgeMap" + i] = { value: base });
-      const rect = (uniforms["ridgeRect" + i] = { value: new T.Vector3() });
-      return { map, rect, id: -1 };
-    });
-  function release(slot) {
-    slot.request?.abort();
-    const old = slot.map.value;
-    if (old !== base) {
-      old.dispose();
-      old.image.close();
-    }
-    slot.map.value = base;
-    slot.rect.value.set(0, 0, 0);
-  }
-  async function load(slot, id) {
-    release(slot);
-    slot.id = id;
-    if (id < 0 || id >= north.length) return;
-    const request = (slot.request = new AbortController());
-    try {
-      const bitmap = await surveyPhoto(
-        "ridges/" + id + ".jpg",
-        soft,
-        request.signal,
-        1024,
-        1280,
-      );
-      if (request.signal.aborted) {
-        bitmap.close();
-        return;
-      }
-      const map = new T.Texture(bitmap);
-      map.flipY = false;
-      map.colorSpace = T.SRGBColorSpace;
-      map.anisotropy = soft ? 1 : 4;
-      map.needsUpdate = true;
-      slot.map.value = map;
-      slot.rect.value.set(22400 + 4000 * id, north[id], 0);
-    } catch (e) {
-      if (!request.signal.aborted)
-        console.warn("Using regional imagery", id, e);
-    }
-  }
+  const { uniforms, slots, replace, fade } = terrainTiles(
+    base,
+    soft,
+    "ridge",
+    2,
+    1024,
+    1280,
+  );
   return {
     uniforms,
     update(x, dt) {
       const first = Math.floor((x + 14.03 - 26400) / 4000);
-      for (let id = first; id <= first + 1; id++) {
-        const slot = slots[id & 1];
-        if (slot.id !== id) void load(slot, id);
-        if (slot.map.value !== base)
-          slot.rect.value.z = Math.min(1, slot.rect.value.z + dt * 2);
+      for (let i = first; i <= first + 1; i++) {
+        const slot = slots[i & 1];
+        const id = i >= 0 && i < north.length ? i : -1;
+        if (slot.id !== id)
+          void replace(
+            slot,
+            id,
+            "ridges/" + id + ".jpg",
+            22400 + 4000 * id,
+            north[id],
+          );
+        fade(slot, dt * 2);
       }
     },
   };

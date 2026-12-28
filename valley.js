@@ -1,53 +1,18 @@
-import { surveyPhoto } from "./survey-photo.js";
-import * as T from "three";
+import { terrainTiles } from "./terrain-tiles.js";
 import { blocks } from "./valley-blocks.js";
 // Local IGN survey blocks are four 192 m terrain cells across. Each of the
 // nearest four blocks has distinct column/row parity, including at corners.
 const available = new Set(blocks);
 export const size = 768;
 export function createValley(base, soft) {
-  const uniforms = {};
-  const slots = Array.from({ length: 4 }, (_, i) => ({
-    id: -1,
-    map: (uniforms["valleyMap" + i] = { value: base }),
-    rect: (uniforms["valleyRect" + i] = { value: new T.Vector3() }),
-  }));
-  async function replace(slot, a, b, id) {
-    slot.controller?.abort();
-    const prior = slot.map.value;
-    if (prior !== base) {
-      prior.dispose();
-      prior.image.close();
-    }
-    slot.map.value = base;
-    slot.rect.value.set(0, 0, 0);
-    slot.id = id;
-    if (id < 0) return;
-    const request = (slot.controller = new AbortController());
-    try {
-      const bitmap = await surveyPhoto(
-        "valley/" + a + "-" + b + ".jpg",
-        soft,
-        request.signal,
-        768,
-        768,
-      );
-      if (request.signal.aborted) {
-        bitmap.close();
-        return;
-      }
-      const map = new T.Texture(bitmap);
-      map.flipY = false;
-      map.colorSpace = T.SRGBColorSpace;
-      map.anisotropy = soft ? 1 : 4;
-      map.needsUpdate = true;
-      slot.map.value = map;
-      slot.rect.value.set(a * size, b * size, 0);
-    } catch (err) {
-      if (!request.signal.aborted)
-        console.warn("Using regional photo for block", id, err);
-    }
-  }
+  const { uniforms, slots, replace, fade } = terrainTiles(
+    base,
+    soft,
+    "valley",
+    4,
+    size,
+    size,
+  );
   return {
     uniforms,
     update(x, z, dt) {
@@ -57,6 +22,9 @@ export function createValley(base, soft) {
         for (let b = row; b < row + 2; b++) {
           const slot = slots[(a & 1) + 2 * (b & 1)];
           const key = a * 1000 + b;
+          // A resident block stays warm for as long as this cell is selected.
+          fade(slot, dt * 2.5);
+          if (slot.id === key) continue;
           // Keep a block through brief reversals on a switchback. At long
           // range the shader has already faded into the mountain layer.
           const dx = Math.max(0, Math.abs(x - (a + 0.5) * size) - size / 2);
@@ -71,10 +39,14 @@ export function createValley(base, soft) {
                 ? slot.id
                 : -1;
 
-          if (id !== slot.id) void replace(slot, a, b, id);
-          const rect = slot.rect.value;
-          if (slot.map.value !== base && rect.z < 1)
-            rect.z = Math.min(1, rect.z + dt * 2.5);
+          if (id !== slot.id)
+            void replace(
+              slot,
+              id,
+              "valley/" + a + "-" + b + ".jpg",
+              a * size,
+              b * size,
+            );
         }
     },
   };

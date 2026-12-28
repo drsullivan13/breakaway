@@ -5,7 +5,8 @@ import * as T from "three";
 import { cutting } from "../cutting.js";
 global.fetch = fetchAsset;
 const { shoulder } = await import("../race.js");
-const { stations, photoCache, stationAt } = await import("../panorama.js");
+const { stations, photoCache, stationAt, photoStart } =
+  await import("../panorama.js");
 const credits = fs.readFileSync("d618/credits.txt", "utf8");
 for (const [i, s] of stations.entries()) {
   const webp = fs.readFileSync("d618/" + s + ".webp");
@@ -89,3 +90,49 @@ for (const soft of [true, false]) {
 console.log(
   "32 licensed textures, 3-view streaming, jumps, cancellation, fallback, cliff seams and clearance passed",
 );
+
+let writes = 0,
+  photoRequests = 0,
+  releases = 0;
+const label = {
+  style: {},
+  set hidden(value) {
+    writes++;
+    this.isHidden = value;
+  },
+};
+global.document = {
+  createElement: () => label,
+  querySelector: () => ({ append() {} }),
+};
+global.fetch = async () => {
+  photoRequests++;
+  return { ok: true, blob: async () => ({}) };
+};
+global.createImageBitmap = async () => ({
+  close() {
+    releases++;
+  },
+});
+const update = photoStart(new T.Scene(), false, 0);
+const camera = new T.PerspectiveCamera();
+await update.ready;
+assert(update(0, camera));
+assert(!label.isHidden);
+const initialWrites = writes;
+for (let s = 1; s < 20; s++) assert(update(s, camera));
+assert.equal(writes, initialWrites);
+assert(!update(19, camera, true));
+assert(label.isHidden);
+assert(update(19, camera));
+for (let s = 900; s <= 65000; s++) assert(!update(s, camera));
+assert.equal(writes, initialWrites + 3);
+assert(label.isHidden);
+assert.equal(photoRequests, 3);
+assert.equal(releases, 3);
+update(0, camera);
+await new Promise((resolve) => setImmediate(resolve));
+assert(update(0, camera));
+assert(!update(-1, camera));
+assert.equal(releases, 6);
+console.log("Panorama visibility, exit and re-entry passed");
