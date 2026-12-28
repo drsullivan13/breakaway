@@ -9,6 +9,7 @@ import { gardenTrees, loadGardens, gardenWindow } from "./gardens.js";
 import { loadCrests, refineCrests } from "./crests.js";
 import { spokeLayer } from "./wheel-spokes.js";
 import { trackingCamera, chaseHeading, chaseAim } from "./tracking-camera.js";
+import { sampleRoadPose, alignRoadPose } from "./road-pose.js";
 import { finishRoad, joinTrack, roadEnd } from "./finish-road.js";
 import { bikeSelection } from "./rival-bike.js";
 import { riderLight } from "./rider-light.js";
@@ -133,19 +134,12 @@ const base = new T.Object3D(),
   color = new T.Color(),
   up = new V(0, 1, 0),
   tmp = new V();
-function place(s, x = 0, lean = 0, heading = 0, compose = true) {
+const sceneryPose = new Float64Array(4);
+function place(s, x = 0, lean = 0, heading = 0) {
   if (s > 65000) return finishRoad(base, s - 65000, x, lean, heading);
-  const beyond = Math.min(0, s);
-  s = clamp(s, 0, 65000);
-  let d = direction(s);
-  base.position.set(
-    at(s, 0) + x * Math.cos(d),
-    at(s),
-    at(s, 1) - x * Math.sin(d),
-  );
-  base.rotation.set(Math.atan(roadSlope(s)), d + heading, lean, "YXZ");
-  if (beyond) base.translateZ(-beyond);
-  if (compose) base.updateMatrix();
+  sampleRoadPose(sceneryPose, 0, s, x);
+  alignRoadPose(base, sceneryPose, 0, s, heading, roadSlope(s), lean);
+  base.updateMatrix();
 }
 const geo = {
   ball: new T.SphereGeometry(1, 10, 7),
@@ -343,7 +337,7 @@ const strokeLeft = legBuffer(),
   armBend = new V(),
   wrist = new V(),
   handoffPoint = new V();
-function rider(batch, r, race, legs, arms, exchange, detailed, cast, playerCurve) {
+function rider(batch, r, race, legs, arms, exchange, detailed, cast, playerCurve, poses) {
   batch.riderId = r.id;
   batch.speed = r.v;
   const s = r.s,
@@ -408,7 +402,8 @@ function rider(batch, r, race, legs, arms, exchange, detailed, cast, playerCurve
     (curvature + (bank * 9.81) / Math.max(12, r.v * r.v)) * 1.02,
   );
   const distant = Math.abs(s - focus) > (soft ? 5 : 23);
-  place(s, r.x, 0, heading, false);
+  const slot = r.id * 4;
+  alignRoadPose(base, poses, slot, s, heading);
   // Reuse the same fitted transform for the decals, frame and spray.
   fitWheels(base, s, batch.roadSections);
   base.updateMatrix();
@@ -781,7 +776,7 @@ function rider(batch, r, race, legs, arms, exchange, detailed, cast, playerCurve
   }
   // Look through a bend and glance toward the line being taken on a pass.
   const look = clamp(
-    angle(direction(s + 8) - direction(s)) * 0.62,
+    angle(direction(s + 8) - poses[slot + 3]) * 0.62,
     -0.39,
     0.39,
   );
@@ -2165,6 +2160,8 @@ export async function create(mode = "auto", initial = 0, progress) {
   const legs = legSurface(soft);
   const visibleRiders = [];
   const lightHits = new Uint8Array(176);
+  // Refill only the slots considered this frame, before any consumers run.
+  const poses = new Float64Array(4 * lightHits.length);
   const riderBounds = new T.Sphere(new V(), 1.9);
   const selectBike = bikeSelection();
   const detailRange = soft ? 4.35 : 9;
@@ -2378,7 +2375,9 @@ export async function create(mode = "auto", initial = 0, progress) {
       cos = Math.cos(forward);
     const px = roadX + p.x * cos,
       pz = roadZ - p.x * sin;
-    const wanted = direction(s);
+    const playerSlot = p.id * 4;
+    sampleRoadPose(poses, playerSlot, s, p.x, roadX, roadZ);
+    const wanted = poses[playerSlot + 3];
     const playerCurve = rollBend(s, p.x, p.v, p.id);
     const lean = Math.atan(playerCurve * p.v * p.v / 9.81);
     // Stronger near-road parallax at normal climbing and bunch speeds.
@@ -2398,7 +2397,7 @@ export async function create(mode = "auto", initial = 0, progress) {
     }
     yaw = chaseHeading(yaw, wanted, dt);
     const yawSin = Math.sin(yaw), yawCos = Math.cos(yaw);
-    place(s, p.x);
+    alignRoadPose(base, poses, playerSlot, s, 0, slope);
     const portrait = cam.aspect < 1;
     const back =
       (portrait ? 3.86 : 3.27) - close * (portrait ? 0.89 : 0.82) + wide * 1.25 -
@@ -2489,9 +2488,11 @@ export async function create(mode = "auto", initial = 0, progress) {
     let marked = null;
     visibleRiders.length = 0;
     if (exchange) {
-      visibleRiders.push(exchange.helper);
-      projected.bike[exchange.helper.id] = 0;
-      lightHits[exchange.helper.id] = 1;
+      const helper = exchange.helper;
+      sampleRoadPose(poses, helper.id * 4, helper.s, helper.x);
+      visibleRiders.push(helper);
+      projected.bike[helper.id] = 0;
+      lightHits[helper.id] = 1;
     }
     for (let i = race.group.length - 1; i >= 0; i--) {
       let r = race.group[rear ? race.group.length - 1 - i : i];
@@ -2503,23 +2504,23 @@ export async function create(mode = "auto", initial = 0, progress) {
         r.s >= (rear ? -29 : 0) &&
         (!r.finish || r === p)
       ) {
-        const rx = at(r.s, 0), rz = at(r.s, 1);
-        if (r !== p && (!trackSide || gap > 12)) {
-          const dx = rx + r.x * cos - px,
-            dz = rz - r.x * sin - pz;
-          const depth = 4 - sense * (dx * sin + dz * cos);
-          if (
-            depth < -1 ||
-            Math.abs(dx * cos - dz * sin) > 2 + depth * (halfView + 0.16)
-          )
-            continue;
+        const slot = r.id * 4;
+        if (r !== p) {
+          const rx = at(r.s, 0), rz = at(r.s, 1);
+          if (!trackSide || gap > 12) {
+            const dx = rx + r.x * cos - px,
+              dz = rz - r.x * sin - pz;
+            const depth = 4 - sense * (dx * sin + dz * cos);
+            if (
+              depth < -1 ||
+              Math.abs(dx * cos - dz * sin) > 2 + depth * (halfView + 0.16)
+            )
+              continue;
+          }
+          sampleRoadPose(poses, slot, r.s, r.x, rx, rz);
         }
-        const d = direction(r.s);
-        riderBounds.center.set(
-          rx + r.x * Math.cos(d),
-          at(r.s) + 0.8,
-          rz - r.x * Math.sin(d),
-        );
+        riderBounds.center.fromArray(poses, slot);
+        riderBounds.center.y += 0.8;
         lightHits[r.id] = lightVolume?.intersectsSphere(riderBounds) ? 1 : 0;
         if (
           (gap > 16 || (trackSide && gap < -1.35)) &&
@@ -2560,11 +2561,11 @@ export async function create(mode = "auto", initial = 0, progress) {
     );
     bikes.mirror = race.weather === 1 ? wet.batch : null;
     bikes.mirror?.reset(cam);
-    if (shadows) shadows.batch.reset(px, at(s), pz);
+    if (shadows) shadows.batch.reset(px, poses[playerSlot + 1], pz);
     for (const r of visibleRiders) {
       bikes.inSun = lightHits[r.id];
       const cast = shadows && Math.abs(r.s - s) < 16 ? shadows.batch : null;
-      rider(bikes, r, race, legs, arms, exchange, selected[r.id], cast, playerCurve);
+      rider(bikes, r, race, legs, arms, exchange, selected[r.id], cast, playerCurve, poses);
     }
     if (shadows) shadows.render(renderer);
     if (bikes.mirror) wet.render(renderer, cam);
@@ -2607,7 +2608,7 @@ export async function create(mode = "auto", initial = 0, progress) {
     // Use the final banked camera so the pursuit marker follows the same
     // rider through camera changes and adaptive render resolution.
     if (marked) {
-      place(marked.s, marked.x);
+      alignRoadPose(base, poses, marked.id * 4, marked.s);
       chasePoint.copy(base.position);
       chasePoint.y += 1.86;
       chasePoint.project(cam);

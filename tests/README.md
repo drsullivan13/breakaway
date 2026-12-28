@@ -9,6 +9,7 @@ Run commands from the project root after `npm ci`. Node 22 or newer is recommend
 | `npm test -- --grid` | Full stage from the standing grid |
 | `npm run bench` | Four simulation scenarios, checkpoint digests and peak process memory |
 | `node tests/terrain-range-test.mjs` | Check terrain clipping against independent triangle bounds |
+| `node tests/road-pose-test.mjs` | Compare 3,168 rider transforms with independent placements across the grid, corners and finish |
 | `node tests/verge-grass-test.mjs` | Check wind bounds, section boundaries, camera reversal and buffer reuse |
 | `node tests/terrain-photos-test.mjs` | Check the shared terrain photo tracker in Chromium through cancellation, fetch and decode failures |
 | `node tests/desktop-controls.mjs` | Desktop steering, effort and sprint in Chromium |
@@ -38,6 +39,8 @@ REVERSE=1 node tests/simulation-browser.mjs ../before-race.js
 The comparison checks 16 complete snapshots. Each timing is for the displayed number of simulation steps. Rendering and loading are excluded. Compare median and p95 across multiple runs on an idle machine. Peak RSS includes Node, assets and benchmark instrumentation.
 
 ## Rider rendering cost
+
+Visibility checks store each rider’s position and road heading in a reusable 5.5 KiB buffer indexed by bib. Camera placement, bike placement, head turns and the pursuit marker share these values within a frame. Keep the player and the helper in a handoff covered when changing the visibility loop. Both get their road samples separately. The rear view includes riders behind the starting line, where steering must be applied before translating the bike backwards.
 
 Run `node tests/rider-bench.mjs` with the local server running. Add `--performance` to exercise the lower-detail renderer. The script instruments a temporary in-memory build, places the field at kilometre 3.42, and times CPU work for the visible riders. It includes the instance buffer resets and pose calculations. The timings exclude GPU drawing, simulation ticks and the rest of the frame.
 
