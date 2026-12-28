@@ -9,7 +9,12 @@ try {
   await page.route("**/engine.js", (route) =>
     route.fulfill({
       contentType: "text/javascript",
-      body: 'export function create(){document.body.prepend(document.createElement("canvas"));return ()=>null}',
+      body: `export async function create(){
+        document.body.prepend(document.createElement("canvas"));
+        if (location.search === "?delay")
+          await new Promise(resolve => window.finishLoading = resolve);
+        return () => { window.draws++; return null; };
+      }`,
     }),
   );
   await page.addInitScript(() => {
@@ -33,6 +38,7 @@ try {
     window.cancelIdleCallback = () => {
       window.idleSave = null;
     };
+    window.draws = 0;
     window.serializations = 0;
     window.writes = 0;
     const write = Storage.prototype.setItem;
@@ -96,6 +102,58 @@ try {
   await page.keyboard.press("ArrowUp");
   await page.click("#pause");
   assert.deepEqual(await page.evaluate(() => [window.serializations, window.writes]), [1, 1]);
+  // Leaving during Continue must not start the race in the background
+  // or serialize the same 176 riders when the pause menu appears.
+  await page.goto("http://localhost:3000/?delay");
+  await page.click("#continue");
+  await page.waitForFunction(() => !!window.finishLoading);
+  const hidden = await page.evaluate(async () => {
+    window.setHidden = (hidden) => {
+      Object.defineProperty(document, "hidden", { configurable: true, value: hidden });
+      document.dispatchEvent(new Event("visibilitychange"));
+    };
+    window.setHidden(true);
+    window.finishLoading();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    return [window.draws, !!window.frameStep, !!window.due];
+  });
+  assert.deepEqual(hidden, [0, false, false]);
+  await page.evaluate(() => window.setHidden(false));
+  await page.waitForSelector("#resume");
+  const activity = () => page.evaluate(() => [
+    window.draws, !!window.due, window.serializations, window.writes,
+  ]);
+  assert.deepEqual(await activity(), [1, false, 0, 0]);
+  await page.click("#resume");
+  await page.waitForFunction(() => !!window.frameStep);
+  await page.keyboard.press("ArrowUp");
+  await page.evaluate(() => {
+    window.due();
+    window.dispatchEvent(new Event("pagehide"));
+    window.dispatchEvent(new Event("blur"));
+    window.setHidden(true);
+    window.frameStep(performance.now());
+    if (window.idleSave) throw Error("Background save still scheduled");
+  });
+  assert.deepEqual(await activity(), [1, false, 1, 1]);
+  // A brief loss of focus can end before the first frame is ready.
+  await page.reload();
+  await page.click("#start");
+  await page.waitForFunction(() => !!window.finishLoading);
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event("blur"));
+    window.dispatchEvent(new Event("focus"));
+    window.finishLoading();
+  });
+  await page.waitForSelector("#resume");
+  assert.deepEqual(await activity(), [1, false, 1, 1]);
+  await page.click("#resume");
+  await page.waitForFunction(() => !!window.frameStep);
+  await page.evaluate(() =>
+    window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true })),
+  );
+  assert(await page.isVisible("#resume"));
+  assert.deepEqual(await activity(), [1, false, 2, 1]);
   assert.deepEqual(errors, []);
   console.log(
     "Idle saves, pause cancellation, page hide, weather and timer fallback passed",

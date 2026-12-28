@@ -76,7 +76,6 @@ function exitLabel() {
 function saveOnExit() {
   return save(!playing);
 }
-window.addEventListener("pagehide", saveOnExit);
 const dlg = $("dialog"),
   clock = (t) =>
     [t / 3600, (t / 60) % 60, t % 60]
@@ -228,6 +227,9 @@ $("#radio-content").onclick = (event) => {
 let closeResults;
 function stop() {
   suspend();
+  showPause();
+}
+function showPause() {
   $("h2").textContent = r
     ? r.p.finish
       ? practice
@@ -375,12 +377,36 @@ for (let b of buttons) {
       (e) => keys.release(e.pointerId);
   b.oncontextmenu = (e) => e.preventDefault();
 }
-window.onblur = () => {
+// A tab can lose focus while the renderer is still loading. Remember
+// that interruption even when the user returns before the assets arrive.
+let loading = false,
+  interrupted = false;
+function deactivate() {
   if (playing) stop();
-};
-document.onvisibilitychange = () => {
-  if (document.hidden && playing) stop();
-};
+  else if (loading && !interrupted) {
+    interrupted = true;
+    sound.pause();
+  }
+}
+window.addEventListener("blur", deactivate);
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) deactivate();
+});
+window.addEventListener("pagehide", (event) => {
+  // pagehide can arrive before blur. A departing page needs a checkpoint,
+  // but only a cached page can return to the pause menu.
+  if (playing && !event.persisted) return suspend();
+  if (!playing) saveOnExit();
+  deactivate();
+});
+async function waitForVisibility() {
+  while (document.hidden) {
+    deactivate();
+    await new Promise((resolve) =>
+      document.addEventListener("visibilitychange", resolve, { once: true }),
+    );
+  }
+}
 const refreshReadouts = raceReadouts(
   $("#numbers"), $("#progress"), $("#speed"), $("#meters"), clock,
 );
@@ -494,6 +520,9 @@ const start = $("#start");
 start.disabled = false;
 start.onclick = () => begin(null);
 async function begin(snapshot) {
+  if (loading) return;
+  loading = true;
+  interrupted = false;
   // Unlock audio during the start gesture before awaiting the WebGL scene.
   sound.resume();
   const resume = $("#continue");
@@ -516,6 +545,7 @@ async function begin(snapshot) {
   }
   try {
     const engine = await view;
+    await waitForVisibility();
     const nextRace = snapshot ? race(snapshot) : freshRace();
     nextRace.camera = camera.value;
     draw = await engine.create(
@@ -523,6 +553,7 @@ async function begin(snapshot) {
       nextRace.weather ? 901 : nextRace.p.s,
       progress,
     );
+    await waitForVisibility();
     draw(nextRace, 0.016);
     // Commit the race only once the first frame is ready. A failed fresh
     // start must leave the existing checkpoint intact, including on pagehide.
@@ -537,7 +568,8 @@ async function begin(snapshot) {
     for (let el of document.querySelectorAll("main,header,footer,#cover"))
       el.hidden = true;
     $("#hud").hidden = false;
-    run();
+    if (interrupted) showPause();
+    else run();
   } catch (error) {
     console.error(error);
     sound.pause();
@@ -553,6 +585,7 @@ async function begin(snapshot) {
       location.reload();
     };
   } finally {
+    loading = false;
     start.removeAttribute("aria-busy");
   }
 }
