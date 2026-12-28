@@ -33,6 +33,7 @@ import {
   driveWave,
   brakePosture,
   ridingStance,
+  stopStance,
   climbingGrip,
   sprintGrip,
 } from "./cycling-motion.js";
@@ -252,6 +253,7 @@ export function race(saved, start = "rolling") {
       shiftRemaining: 0,
       shiftDuration: 0,
       shiftDepth: 0,
+      stopFoot: 0,
       coastSide: undefined,
       coastOmega: 0,
       finish: undefined,
@@ -2193,7 +2195,7 @@ export function race(saved, start = "rolling") {
       const curve = me ? ridingBend(r.s, r.x) : 0;
       const sideLoad = curve * v * v + crossLoad;
       const startX = r.x, prior = r.crossSpeed;
-      let x, sideways;
+      let x, sideways, stepping = false;
       const freeSteer = manual && state.direct && state.lineTarget === null;
       if (freeSteer) {
         x = steerBike(
@@ -2223,8 +2225,7 @@ export function race(saved, start = "rolling") {
         // passing lane. The wheels do not rotate during a lateral step.
         if (queue && v < 0.1) r.waiting = (r.waiting || 0) + dt;
         else if (r.waiting) r.waiting = 0;
-        const stepping = r.waiting > 5;
-        if (stepping) r.gridOrigin = r.s;
+        stepping = r.waiting > 5;
         const rate = stepping ? 0.32 : Math.min(0.98, v * 0.16 + 0.2, v * 0.32);
         const desired =
           Math.abs(delta) < 0.045 ? 0 : clamp(delta * 2.35, -rate, rate);
@@ -2506,6 +2507,8 @@ export function race(saved, start = "rolling") {
         }
       }
       advanceCranks(r, dt, g, pedalBend, travelSpeed, effortDecay);
+      if (r.v === 0 || r.stopFoot || stepping)
+        stopStance(r, advance, dt, stepping);
       if (me) {
         if (r.rpm > 0) {
           stats.revolutions += (dt * r.rpm) / 60;

@@ -215,6 +215,45 @@ function steeringLook(r) {
   return Math.max(-0.48, Math.min(0.48, look)) * saturate((r.v - 1) / 3);
 }
 
+// A signed fraction keeps the same foot free through a stop, even if
+// the cranks move on restart. Use the rear pedal when level so the
+// leading foot can push, otherwise unclip the lower foot.
+export function stopStance(r, advance, dt, stepping = false) {
+  if (r.v > 0 && !stepping) {
+    const remaining = Math.abs(r.stopFoot) - advance / 0.8;
+    r.stopFoot = remaining > 0 ? Math.sign(r.stopFoot) * remaining : 0;
+    return;
+  }
+  if (r.stopFoot) {
+    if (Math.abs(r.stopFoot) < 1)
+      r.stopFoot = Math.sign(r.stopFoot) * Math.min(1, Math.abs(r.stopFoot) + dt * 3);
+    return;
+  }
+  // A delayed grid starter is already standing on the road.
+  if (r.gridOrigin != null) {
+    const travel = r.s - r.gridOrigin;
+    if (travel === 0) return;
+    // A stop during the initial push-off takes over the same foot.
+    const grid = 1 - gridProgress(r, travel);
+    r.gridOrigin = undefined;
+    if (grid) {
+      r.stopFoot = supportSide(r) * Math.min(1, grid + dt * 3);
+      return;
+    }
+  }
+  const height = Math.cos(r.phase);
+  const pedal = Math.abs(height) > 0.5 ? height : Math.sin(r.phase);
+  r.stopFoot = Math.sign(pedal) * Math.min(1, dt * 3);
+}
+
+function supportSide(r) {
+  return r.support ?? (r.id % 3 === 1 ? -1 : 1);
+}
+
+function gridProgress(r, travel) {
+  return saturate((travel - 0.075) / (0.78 + (r.id % 6) * 0.048));
+}
+
 // Common pose for the kit, limb anchors and helmet in bicycle coordinates.
 // The frame moves away from the loaded foot while shoulders stay over the road.
 export function balance(
@@ -230,10 +269,16 @@ export function balance(
 ) {
   // Travel, rather than race time, keeps late starters planted through
   // the countdown and preserves the push-off when a checkpoint resumes.
-  const travel = r.gridOrigin == null ? 2 : Math.max(0, r.s - r.gridOrigin);
-  const u = saturate((travel - 0.075) / (0.78 + (r.id % 6) * 0.048));
+  let travel = 2, u = 1, support = supportSide(r);
+  if (r.stopFoot) {
+    u = 1 - Math.abs(r.stopFoot);
+    travel = 0.8 * u;
+    support = Math.sign(r.stopFoot);
+  } else if (r.gridOrigin != null) {
+    travel = Math.max(0, r.s - r.gridOrigin);
+    u = gridProgress(r, travel);
+  }
   const free = 1 - u * u * (3 - 2 * u);
-  const support = r.support ?? (r.id % 3 === 1 ? -1 : 1);
   const plant = free * free;
   const t = r.phase;
   const progress = (r.stand || 0) * (1 - reach);

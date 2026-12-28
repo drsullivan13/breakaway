@@ -12,6 +12,7 @@ export function legBuffer() {
     knee: new T.Vector3(),
     hip: new T.Vector3(),
     shoe: null,
+    detached: new T.Vector3(),
     quad: 0,
     calf: 0,
     pitch: 0,
@@ -65,9 +66,7 @@ export function pedalStroke(
     const arc = 4 * free * (1 - free);
     const x = side * (0.242 + 0.012 * (1 - side));
     const y = (0.038 - x * Math.sin(rock)) / Math.cos(rock);
-    shoe = (
-      result.shoe && result.shoe !== pedal ? result.shoe : new T.Vector3()
-    ).set(x, y, -0.066 + Math.min(travel, 0.21));
+    shoe = result.detached.set(x, y, -0.066 + Math.min(travel, 0.21));
     shoe.lerp(pedal, 1 - free);
     shoe.x += side * 0.052 * arc;
     shoe.y += 0.065 * arc;
