@@ -1,4 +1,3 @@
-import { smoothEdges } from "../road-edge.js";
 import { fetchAsset } from "./assets.mjs";
 import assert from "node:assert/strict";
 import { roadStrip, vergeHeight } from "../verge-height.js";
@@ -7,7 +6,7 @@ const prev = global.fetch;
 global.fetch = fetchAsset;
 const { at, roadDistance, roadSlope, direction, shoulder } = await import("../race.js");
 global.fetch = prev;
-const edgeShift = smoothEdges(at, direction, shoulder);
+const { edgeShift } = await import("../road-layout.js");
 const chunks = new Map();
 for (let n = 0; n <= 406; n++) {
   const begin = n * 160 || -32,

@@ -2,10 +2,9 @@ import { fetchAsset } from "./assets.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { streets, frontage } from "../street.js";
-import { spectatorZone } from "../summit.js";
 global.fetch = fetchAsset;
-const { roundabout, at, direction, shoulder, section, verge, places } =
-  await import("../race.js");
+const { places, at, direction, shoulder } = await import("../race.js");
+const { urban, edgeShift } = await import("../road-layout.js");
 const { terrainHeight } = await import("../woodland.js");
 const ground = terrainHeight(
   new Uint16Array(fs.readFileSync("near.bin").buffer),
@@ -15,11 +14,6 @@ assert.equal(frontage(0, 0, 1, 0, [block]), 8);
 assert.equal(frontage(0, 4, 1, 0, [block]), Infinity);
 assert.equal(frontage(0, 0, 1, 0, [{ ...block, c: 0, t: 1 }]), 7);
 assert.equal(frontage(0, 0, -1, 0, [block]), Infinity);
-const urban = (s) =>
-  !roundabout(s) &&
-  verge[section(s + 1) + 5] === 1 &&
-  !spectatorZone(s) &&
-  (s < 512 || s >= 816);
 let min = Infinity,
   atMin,
   sections = 0,
@@ -33,6 +27,7 @@ for (let n = 6; n < 407; n++) {
     direction,
     shoulder,
     urban,
+    edgeShift,
     homes: places.homes,
     ground,
     shade: () => 0,
@@ -58,11 +53,12 @@ for (let n = 6; n < 407; n++) {
       const width = street.width(s, side);
       if (!width) continue;
       if (width > 1.76) drives++;
+      const shift = edgeShift.get(side * s);
       const dx = side * Math.cos(direction(s)),
         dz = -side * Math.sin(direction(s));
       for (const offset of [1.31, Math.max(width, 2.06)]) {
-        const x = at(s, 0) + dx * (shoulder(s) + offset),
-          z = at(s, 1) + dz * (shoulder(s) + offset);
+        const x = at(s, 0) + (shift?.x ?? 0) + dx * (shoulder(s) + offset),
+          z = at(s, 1) + (shift?.z ?? 0) + dz * (shoulder(s) + offset);
         for (
           let q = Math.max(s - 600, 0);
           q < Math.min(s + 600, 65000);

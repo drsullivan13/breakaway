@@ -29,6 +29,7 @@ export function streets({
   direction,
   shoulder,
   urban,
+  edgeShift,
   homes,
   ground,
   shade,
@@ -120,12 +121,14 @@ export function streets({
           prev = null;
           continue;
         }
-        const x = at(s, 0),
-          z = at(s, 1),
+        const shift = edgeShift?.get(side * s);
+        const x = at(s, 0) + (shift?.x ?? 0),
+          z = at(s, 1) + (shift?.z ?? 0),
           y = at(s),
           edge = shoulder(s),
-          dx = side * Math.cos(direction(s)),
-          dz = -side * Math.sin(direction(s));
+          yaw = direction(s),
+          dx = side * Math.cos(yaw),
+          dz = -side * Math.sin(yaw);
         const pt = (out, h) => [
           x + dx * (edge + out),
           y + h,

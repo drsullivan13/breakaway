@@ -17,7 +17,7 @@ const bends = [
 
 // Compute once for the whole stage. Pin each end outside the window,
 // including when a bend straddles two independently streamed sections.
-export function smoothEdges(at, direction, shoulder) {
+export function smoothEdges(at, direction, shoulder, urban, length) {
   const offsets = new Map();
   for (const [side, start, end] of bends) {
     const edge = [];
@@ -40,5 +40,36 @@ export function smoothEdges(at, direction, shoulder) {
       });
     }
   }
+  // Five-metre survey chords leave alternating kinks in raised kerbs.
+  // Add only the Catmull-Rom correction to the two-metre edge rows.
+  // Keep the surveyed centre, all survey knots and folded bends pinned.
+  let segment = -1, leftX, leftZ, rightX, rightZ;
+  for (let s = 6; s < length - 5; s += 2) {
+    if (!(s % 5) || !urban(s) || offsets.has(s) || offsets.has(-s)) continue;
+    const a = s - s % 5;
+    // Reuse each second difference across neighbouring spans.
+    if (a !== segment) {
+      leftX = a === segment + 5 ? rightX : second(at, a, 0);
+      leftZ = a === segment + 5 ? rightZ : second(at, a, 1);
+      rightX = second(at, a + 5, 0);
+      rightZ = second(at, a + 5, 1);
+      segment = a;
+    }
+    const t = (s - a) / 5;
+    const weight = -0.5 * t * (1 - t);
+    const x = weight * (leftX + t * (rightX - leftX));
+    const z = weight * (leftZ + t * (rightZ - leftZ));
+    const distance2 = x * x + z * z;
+    if (distance2 < 0.0001) continue; // Ignore shifts under a centimetre.
+    // Limit displacement at tight corners where the two lanes narrow.
+    const scale = distance2 > 0.04 ? 0.2 / Math.sqrt(distance2) : 1;
+    const shift = { x: x * scale, z: z * scale, street: true };
+    offsets.set(s, shift);
+    offsets.set(-s, shift);
+  }
   return offsets;
+}
+
+function second(at, s, axis) {
+  return at(s - 5, axis) - 2 * at(s, axis) + at(s + 5, axis);
 }

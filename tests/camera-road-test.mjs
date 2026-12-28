@@ -1,11 +1,10 @@
-import { smoothEdges } from "../road-edge.js";
 import { fetchAsset } from "./assets.mjs";
 import { cameraOffset } from "../camera-road.js";
 import { spectatorZone } from "../summit.js";
 import assert from "node:assert/strict";
 global.fetch = fetchAsset;
 const { direction, shoulder, at } = await import("../race.js");
-const edgeShift = smoothEdges(at, direction, shoulder);
+const { edgeShift } = await import("../road-layout.js");
 const chunks = new Map();
 const rail = [];
 for (let n = 0; n <= 406; n++) {

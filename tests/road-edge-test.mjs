@@ -1,16 +1,16 @@
 import assert from "node:assert/strict";
-import { smoothEdges } from "../road-edge.js";
 import { spectatorZone } from "../summit.js";
 import { fetchAsset } from "./assets.mjs";
 
 global.fetch = fetchAsset;
 const { at, direction, shoulder, roundabout, length } = await import("../race.js");
-const shifts = smoothEdges(at, direction, shoulder);
+const { edgeShift: shifts } = await import("../road-layout.js");
 
 // Check the same diagonal and Float32 positions as the asphalt mesh.
 function area(a, b, c) {
   return (b.x - a.x) * (c.z - a.z) - (b.z - a.z) * (c.x - a.x);
 }
+let oldTurn = 0, newTurn = 0, reversals = 0;
 let minArea = Infinity, peak = 0, prior = 0, triangles = 0;
 for (const side of [-1, 1]) {
   let last, lastCentre, lastYaw, lastOriginal, lastHeading;
@@ -24,6 +24,10 @@ for (const side of [-1, 1]) {
       x: Math.fround(original.x + (shift?.x ?? 0)),
       z: Math.fround(original.z + (shift?.z ?? 0)),
     };
+    if (shift?.street) {
+      assert(s % 5 && shifts.get(-side * s) === shift);
+      assert(Math.hypot(shift.x, shift.z) <= 0.200001);
+    }
     if (shift) {
       assert(!spectatorZone(s) && !roundabout(s));
       assert(Math.hypot(shift.x, shift.z) < 0.65);
@@ -38,6 +42,12 @@ for (const side of [-1, 1]) {
       const yaw = Math.atan2(edge.z - last.z, edge.x - last.x);
       const heading = Math.atan2(original.z - lastOriginal.z, original.x - lastOriginal.x);
       if (lastYaw != null && !spectatorZone(s - 2) && !roundabout(s - 2)) {
+        if (side === 1 && s >= 16734 && s <= 16770) {
+          const turn = Math.atan2(Math.sin(yaw - lastYaw), Math.cos(yaw - lastYaw));
+          if (turn < 0) reversals++;
+          oldTurn = Math.max(oldTurn, Math.acos(Math.cos(heading - lastHeading)));
+          newTurn = Math.max(newTurn, Math.abs(turn));
+        }
         peak = Math.max(peak, Math.acos(Math.cos(yaw - lastYaw)));
         prior = Math.max(prior, Math.acos(Math.cos(heading - lastHeading)));
       }
@@ -53,3 +63,6 @@ const degrees = 180 / Math.PI;
 console.log({ triangles, minArea, prior: prior * degrees, peak: peak * degrees, shifts: shifts.size });
 assert(minArea > 0);
 assert(peak * degrees < 51);
+console.log({ oldTurn: oldTurn * degrees, newTurn: newTurn * degrees, reversals });
+assert.equal(reversals, 0);
+assert(newTurn < oldTurn * 0.6);

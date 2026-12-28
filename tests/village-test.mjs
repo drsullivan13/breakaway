@@ -1,15 +1,12 @@
-import { smoothEdges } from "../road-edge.js";
 import { fetchAsset } from "./assets.mjs";
 import { streets } from "../street.js";
-import { spectatorZone } from "../summit.js";
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import * as T from "three";
 import { village, pavement } from "../village.js";
 global.fetch = fetchAsset;
-const { roundabout, places, at, verge, direction, section, shoulder } =
-  await import("../race.js");
-const edgeShift = smoothEdges(at, direction, shoulder);
+const { places, at, direction, shoulder } = await import("../race.js");
+const { urban, edgeShift } = await import("../road-layout.js");
 const { terrainHeight } = await import("../woodland.js");
 const surface = terrainHeight(new Uint16Array(readFileSync("near.bin").buffer));
 const texture = readFileSync("hamlet.ktx2");
@@ -28,11 +25,6 @@ for (const soft of [true, false]) {
       (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
     const homes = places.homes[n] ?? [];
     const batch = new T.Group();
-    const urban = (s) =>
-      verge[section(s + 1) + 5] === 1 &&
-      !roundabout(s) &&
-      !spectatorZone(s) &&
-      (s < 512 || s >= 816);
     const street =
       n < 6
         ? null
@@ -41,6 +33,7 @@ for (const soft of [true, false]) {
             direction,
             shoulder,
             urban,
+            edgeShift,
             ground: surface,
             homes: places.homes,
             shade: () => 0,

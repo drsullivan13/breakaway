@@ -1,6 +1,6 @@
 import { markingProfile, markingAt } from "./road-markings.js";
 import { carbonTyre, raceTyre } from "./bike-fit.js";
-import { smoothEdges } from "./road-edge.js";
+import { edgeShift, urban } from "./road-layout.js";
 import { cutMountains } from "./mountain-cut.js";
 import { cameraOffset } from "./camera-road.js";
 import { armKit } from "./render/riders/arm-kit.js";
@@ -168,7 +168,6 @@ const base = new T.Object3D(),
   color = new T.Color(),
   up = new V(0, 1, 0),
   tmp = new V();
-const edgeShift = smoothEdges(at, direction, shoulder);
 const sceneryPose = new Float64Array(4);
 function place(s, x = 0, lean = 0, heading = 0) {
   if (s > 65000) return finishRoad(base, s - 65000, x, lean, heading);
@@ -1374,11 +1373,6 @@ function* segment(n) {
     rand = () =>
       (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
   let start = n * 160;
-  const urban = (s) =>
-    verge[section(s + 1) + 5] === 1 &&
-    !spectatorZone(s) &&
-    !roundabout(s) &&
-    (s < 512 || s >= 816);
   const street =
     start < 960
       ? null
@@ -1387,6 +1381,7 @@ function* segment(n) {
           direction,
           shoulder,
           urban,
+          edgeShift,
           homes: places.homes,
           ground: surface,
           shade: shadeWindow.verge,
@@ -1455,7 +1450,8 @@ function* segment(n) {
       const j = id + (side > 0 ? 2 : 0);
       // On a folded hairpin the verge is narrower than the tuft cards.
       // Leave this short inside patch mown so grass cannot cross the paint.
-      if (edgeShift.has(side * s) || street?.width(s, side) > 1.76) continue;
+      const shift = edgeShift.get(side * s);
+      if ((shift && !shift.street) || street?.width(s, side) > 1.76) continue;
       // Leave the footpath and drain clear, with occasional gaps at entrances.
       if (
         town &&
