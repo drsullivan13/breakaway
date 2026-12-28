@@ -76,7 +76,7 @@ Run `node tests/skyline-test.mjs` for mesh coverage, boundary stitching, triangl
 
 The menu downloads a WebP cover and defers the grass and rock textures until you enter a race. The progress indicator tracks six preparation tasks. It counts completed tasks, so the time between updates varies. A failed fresh start offers a reload and preserves any existing checkpoint. If Continue fails, Retry reloads the page and attempts that checkpoint once more.
 
-The menu loads `route.pack` alongside the Blood physics module. The pack contains all 13,001 road and verge samples and the places data. Browsers without gzip stream support load `road.bin`, `verge.bin` and `places.json` directly. Those same files provide recovery if the pack fails to load or decode. Run `npm run build` after editing any of them to regenerate and verify the pack.
+The browser preloads the Blood physics module and, when gzip streams are supported, `route.pack` while it loads the menu scripts. The pack contains all 13,001 road and verge samples and the places data. Browsers without gzip stream support load `road.bin`, `verge.bin` and `places.json` directly. Those same files provide recovery if the pack fails to load or decode. Run `npm run build` after editing any of them to regenerate and verify the pack.
 
 The renderer restores the three terrain and lighting grids from losslessly compressed .pack files, falling back to their raw .bin files if necessary. Serve the .pack files as ordinary binary data without a Content-Encoding header. In Performance mode, the three photographic layers use pre-sized copies under compact/. Their dimensions match the previous browser resize targets. High detail still loads the original game textures. The additional encodings increase the size of the downloadable ZIP.
 
@@ -256,7 +256,7 @@ The visual references include the peloton at [Langon in 2023](https://commons.wi
 
 See the [test guide](tests/README.md) for the quick suite, browser setup and performance comparisons.
 
-The compiled modules are included. Run `npm ci` with a current Node.js release for development. Run `npm run build` after editing `view.js` or any of its bundled dependencies, including `render/riders/rider-silhouette.js`. The build bundles Three.js into `engine.js` and leaves `race.js` external. The browser imports `app.js`, `race.js` and their dependencies directly. Some modules are shared between rendering and simulation, so rebuild when changing shared code.
+The compiled modules are included. Run `npm ci` with a current Node.js release for development. Run `npm run build` after editing `view.js` or any of its bundled dependencies, including `render/riders/rider-silhouette.js`. The browser imports `app.js`, `race.js` and their dependencies directly. `tools/build-engine.mjs` reads the app’s imports and keeps shared modules out of the Three.js bundle so the browser can reuse them. Rebuild after adding or removing imports shared by the app and renderer.
 
 To rebuild physics.wasm with Anomaly Blood 0.0.25 and the LLVM WebAssembly toolchain, run these commands inside physics.
 

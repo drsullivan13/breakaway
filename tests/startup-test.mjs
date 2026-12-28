@@ -68,6 +68,7 @@ try {
       .filter((r) => r.name.startsWith(location.origin + "/"))
       .map((r) => ({
         path: new URL(r.name).pathname.slice(1),
+        initiator: r.initiatorType,
         bytes: r.encodedBodySize,
         start: r.startTime,
         end: r.responseEnd,
@@ -86,8 +87,15 @@ try {
   assert.deepEqual(errors, []);
   assert(stats.resources.some((t) => t.path === "engine.js"));
   if (!process.argv[2]) {
-    for (const path of ["app.js", "race.js", "route.pack", "physics.wasm"])
-      assert.equal(stats.resources.filter((t) => t.path === path).length, 1, path);
+    const scripts = stats.resources.filter((t) => t.path.endsWith(".js"));
+    assert.equal(new Set(scripts.map((t) => t.path)).size, scripts.length);
+    for (const path of ["app.js", "race.js", "packed.js"])
+      assert(scripts.some((t) => t.path === path), path);
+    for (const path of ["route.pack", "physics.wasm"]) {
+      const requests = stats.resources.filter((t) => t.path === path);
+      assert.equal(requests.length, 1, path);
+      assert.equal(requests[0].initiator, "link", path);
+    }
     for (const path of ["road.bin", "verge.bin", "places.json"])
       assert(!stats.resources.some((t) => t.path === path), path);
     for (const name of ["near", "terrain", "relief"]) {
@@ -109,6 +117,19 @@ try {
     }
     assert(stats.menu < 1650000);
     assert(stats.beforeHUD < 13000000);
+
+    // Older browsers should never download a pack they cannot decode.
+    await page.addInitScript(() => {
+      window.DecompressionStream = undefined;
+    });
+    const fallback = [];
+    page.on("request", (request) => fallback.push(new URL(request.url()).pathname));
+    await page.reload();
+    await page.waitForSelector("#profile svg");
+    assert(!fallback.includes("/route.pack"));
+    for (const path of ["/road.bin", "/verge.bin", "/places.json"])
+      assert.equal(fallback.filter((p) => p === path).length, 1, path);
+    assert.deepEqual(errors, []);
   }
 } finally {
   await browser.close();

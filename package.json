@@ -8,7 +8,7 @@
     "bench": "node tests/simulation-bench.mjs",
     "compact": "node tools/compact.mjs",
     "prebuild": "node tools/route-pack.mjs && node tools/survey.mjs && node tools/relief-mips.mjs",
-    "build": "esbuild view.js --bundle --format=esm --external:./race.js --minify --outfile=engine.js",
+    "build": "node tools/build-engine.mjs",
     "start": "python3 -m http.server 3000 --bind 0.0.0.0"
   },
   "keywords": [],
