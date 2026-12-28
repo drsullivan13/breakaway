@@ -599,6 +599,38 @@ export function* buildVillage(
   roof.add(batch, materials.slate);
 }
 
+// Keep the post and the contact patch on the same pavement row.
+const lampInset = 0.78;
+const innerSlab = [0.175, 0.108, 0.48];
+const outerSlab = [1.32, 0.145, 0.7];
+const lampHeight = innerSlab[1] + (lampInset - innerSlab[0]) *
+  (outerSlab[1] - innerSlab[1]) / (outerSlab[0] - innerSlab[0]);
+export function lampAt(s) {
+  return s >= 960 && s % 36 === 0;
+}
+
+// Use the section's existing cylinder and box batches. Take the upright
+// from gravity, retaining the road heading and the smoothed kerb offset.
+export function streetLamp(shape, frame, edge, shift) {
+  const e = frame.elements;
+  const x = edge + lampInset;
+  const y = lampHeight;
+  const px = e[12] + x * e[0] + y * e[4] + (shift?.x ?? 0);
+  const py = e[13] + y * e[5];
+  const pz = e[14] + x * e[2] + y * e[6] + (shift?.z ?? 0);
+  // The lateral axis is already horizontal. Reuse it for the yaw.
+  frame.set(e[0], 0, -e[2], px, 0, 1, 0, py, e[2], 0, e[0], pz, 0, 0, 0, 1);
+  const steel = 0x505860;
+  shape("bar", 0x34393c, 0, 0.01, 0, 0.148, 0.092, 0.148);
+  shape("bar", 0x434b50, 0, 0.36, 0, 0.096, 0.64, 0.096);
+  shape("box", 0x30383c, -0.023, 0.36, 0.082, 0.094, 0.36, 0.024);
+  shape("bar", 0x788080, 0, 0.68, 0, 0.099, 0.044, 0.099);
+  shape("bar", steel, 0, 3.05, 0, 0.057, 4.75, 0.057);
+  shape("bar", steel, -0.46, 5.44, 0, 0.038, 1.02, 0.038, 0, 0, 1.41);
+  shape("box", 0x30393e, -1.07, 5.54, 0, 0.59, 0.112, 0.27);
+  shape("box", 0xeee4bc, -1.07, 5.475, 0, 0.46, 0.034, 0.216);
+}
+
 // Raised kerbs and drains follow the same 2 m sections as the asphalt.
 // Vertical returns meet the shoulder even on a steep cross slope.
 export function pavement(
@@ -614,6 +646,7 @@ export function pavement(
 ) {
   const pos = [],
     colors = [],
+    lampDistance = [],
     uv = [],
     indices = [],
     p = new T.Vector3();
@@ -621,8 +654,8 @@ export function pavement(
     [0.006, -0.12, 0.32],
     [0.006, 0.102, 0.64],
     [0.158, 0.115, 1],
-    [0.175, 0.108, 0.48],
-    [1.32, 0.145, 0.7],
+    innerSlab,
+    outerSlab,
     [1.34, 0.133, 0.46],
     [1.35, 0.135, 0.69],
     [1.36, -1.5, 0.21],
@@ -632,6 +665,7 @@ export function pavement(
     for (let s = start; s <= start + 160; s += 2) {
       const next = urban(s);
       if (!prev && !next) continue;
+      const distance = sign > 0 && next && lampAt(s) ? 0 : 2;
       const frame = frameAt(s),
         edge = edgeAt(s);
       const light = 1 - 0.57 * shade(s, sign * (edge + 0.7));
@@ -653,6 +687,7 @@ export function pavement(
         pos.push(p.x, p.y, p.z);
         colors.push(v * 0.72 * light, v * 0.69 * light, v * 0.63 * light);
         uv.push(u, s / 2);
+        lampDistance.push(distance);
         if (prev && j) {
           const a = i - profile.length;
           indices.push(a - 1, i - 1, i, a - 1, i, a);
@@ -666,6 +701,7 @@ export function pavement(
   g.setAttribute("position", new T.Float32BufferAttribute(pos, 3));
   g.setAttribute("color", new T.Float32BufferAttribute(colors, 3));
   g.setAttribute("uv", new T.Float32BufferAttribute(uv, 2));
+  g.setAttribute("lampDistance", new T.Uint8BufferAttribute(lampDistance, 1));
   g.setIndex(indices);
   g.computeVertexNormals();
   const m = new T.Mesh(g, material);
@@ -681,38 +717,53 @@ export function pavingMaterial(grain) {
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.pavingGrain = { value: grain };
     shader.vertexShader =
-      "varying vec2 pathUv;\n" +
+      "attribute float lampDistance; varying vec3 pathUv;\n" +
       shader.vertexShader.replace(
         "#include <uv_vertex>",
-        "#include <uv_vertex>\npathUv=uv;",
+        "#include <uv_vertex>\npathUv=vec3(uv,lampDistance);",
       );
     shader.fragmentShader =
-      "uniform sampler2D pavingGrain; varying vec2 pathUv;\n" +
+      "uniform sampler2D pavingGrain; varying vec3 pathUv;\n" +
       shader.fragmentShader.replace(
         "#include <color_fragment>",
         `
      #include <color_fragment>
-     vec2 st=pathUv;
+     vec2 st=pathUv.xy;
+     vec2 fromPost=vec2(st.x-${lampInset},pathUv.z);
+     float d2=dot(fromPost,fromPost);
+     diffuseColor.rgb*=.36+.45*smoothstep(.012,.045,d2)+.19*smoothstep(.014,.26,d2);
      float grit=texture2D(pavingGrain,st*vec2(.28,.56)).r;
      diffuseColor.rgb*=clamp(.59+grit*2.7,.58,1.2);
      float slab=st.x<.18?2.:1.;
      float edge=abs(fract(st.y*slab+.5)-.5);
-     float joint=smoothstep(0.,.009+fwidth(st.y),edge);
+     vec2 pixel=fwidth(st);
+     float joint=smoothstep(0.,.009+pixel.y,edge);
      float shade=fract(sin(mod(floor(st.y*slab),125.)*31.73)*4291.);
      diffuseColor.rgb*=(.59+.36*joint)*(.78+.22*shade);
      if(st.x>1.34){
        vec2 cell=vec2((st.x-1.34)*2.,st.y*6.);
        cell.x+=.5*mod(floor(cell.y),2.);
        vec2 seams=abs(fract(cell+.5)-.5);
-       vec2 footprint=fwidth(st)*vec2(2.,6.);
+       vec2 footprint=pixel*vec2(2.,6.);
        vec2 joints=smoothstep(vec2(.012),vec2(.033)+footprint,seams);
        float patina=fract(sin(dot(mod(floor(cell),119.),vec2(4.57,32.17)))*423.7);
        float coarse=(.74+.26*joints.x*joints.y)*(.91+.26*patina);
        diffuseColor.rgb*=vec3(1.02,.99,.942)*mix(coarse,.95,smoothstep(.14,.55,max(footprint.x,footprint.y)));
      }
-     if(st.x>.19 && st.x<.54 && mod(st.y,9.)<.25){
-       float slots=step(.48,fract(st.y*32.));
-       diffuseColor.rgb*=.08+.23*slots;
+     // Cast iron frame and eight slots. Resolve the bars into their
+     // average tone before the slot spacing falls below two pixels.
+     vec2 drain=vec2(st.x-.365,mod(st.y+4.375,9.)-4.5);
+     vec2 inset=vec2(.175,.125)-abs(drain);
+     vec2 aa=max(.5*pixel,vec2(.0001));
+     if(all(greaterThan(inset,-aa))){
+       vec2 cover=smoothstep(-aa,aa,inset);
+       vec2 grate=smoothstep(-aa,aa,inset-vec2(.023,.012));
+       float width=aa.y*32.;
+       float slot=abs(fract(drain.y*32.)-.5);
+       float bar=smoothstep(.24-width,.24+width,slot);
+       bar=mix(bar,.52,smoothstep(.12,.32,width));
+       float iron=mix(.34,.054+.21*bar,grate.x*grate.y);
+       diffuseColor.rgb*=mix(vec3(1.),vec3(.85,.94,1.)*iron,cover.x*cover.y);
      }
    `,
       );

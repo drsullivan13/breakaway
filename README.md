@@ -318,6 +318,8 @@ Run `node tests/bridge-test.mjs` to check chase effort, interruption, target sel
 
 Run `node tests/street-test.mjs` for footprint intersections, doorway thresholds, pavement joins and road clearance. It samples both sides of the urban road every two metres and compares the outer strips to nearby route samples up to 600 stage metres in either direction. It excludes road samples more than two metres above or below the station. The result measures sampled horizontal clearance and cannot rule out every mesh intersection.
 
+Village streetlights are illustrative. At 36 m intervals along eligible streets, the lamp bases follow the raised pavement and the poles stay vertical on grades. The paving shader uses one byte per vertex to locate the contact shadows. Drain slots fade to their average colour in the distance to reduce flicker.
+
 Village roofs use a shared 256 × 256 slate texture with staggered courses, mineral streaks and shaded overlaps. Selected roofs have one or two skylights on the slope facing approaching riders. These are illustrative architectural details. The frames and panes share the wall mesh and add four triangles per skylight.
 
 High detail recesses selected windows by 18 cm and brings closed shutters 8.5 cm forward on nearby street-facing walls. The openings follow the illustrated panels in hamlet.png. They approximate local architecture and do not reproduce individual surveyed windows. The extra faces share the village mesh and texture. Performance mode retains the flat panels. Run `node tests/facade-test.mjs` to check texture alignment, mirrored panels and wall coverage.

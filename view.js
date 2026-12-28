@@ -79,7 +79,7 @@ import { cutting } from "./cutting.js";
 import { balance, grip, topGrip } from "./cycling-motion.js";
 import { flagClock, courseWind, flags } from "./flags.js";
 import { spectatorZone } from "./summit.js";
-import { buildVillage, pavement } from "./village.js";
+import { buildVillage, lampAt, pavement, streetLamp } from "./village.js";
 import {
   coarse,
   contour,
@@ -1647,31 +1647,9 @@ function* segment(n) {
       const x = side * (edge - 0.24);
       if (fans) {
         shape("box", black, x, 0.51, 0, 0.08, 1.04, 0.065);
-      } else if (
-        town &&
-        !roundabout(s) &&
-        side === 1 &&
-        s % 36 === 0 &&
-        s >= 960
-      ) {
-        const u = edge + 0.78;
-        shape("box", 0x343a40, u, 2.79, 0, 0.103, 5.52, 0.103);
-        shape("box", 0x272c31, u, 0.38, 0, 0.196, 0.7, 0.196);
-        shape(
-          "box",
-          0x343a40,
-          u - 0.46,
-          5.56,
-          0,
-          0.071,
-          1.11,
-          0.071,
-          0,
-          0,
-          1.41,
-        );
-        shape("box", 0x242d32, u - 1.07, 5.67, 0, 0.59, 0.112, 0.27);
-        shape("box", 0xeee4bc, u - 1.07, 5.605, 0, 0.46, 0.034, 0.216);
+      } else if (side === 1 && lampAt(s) && urban(s)) {
+        streetLamp(shape, base.matrix, edge, edgeShift.get(s));
+        frame(s);
       } else if (
         (!town || (side === -1 && s >= 460 && s < 904)) &&
         slope < -0.17
@@ -1715,7 +1693,7 @@ function* segment(n) {
       // Red-banded mountain delineators give the exposed downhill edge
       // a regular scale between the lamps at Peyragudes.
       if (town && s >= 16608 && s < 17040 && s % 12 === 0 &&
-          slope < -0.12 && !(side === 1 && s % 36 === 0)) {
+          slope < -0.12 && !(side === 1 && lampAt(s))) {
         const post = side * (edge + 0.29);
         shape("bar", white, post, 0.44, 0, 0.11, 1.12, 0.11);
         shape("bar", 0xc22514, post, 0.79, 0, 0.115, 0.19, 0.115);
