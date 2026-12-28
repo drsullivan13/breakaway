@@ -54,7 +54,7 @@ export function insertRider(list, q, player, sense, helper) {
 
 // Roadside scans are static and their instance transforms are already in
 // world space. Keep the original data so looking back can restore any subset.
-export function rockSelection(mesh) {
+export function rockSource(mesh) {
   const n = mesh.count,
     transforms = mesh.instanceMatrix.array,
     tints = mesh.instanceColor.array,
@@ -63,22 +63,54 @@ export function rockSelection(mesh) {
   const geometry = mesh.geometry;
   if (!geometry.boundingSphere) geometry.computeBoundingSphere();
   const matrix = new T.Matrix4();
-  const bounds = Array.from({ length: n }, (_, i) =>
-    geometry.boundingSphere
+  return Array.from({ length: n }, (_, index) => ({
+    sphere: geometry.boundingSphere
       .clone()
-      .applyMatrix4(matrix.fromArray(original, i * 16)),
+      .applyMatrix4(matrix.fromArray(original, index * 16)),
+    original,
+    colours,
+    index,
+  }));
+}
+
+// Share one draw across the active sections. Keep only references to the
+// prepared rocks here. Only visible instances reach the output buffers.
+export function screeLayer(geometry, material, capacity) {
+  const mesh = new T.InstancedMesh(geometry, material, capacity);
+  mesh.instanceColor = new T.InstancedBufferAttribute(
+    new Float32Array(capacity * 3), 3,
   );
-  const order = Int16Array.from({ length: n }, (_, i) => i);
-  const selected = new Int16Array(n);
+  mesh.receiveShadow = true;
+  mesh.frustumCulled = false; // selection tests each individual sphere
+  const rocks = [];
+  mesh.selectRocks = rockSelection(mesh, rocks);
+  mesh.setSections = (sections) => {
+    rocks.length = 0;
+    for (const { scree } of sections) if (scree) rocks.push(...scree);
+    mesh.visible = rocks.length > 0;
+    if (!mesh.visible) mesh.selectRocks(null, null);
+  };
+  return mesh;
+}
+
+export function rockSelection(mesh, source) {
+  const rocks = source ?? rockSource(mesh);
+  const transforms = mesh.instanceMatrix.array,
+    tints = mesh.instanceColor.array;
+  // Identify slots by rock, since a section change can replace index zero
+  // without changing the number or order of the visible instances.
+  const order = source ? new Array(mesh.instanceMatrix.count) : rocks.slice();
+  const selected = new Int16Array(mesh.instanceMatrix.count);
   shadowRange(mesh);
   mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
   mesh.instanceColor.setUsage(T.DynamicDrawUsage);
   return (camera, light) => {
+    const n = rocks.length;
     let count = 0,
       end = n;
     for (let i = 0; i < n; i++) {
-      if (light && light.intersectsSphere(bounds[i])) selected[count++] = i;
-      else if (camera.intersectsSphere(bounds[i])) selected[--end] = i;
+      if (light && light.intersectsSphere(rocks[i].sphere)) selected[count++] = i;
+      else if (camera.intersectsSphere(rocks[i].sphere)) selected[--end] = i;
     }
     mesh.sunCount = count;
     mesh.castShadow = count > 0;
@@ -87,15 +119,19 @@ export function rockSelection(mesh) {
       last = -1;
     for (let j = 0; j < visible; j++) {
       const i = j < count ? selected[j] : selected[n - 1 - (j - count)];
-      if (order[j] === i) continue;
-      order[j] = i;
+      const rock = rocks[i];
+      if (order[j] === rock) continue;
+      order[j] = rock;
+      const { original, colours, index } = rock;
       if (j < first) first = j;
       last = j;
       // Fixed-size copies avoid allocating typed-array views per instance.
       for (let k = 0; k < 16; k++)
-        transforms[j * 16 + k] = original[i * 16 + k];
-      for (let k = 0; k < 3; k++) tints[j * 3 + k] = colours[i * 3 + k];
+        transforms[j * 16 + k] = original[index * 16 + k];
+      for (let k = 0; k < 3; k++) tints[j * 3 + k] = colours[index * 3 + k];
     }
+    // Release references to sections that have left the road window.
+    if (source && visible < mesh.count) order.fill(null, visible, mesh.count);
     mesh.count = visible;
     if (last >= first) {
       uploadSpan(mesh.instanceMatrix, first, last + 1);

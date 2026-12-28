@@ -47,7 +47,15 @@ import {
   clearSlope,
   clearRock,
 } from "./hillside.js";
-import { insertRider, riderInRange, riderLimit, rockSelection, shadowRange } from "./visibility.js";
+import {
+  insertRider,
+  riderInRange,
+  riderLimit,
+  rockSelection,
+  rockSource,
+  screeLayer,
+  shadowRange,
+} from "./visibility.js";
 import { reflections } from "./render/riders/rider-reflection.js";
 import { riderShadows } from "./render/riders/rider-shadow.js";
 import { passing, animate } from "./placards.js";
@@ -218,7 +226,6 @@ class Batch extends T.Group {
   constructor(kind) {
     super();
     this.riders = kind === "riders";
-    this.section = kind === "section";
     this.parts = {};
   }
   reset() {
@@ -233,17 +240,16 @@ class Batch extends T.Group {
       if (m.sunCount !== undefined) m.castShadow = m.sunCount > 0;
       if (!m.count) continue;
       if (!this.riders) {
-        if (this.section) resizeSectionInstances(m, m.count);
+        resizeSectionInstances(m, m.count);
         m.computeBoundingSphere();
         if (m.material === materials.stone || m.material === materials.crown0)
           m.selectRocks = rockSelection(m);
         m.frustumCulled = true;
         // The first draw already uploads the full, finalized section.
         // Later visibility changes enqueue their own ranges in rockSelection.
-        if (this.section) continue;
+        continue;
       }
       uploadSpan(m.instanceMatrix, 0, m.count);
-      if (!this.riders) uploadSpan(m.instanceColor, 0, m.count);
     }
   }
   prepareRiderMaterial(material) {
@@ -260,7 +266,7 @@ class Batch extends T.Group {
     if (!m) {
       const capacity = this.riders
         ? riderLimit * (riderCopies[k] ?? 2)
-        : this.section ? 16 : 650;
+        : 16;
       m = this.parts[k] = new T.InstancedMesh(
         geo[k],
         materials[k] || (k === "shadow" ? shade : paint),
@@ -291,7 +297,7 @@ class Batch extends T.Group {
       m.receiveShadow = k !== "shadow";
       m.frustumCulled = false;
       this.add(m);
-    } else if (this.section && m.count === m.instanceMatrix.count) {
+    } else if (!this.riders && m.count === m.instanceMatrix.count) {
       resizeSectionInstances(m, m.count * 2);
     }
     m.setMatrixAt(m.count, world);
@@ -1599,16 +1605,16 @@ function* segment(n) {
   base.position.set(0, 0, 0);
   base.rotation.set(0, 0, 0);
   base.updateMatrix();
-  scree(
-    start,
-    groundAtBank,
-    soft,
-    (x, y, z, w, h, d, pitch, yaw, roll, tint) => {
-      if (soft) batch.shape("scan1", tint, x, y, z, w, h, d, pitch, yaw, roll);
-      else
-        (batch.scree ??= []).push([tint, x, y, z, w, h, d, pitch, yaw, roll]);
-    },
+  const key = soft ? "scan1" : "scree";
+  scree(start, groundAtBank, soft, (x, y, z, w, h, d, pitch, yaw, roll, tint) =>
+    batch.shape(key, tint, x, y, z, w, h, d, pitch, yaw, roll),
   );
+  if (batch.parts.scree) {
+    const rocks = batch.parts.scree;
+    batch.scree = rockSource(rocks);
+    batch.remove(rocks);
+    delete batch.parts.scree;
+  }
   const shape = (...a) => batch.shape(...a);
   function rockScan(k, c, x, y, z, w, h, d, pitch, yaw, roll = 0) {
     partPosition.set(x, y, z);
@@ -2146,7 +2152,8 @@ export async function create(mode = "auto", initial = 0, progress) {
       scene.add(rail);
     }
   }
-  const stones = soft ? null : new Batch("scree");
+  // The full-stage terrain test checks the 160-rock section budget.
+  const stones = soft ? null : screeLayer(geo.scree, materials.scree, 4 * 160);
   if (stones) scene.add(stones);
   // Streamed terrain and road sections already use world coordinates.
   // Bikes move through instance buffers. Only the light and target, limb
@@ -2241,16 +2248,7 @@ export async function create(mode = "auto", initial = 0, progress) {
         }
       ahead.prepare(n + 3 <= 406 ? n + 3 : -1);
     }
-    if (stones && sectionChanged) {
-      stones.reset();
-      base.position.set(0, 0, 0);
-      base.rotation.set(0, 0, 0);
-      base.updateMatrix();
-      for (const g of chunks.values())
-        if (g.scree) for (const args of g.scree) stones.shape("scree", ...args);
-      stones.finish();
-      stones.visible = !!stones.parts.scree?.count;
-    }
+    if (stones && sectionChanged) stones.setSections(chunks.values());
     rail?.updateCrowd(s);
     rails.updateRange(s);
     // Follow the line actually being ridden, including thumb drags and
@@ -2376,8 +2374,7 @@ export async function create(mode = "auto", initial = 0, progress) {
       if (soft && (sectionChanged || weather !== previousWeather))
         g.road.material = weather ? asphalt : dryRoad;
     }
-    if (stones?.visible)
-      stones.parts.scree.selectRocks(viewVolume, lightVolume);
+    if (stones?.visible) stones.selectRocks(viewVolume, lightVolume);
     const exchange = handoff(race, team);
     // A rolling start or legacy checkpoint can arrive in bib order.
     // Reserve the nearest helper's model before the crowd uses the leg pool.

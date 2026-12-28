@@ -2,6 +2,8 @@ import {
   insertRider,
   riderInRange,
   rockSelection,
+  rockSource,
+  screeLayer,
   shadowRange,
 } from "../visibility.js";
 import * as T from "three";
@@ -97,6 +99,42 @@ class InstanceBuffer extends Float32Array {
 }
 for (const attr of [rocks.instanceMatrix, rocks.instanceColor])
   attr.array = new InstanceBuffer(attr.array);
+// Move a four-section window past the camera. A stationary visible
+// section should survive a change of neighbours without a fresh upload.
+const prepared = rockSource(rocks);
+const sections = Array.from({ length: 5 }, (_, i) => ({
+  scree: prepared.slice(i * 6, i * 6 + 6),
+}));
+const layer = screeLayer(rocks.geometry, rocks.material, 24);
+const all = { intersectsSphere: () => true };
+const middle = { intersectsSphere: (s) => s.center.x >= 24 && s.center.x < 48 };
+layer.setSections(sections.slice(0, 4));
+layer.selectRocks(all, middle);
+assert.equal(layer.count, 24);
+assert.equal(layer.sunCount, 6);
+layer.selectRocks(middle, null);
+const stableVersion = layer.instanceMatrix.version;
+layer.setSections(sections.slice(1));
+layer.selectRocks(middle, null);
+assert.equal(layer.instanceMatrix.version, stableVersion);
+layer.selectRocks(all, null);
+assert.equal(layer.count, 24);
+for (let i = 0; i < 24; i++) {
+  layer.getMatrixAt(i, matrix);
+  layer.getColorAt(i, color);
+  assert.equal(matrix.elements[12], (i + 6) * 4);
+  assert.equal(color.r, (i + 6) / 32);
+}
+layer.setSections([{}]);
+assert(!layer.visible);
+assert.equal(layer.count, 0);
+layer.setSections([sections[0]]);
+layer.selectRocks(all, null);
+assert(layer.visible);
+assert.equal(layer.count, 6);
+layer.getMatrixAt(0, matrix);
+assert.equal(matrix.elements[12], 0);
+
 const select = rockSelection(rocks);
 function volume(x, width) {
   const cam = new T.OrthographicCamera(-width, width, 8, -8, 0.1, 20);

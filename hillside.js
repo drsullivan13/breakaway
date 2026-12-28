@@ -1,4 +1,4 @@
-import { places, at, direction, section, verge, shoulder } from "./race.js";
+import { places, at, roadXZ, direction, section, verge, shoulder } from "./race.js";
 
 // Houses can sit on slopes outside the urban road mask. Include the
 // largest 5.2 m scree envelope and a setback when indexing each plan.
@@ -121,6 +121,7 @@ export function clearRock(matrix) {
 // dominant strike and sheds progressively smaller fragments downhill.
 export function scree(start, ground, low, emit) {
   if (at(start) < 1280) return;
+  const centre = {};
   for (let s = start; s < Math.min(65000, start + 160); s += 8) {
     const id = section(s);
     if (verge[id + 5] === 1) continue;
@@ -131,7 +132,9 @@ export function scree(start, ground, low, emit) {
       const rand = () =>
         (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
       if (rand() > 0.61 + 0.24 * Math.sin(s * 0.073)) continue;
-      const dir = direction(s),
+      roadXZ(s, centre);
+      const elevation = at(s),
+        dir = direction(s),
         cx = Math.cos(dir),
         cz = Math.sin(dir);
       const offset = 12 + rand() * 22,
@@ -141,10 +144,10 @@ export function scree(start, ground, low, emit) {
         const size = i === 0 ? reach : reach * (0.12 + 0.66 * rand() ** 2);
         const u = side * (offset - (i === 0 ? 0 : rand() * 6)),
           v = i === 0 ? 0 : (rand() - 0.5) * 11;
-        const x = at(s, 0) + cx * u + cz * v,
-          z = at(s, 1) - cz * u + cx * v;
+        const x = centre.x + cx * u + cz * v,
+          z = centre.z - cz * u + cx * v;
         const y = ground(x, z);
-        if (y == null || y < at(s) - 0.5 || !clearSlope(x, z, 2.3 * size))
+        if (y == null || y < elevation - 0.5 || !clearSlope(x, z, 2.3 * size))
           continue;
         const h = size * (0.47 + 0.55 * rand());
         emit(
