@@ -3,6 +3,8 @@ import { riderColor } from "./rider-color.js";
 import { limbDepth } from "./rider-depth.js";
 import * as T from "three";
 
+const thighLength = 0.449, shinLength = 0.439;
+
 // The renderer consumes each leg immediately, including its shadow.
 // Other callers can omit the buffer to keep independent pose snapshots.
 export function legBuffer() {
@@ -91,8 +93,7 @@ export function pedalStroke(
   const open = Math.max(0, -side * kneeOpen) * Math.max(0, c);
   const pole = kneePole.set(side * (0.045 + 0.045 * c + open), axis.z, -axis.y);
   pole.addScaledVector(axis, -pole.dot(axis)).normalize();
-  const thigh = 0.449,
-    shin = 0.439;
+  const thigh = thighLength, shin = shinLength;
   const along = (d * d + shin * shin - thigh * thigh) / (2 * d);
   const radius = Math.sqrt(Math.max(0, shin * shin - along * along));
   const knee = result.knee.copy(ankle).addScaledVector(axis, along);
@@ -369,11 +370,17 @@ export function legSurface(low) {
       bz = hip.z + ankle.z - 2 * knee.z;
     const M = frame.elements;
     const data = contours[side > 0 ? 1 : 0];
+    const thighTilt = (knee.x - hip.x) / thighLength,
+      shinTilt = (ankle.x - knee.x) / shinLength;
+    const fx = M[0] * bx + M[4] * by + M[8] * bz,
+      fy = M[1] * bx + M[5] * by + M[9] * bz,
+      fz = M[2] * bx + M[6] * by + M[10] * bz;
     let k = 0;
     // Pack vertices relative to the first nearby rider. Float32 world
     // coordinates tens of kilometres from zero lose millimetre-scale detail.
-    let total = next(skin, kit, side);
-    if (!total) mesh.position.set(M[12], M[13], M[14]);
+    let cursor = 3 * next(skin, kit, side);
+    const positions = pos.array, normals = norm.array;
+    if (!cursor) mesh.position.set(M[12], M[13], M[14]);
     const dx = M[12] - mesh.position.x,
       dy = M[13] - mesh.position.y,
       dz = M[14] - mesh.position.z;
@@ -391,6 +398,26 @@ export function legSurface(low) {
         ang = a + (b - a) * t;
       const sy = Math.sin(ang),
         cz = Math.cos(ang);
+      // Orient the cross-section perpendicular to the leg even when
+      // the knee opens sideways. Build the three world axes once per
+      // ring and share them between the surface and its lighting normals.
+      const tilt = thighTilt + (shinTilt - thighTilt) * t,
+        level = Math.sqrt(Math.max(0, 1 - tilt * tilt));
+      const ax = M[4] * cz - M[8] * sy,
+        ay = M[5] * cz - M[9] * sy,
+        az = M[6] * cz - M[10] * sy;
+      const lx = M[0] * level + ax * tilt,
+        ly = M[1] * level + ay * tilt,
+        lz = M[2] * level + az * tilt;
+      const ux = ax * level - M[0] * tilt,
+        uy = ay * level - M[1] * tilt,
+        uz = az * level - M[2] * tilt;
+      const rx = M[4] * sy + M[8] * cz,
+        ry = M[5] * sy + M[9] * cz,
+        rz = M[6] * sy + M[10] * cz;
+      const centreX = M[0] * x + M[4] * y + M[8] * z + dx,
+        centreY = M[1] * x + M[5] * y + M[9] * z + dy,
+        centreZ = M[2] * x + M[6] * y + M[10] * z + dz;
       const force = f < 1 ? leg.quad : leg.calf;
       for (let i = 0; i < sides; i++, k += 12) {
         const lateral = data[k] + force * data[k + 6],
@@ -399,24 +426,13 @@ export function legSurface(low) {
           up = data[k + 3] + force * data[k + 9],
           rear = data[k + 4] + force * data[k + 10],
           blend = data[k + 5];
-        const X = x + lateral + blend * bx,
-          Y = y + sy * depth + blend * by,
-          Z = z + cz * depth + blend * bz;
-        const ny = rear * sy + up * cz,
-          nz = rear * cz - up * sy;
-        pos.setXYZ(
-          total,
-          M[0] * X + M[4] * Y + M[8] * Z + dx,
-          M[1] * X + M[5] * Y + M[9] * Z + dy,
-          M[2] * X + M[6] * Y + M[10] * Z + dz,
-        );
-        norm.setXYZ(
-          total,
-          M[0] * nx + M[4] * ny + M[8] * nz,
-          M[1] * nx + M[5] * ny + M[9] * nz,
-          M[2] * nx + M[6] * ny + M[10] * nz,
-        );
-        total++;
+        positions[cursor] = centreX + lx * lateral + rx * depth + fx * blend;
+        positions[cursor + 1] = centreY + ly * lateral + ry * depth + fy * blend;
+        positions[cursor + 2] = centreZ + lz * lateral + rz * depth + fz * blend;
+        normals[cursor] = lx * nx + ux * up + rx * rear;
+        normals[cursor + 1] = ly * nx + uy * up + ry * rear;
+        normals[cursor + 2] = lz * nx + uz * up + rz * rear;
+        cursor += 3;
       }
     }
   }

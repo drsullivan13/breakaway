@@ -19,19 +19,19 @@ for (const low of [true, false]) {
     calfAt = 0,
     quadPeak = 0,
     calfPeak = 0;
-  for (const stand of [0, 0.5, 1]) {
+  for (const [stand, lean] of [[0, 0], [0.5, 0], [1, 0], [0, -0.48], [0, 0.48]]) {
     for (let i = 0; i < 360; i++) {
       const phase = (i * Math.PI) / 180;
       const rider = {
-        id: 0,
+        id: lean ? 5 : 0,
         v: 5,
         phase,
         stand,
-        drive: 1,
+        drive: lean ? 0 : 1,
         watts: 640,
         rpm: 84,
       };
-      const body = balance(rider, 0, 0, 1, 0);
+      const body = balance(rider, 0, 0, 1, 0, 0, lean);
       for (const side of [-1, 1]) {
         const args = [
           phase,
@@ -60,6 +60,20 @@ for (const low of [true, false]) {
         legs.add(frame, { ...leg, quad: 0, calf: 0 }, side, 0xab7650, 0xffde10);
         legs.finish();
         const len = p.updateRanges[0].count / 6;
+        // The end rings sit square to their bones even as the knee
+        // rotates outwards. A fixed lateral axis shears both rings.
+        const { sides } = g.userData.bareBand;
+        for (const start of [0, len - sides]) {
+          const bone = start
+            ? c.subVectors(leg.ankle, leg.knee)
+            : c.subVectors(leg.knee, leg.hip);
+          bone.normalize();
+          a.fromBufferAttribute(p, start);
+          for (let k = 1; k < sides; k++) {
+            b.fromBufferAttribute(p, start + k).sub(a);
+            assert(Math.abs(b.dot(bone)) < 1e-6);
+          }
+        }
         for (let k = 0; k < len; k++) {
           const distance = a
             .fromBufferAttribute(p, k)
