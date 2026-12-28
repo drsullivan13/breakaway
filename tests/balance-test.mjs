@@ -92,7 +92,22 @@ assert(
     1e-7,
 );
 sim.brake = true;
-for (let i = 0; i < 5; i++) sim.tick(0.05);
+sim.tick(0.05);
+assert.equal(sim.p.watts, 0);
+assert(sim.p.strokeLoad > 0 && sim.p.strokeLoad < 1);
+const midBrake = JSON.parse(sim.checkpoint());
+const copy = race(structuredClone(midBrake));
+assert.equal(copy.p.strokeLoad, sim.p.strokeLoad);
+for (const q of midBrake.riders) delete q.strokeLoad;
+const older = race(midBrake);
+older.tick(0.05);
+assert(Number.isFinite(older.p.strokeLoad));
+for (let i = 0; i < 4; i++) {
+  sim.tick(0.05);
+  copy.brake = true;
+  copy.tick(0.05);
+  assert.equal(copy.p.strokeLoad, sim.p.strokeLoad);
+}
 assert.equal(sim.p.rpm, 0);
 assert(sim.stats.coasting > 0.2);
 const snapshot = JSON.parse(sim.checkpoint());

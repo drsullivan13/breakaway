@@ -31,9 +31,19 @@ export function barLoadDecay(dt) {
   return Math.exp(-dt / 0.15);
 }
 
+function strokeLoad(r) {
+  return saturate((r.watts ?? 310) / 430);
+}
+
 function followEffort(r, target, decay) {
   const previous = r.barLoad ?? target;
   r.barLoad = target + (previous - target) * decay;
+  // Power can cut instantly when braking. Carry the last loaded stroke
+  // through the existing drive fade so the frame and hips settle together.
+  // During lighter pedalling, release the weight with the bar response.
+  const load = strokeLoad(r);
+  const excess = (r.strokeLoad ?? load) - load;
+  r.strokeLoad = !r.drive ? 0 : excess > 0 ? load + excess * decay : load;
 }
 
 // A climbing attack uses a longer gear as the rider leaves the saddle.
@@ -327,7 +337,7 @@ export function balance(
   const transfer = 4 * stand * (1 - stand);
   const advance = stand - 0.085 * transfer;
   const drive = (r.drive ?? 1) * (1 - 0.72 * reach);
-  const load = drive * saturate((r.watts ?? 310) / 430);
+  const load = drive * (r.strokeLoad ?? strokeLoad(r));
   // While standing, delay peak rock until the loaded downstroke.
   // Warp only between pedal changes to keep the upright crossings
   // fixed and preserve left/right symmetry and maximum lean.

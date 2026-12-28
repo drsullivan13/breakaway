@@ -35,3 +35,29 @@ for (const hz of [8, 20, 60, 120]) {
   assert(r.barLoad < 0.002 && r.drive === 0);
   assert.equal(Math.abs(balance(r, 1, 0, 1, 0).rock), 0);
 }
+
+// Braking cuts crank power immediately. The bike and pelvis should keep
+// moving continuously even at the peak of a seated downstroke.
+for (const hz of [30, 60, 120, 144]) {
+  const dt = 1 / hz;
+  let degrees = 0, millimetres = 0;
+  for (let i = 0; i < 360; i++) {
+    const r = {
+      id: 0, stand: 0, v: 10, watts: 420, drive: 1,
+      phase: i * Math.PI / 180,
+    };
+    advanceCranks(r, dt, 0, 0);
+    const a = balance(r, 0, 0, 1, 0);
+    r.watts = 0;
+    advanceCranks(r, dt, 0, 0);
+    assert.equal(r.rpm, 0);
+    const b = balance(r, 0, 0, 1, dt);
+    degrees = Math.max(degrees, Math.abs(a.rock - b.rock) * 180 / Math.PI);
+    millimetres = Math.max(millimetres, Math.abs(a.sway - b.sway) * 1000);
+    advanceCranks(r, 0.26, 0, 0);
+    assert.equal(r.strokeLoad, 0);
+    assert.equal(Math.abs(balance(r, 0, 0, 1, 0.3).rock), 0);
+  }
+  assert(degrees < 10 * dt && millimetres < 140 * dt);
+  console.log({ hz, degrees, millimetres });
+}

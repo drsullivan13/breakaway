@@ -320,6 +320,7 @@ export function race(saved, start = "rolling") {
       nextFeed: undefined,
       checkTime: undefined,
       barLoad: undefined,
+      strokeLoad: undefined,
       breathPhase: i ? undefined : 0,
       breathLoad: i ? undefined : 0,
       links: undefined,
