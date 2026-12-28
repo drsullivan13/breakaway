@@ -1,7 +1,8 @@
 // One presentation interval only. On stalls retain the latest changes,
 // never an unbounded backlog. Browser event and frame times are in ms.
+export const inputCapacity = 16;
 export function inputTiming() {
-  const capacity = 16;
+  const capacity = inputCapacity;
   const times = new Float64Array(capacity);
   const values = new Float64Array(capacity);
   let head = 0, count = 0, previous = 0;

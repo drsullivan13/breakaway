@@ -1,5 +1,6 @@
 // Keep the steering origin under the initial contact. A centred drag
 // releases the bars even while the same thumb is working the brake.
+import { inputCapacity } from "./input-timing.js";
 import { trafficEdges } from "./draft-meter.js";
 import { clamp, shoulder } from "./race.js";
 
@@ -150,8 +151,7 @@ export function lineControl(hud, guide, current, timing, thumbBrake) {
     brakeTravel = full - brakeStart;
     hud.setPointerCapture(id);
   });
-  hud.addEventListener("pointermove", (event) => {
-    if (event.pointerId !== id) return;
+  function move(event) {
     const dx = event.clientX - startX,
       dy = event.clientY - startY;
     const sideways = Math.abs(dx), vertical = Math.abs(dy);
@@ -199,6 +199,17 @@ export function lineControl(hud, guide, current, timing, thumbBrake) {
     const amount = clamp((sideways - 7) / travel, 0, 1);
     race.pointerSteer = Math.sign(dx) * amount * (0.45 + 0.55 * amount);
     timing?.change(race.pointerSteer, event.timeStamp);
+  }
+  hud.addEventListener("pointermove", (event) => {
+    if (event.pointerId !== id) return;
+    // A single dispatch can hide a reversal or an entire lever squeeze.
+    // The parent event represents the last sample. Draw the guide once.
+    const samples = race.direct && event.getCoalescedEvents?.();
+    if (samples?.length > 1) {
+      const first = Math.max(0, samples.length - inputCapacity);
+      for (let i = first; i < samples.length - 1; i++) move(samples[i]);
+    }
+    move(event);
     update();
   });
   hud.addEventListener("pointerup", (event) => {
