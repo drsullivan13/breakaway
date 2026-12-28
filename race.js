@@ -1,0 +1,2438 @@
+import {
+  rideLine,
+  rollToward,
+  meanPressure,
+  squeeze,
+  leverBrake,
+  dragArea,
+} from "./handling.js";
+import { summitEffort } from "./summit-effort.js";
+import {
+  fieldStores,
+  fieldFeed,
+  fieldConsumption,
+  consume,
+  nutritionFactor,
+  intake,
+  supplyAdvice,
+} from "./nutrition.js";
+import { formGrid, launchPower } from "./start-grid.js";
+import { climbPlanner, attackStation } from "./climb.js";
+import { spunOut, gears, wheelRadius } from "./gearing.js";
+import { relayPlanner, tailWheel } from "./relay.js";
+import {
+  advanceCranks,
+  driveWave,
+  brakePosture,
+  ridingStance,
+  climbingGrip,
+  sprintGrip,
+} from "./cycling-motion.js";
+export const length = 65000,
+  clamp = (x, l, h) => Math.max(l, Math.min(h, x));
+// Independent route assets can share a single network round trip.
+const binary = async (path) => (await fetch(path)).arrayBuffer();
+const [vergeBytes, places, roadBytes, physics] = await Promise.all([
+  binary("verge.bin"),
+  fetch("places.json").then((r) => r.json()),
+  binary("road.bin"),
+  binary("physics.wasm").then((bytes) => WebAssembly.instantiate(bytes)),
+]);
+export { places };
+export const verge = new Int8Array(vergeBytes);
+export const road = new Float32Array(roadBytes);
+const {
+  velocityOnRoad: velocity,
+  rollingResistance,
+  strokeRise,
+  crankPower,
+  shiftTransfer,
+  windLoad,
+  wheelBrake,
+  shelter,
+  bunchShelter,
+  reserve,
+  followOnRoad: follow,
+  bridgeOnRoad: bridge,
+  wake,
+  bendSpeedSquared,
+  finishPower,
+} = physics.instance.exports;
+export { rollingResistance };
+export const section = (s) => clamp(Math.round(s / 5), 0, 13000) * 6;
+// Keep a playable margin on single-lane roads and a closed sprint corridor.
+function widthAt(s) {
+  const i = clamp(s / 5, 0, 12999.9999),
+    k = Math.floor(i) * 6 + 4;
+  const width = (verge[k] + (verge[k + 6] - verge[k]) * (i % 1)) * 0.05;
+  const dist = Math.min(
+    s - 460,
+    Math.abs(15000 - s) - 520,
+    Math.abs(37000 - s) - 520,
+    64480 - s,
+  );
+  return clamp(width + 0.27, 3.7 - 1.22 * clamp(dist / 65, 0, 1), 4.18);
+}
+const widths = Float32Array.from({ length: 13001 }, (_, i) => widthAt(i * 5));
+export function shoulder(s) {
+  const t = clamp(s / 5, 0, 12999.9999),
+    i = Math.floor(t);
+  return widths[i] + (widths[i + 1] - widths[i]) * (t - i);
+}
+const lineLimit = (s) => Math.min(2.68, shoulder(s) - 0.61);
+// Cost is in metres of extra chase. Score the shelter at following
+// distance, so an open wheel further ahead can beat one against the verge.
+function edgeCost(q, slope, limit) {
+  if (!slope) return 0;
+  return 8 * Math.max(0, Math.abs(q.x + wake(2.7, slope)) - limit);
+}
+export function at(s, k = 2) {
+  let t = clamp(s / 5, 0, 12999.99999),
+    i = Math.floor(t) * 3 + k;
+  return road[i] + (road[i + 3] - road[i]) * (t % 1);
+}
+export const grade = (s) => (at(s + 15) - at(s - 15)) / 30;
+export function direction(s) {
+  s = clamp(s, 0, length);
+  return Math.atan2(at(s - 5, 0) - at(s + 5, 0), at(s - 5, 1) - at(s + 5, 1));
+}
+export const angle = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+const curve = new Float32Array(13001);
+for (let i = 0; i < curve.length; i++) {
+  let a = Math.abs(angle(direction(i * 5 + 7) - direction(i * 5 - 7)));
+  curve[i] = Math.sqrt(65 / Math.max(0.055, a));
+}
+// The approach and exit of the Peyragudes roundabout bend in opposite
+// directions. A wide heading average cancels the turns. Look one sample
+// either way and plan for the tightest local radius at 4 m/s².
+export function roundabout(s) {
+  return s >= 15948 && s <= 16066;
+}
+for (let i = 0; i < curve.length; i++) {
+  if (!roundabout(i * 5)) continue;
+  for (let k = i - 1; k <= i + 1; k++) {
+    const a = k * 5 - 5,
+      b = k * 5 + 5;
+    const run = Math.hypot(at(b, 0) - at(a, 0), at(b, 1) - at(a, 1));
+    const bend = Math.abs(angle(direction(b) - direction(a))) / run;
+    curve[i] = Math.min(curve[i], Math.sqrt(4 / Math.max(0.01, bend)));
+  }
+}
+// Mark the approach and exit before the braking pass smooths the speed limits.
+const tightTurn = new Uint8Array(curve.length);
+for (let i = 0; i < curve.length; i++)
+  if (curve[i] < 13) tightTurn.fill(1, Math.max(0, i - 30), i + 6);
+for (let i = 12999; i >= 0; i--)
+  curve[i] = Math.min(curve[i], Math.sqrt(curve[i + 1] ** 2 + 33));
+export const roadGrip = (weather) =>
+  weather === 2 ? 0.6 : weather === 1 ? 0.83 : 1;
+const playerCritical = 337;
+const playerCeiling = (fraction) => 320 + Math.min(1, fraction * 12) * 400;
+function reserveForecast(p) {
+  // Hold current crank power constant. Stop the estimate at the first
+  // point where the rider's remaining energy limits that effort.
+  const watts = Math.round(p.watts ?? 0);
+  let fraction = p.reserve;
+  for (let seconds = 0; seconds < 60; seconds++) {
+    if (watts > playerCeiling(fraction)) return { watts, seconds, fraction };
+    fraction = reserve(fraction, watts, playerCritical, 1);
+  }
+  return { watts, seconds: 60, fraction };
+}
+
+export function race(saved, start = "rolling") {
+  const group = Array.from({ length: 176 }, (_, i) => {
+    let j = i === 0 ? 28 : i === 28 ? 0 : i;
+    if (i === 1 || i === 2) j = 28 + 4 * i;
+    if (i === 32 || i === 36) j = (i - 28) / 4;
+    return {
+      id: i,
+      crossSpeed: 0,
+      bank: 0,
+      bankRate: 0,
+      windLean: 0,
+      passId: -1,
+      passUntil: 0,
+      passSide: 0,
+      glanceAt: -5,
+      glanceYaw: 0,
+      launched: false,
+      attackUntil: 0,
+      kickAt: null,
+
+      s: 16.8 - Math.floor(j / 4) * 2.4,
+      x: ((j % 4) - 1.5) * 1.22 + 0.3 * Math.sin(j * 23),
+      v: 7,
+      phase: i,
+      team: i < 8 ? 0 : 1 + (i % 21),
+      mass: 70 + ((i * 41) % 17),
+      strength: i % 8 === 0 ? 4.88 : 3.57 + ((i * 17) % 37) * 0.032,
+      reserve: 1,
+      // Every rider follows the same object layout, even after a pass,
+      // attack, handoff or restore. Leave optional values unset until used
+      // so checkpoints and first-tick defaults retain their semantics.
+      previous: undefined,
+      pulling: undefined,
+      attacking: undefined,
+      chasing: undefined,
+      bridging: undefined,
+      markId: undefined,
+      markUntil: undefined,
+      reactAt: undefined,
+      wheelId: undefined,
+      lineSide: undefined,
+      lineUntil: undefined,
+      draft: undefined,
+      draftWatts: undefined,
+      watts: undefined,
+      pedalPower: undefined,
+      tuck: undefined,
+      posture: undefined,
+      brakeLoad: 0,
+      lever: 0,
+      sprintGrip: false,
+      tops: 0,
+      climbTime: 0,
+      stand: undefined,
+      effortTime: 0,
+      seatedTime: 0,
+      drive: undefined,
+      rpm: undefined,
+      gear: undefined,
+      cassetteAngle: undefined,
+      wheelAngle: undefined,
+      spinningOut: undefined,
+      shiftWait: undefined,
+      shiftRemaining: 0,
+      shiftDuration: 0,
+      shiftDepth: 0,
+      coastSide: undefined,
+      finish: undefined,
+      stores: i ? fieldStores(i) : undefined,
+      feed: undefined,
+      nextFeed: undefined,
+    };
+  });
+  const timing = new Float64Array(1301);
+  const stats = {
+    work: 0,
+    revolutions: 0,
+    pedalling: 0,
+    coasting: 0,
+    standing: 0,
+    sheltered: 0,
+    draftWork: 0,
+    draftStart: 0,
+    climbing: 0,
+    topSpeed: 0,
+    deliveries: 0,
+    bottlesUsed: 0,
+    gelsUsed: 0,
+    limited: 0,
+    efforts: 0,
+    catches: 0,
+    splits: [],
+    first: 0,
+  };
+  let p = group[0],
+    helper = null,
+    job = "",
+    supply = 4,
+    mission = null,
+    msgTime = 0;
+  const state = {
+    group,
+    p,
+    stats,
+    timing,
+    support: () => ({ helper, job, supply, mission, ready: paceReady() }),
+    gap() {
+      const marker = Math.floor(p.s / 50);
+      if (p.finish) return Math.max(0, p.finish - (timing[1300] || p.finish));
+      if (!marker || !timing[marker]) return null;
+      if (!timing[marker + 1]) return group[0] === p ? 0 : null;
+      return Math.max(
+        0,
+        state.time -
+          timing[marker] -
+          (p.s / 50 - marker) * (timing[marker + 1] - timing[marker]),
+      );
+    },
+    grid: start === "grid",
+    countdown: 0,
+    time: 0,
+    power: 310,
+    reserveForecast: () => reserveForecast(p),
+    surfaceCost() {
+      const rolling = rollingResistance(state.weather, p.x);
+      const slope = grade(p.s) / arcScale(p.s, p.x);
+      const normal = (p.mass + 8) * 9.81 * (1 - 0.5 * slope * slope);
+      const watts = ((rolling - 0.004) * normal * p.v) / 0.97;
+      return { rolling, watts };
+    },
+    water: 1,
+    food: 1,
+    bottles: 2,
+    gels: 3,
+    tuck: false,
+    rank: 29,
+    msg: "",
+    weather: 0,
+    wind: 0,
+    brake: false,
+    braking: 0,
+    steer: 0,
+    lineTarget: null,
+    followId: null,
+    climbTurn: null,
+    turnRetry: 0,
+    nextMove: 0,
+    bridgeId: null,
+    bridgeUntil: 0,
+    bridgeTarget,
+    draftGuide,
+    windHint(air) {
+      if (air.along <= 0) return "No wake";
+      if (Math.abs(air.slope) < 0.085) return "Sit behind";
+      const q = byId[state.followId];
+      if (q && !q.finish && q.s > p.s) {
+        const ideal = q.x + wake(q.s - p.s, air.slope);
+        if (Math.abs(ideal) > lineLimit(p.s) + 0.32 && p.draft < 0.32)
+          return "No room";
+        const row = state.relay;
+        if (
+          row &&
+          row.line.at(row.off < 0 ? -1 : -2) === q.id &&
+          Math.abs(row.step) > 0.2 &&
+          p.draft > 0.3
+        )
+          return "Echelon";
+      }
+      return air.slope > 0 ? "Sit right" : "Sit left";
+    },
+  };
+  if (saved) {
+    const { riders, inventory, elapsed, effort, stores } = saved;
+    for (let q of riders) Object.assign(group[q.id], q);
+    Object.assign(state, inventory, { time: elapsed, power: effort });
+    supply = stores;
+    if (saved.timing) timing.set(saved.timing);
+    if (saved.stats) Object.assign(stats, saved.stats);
+    else stats.first = elapsed;
+    if (saved.stats?.draftWork == null) stats.draftStart = elapsed;
+    helper = group[saved.helperId] ?? null;
+    job = helper ? saved.job : "";
+    if (job === "supply") {
+      // Older builds allowed requests while fully stocked.
+      if (supply && (state.bottles < 2 || state.gels < 3))
+        mission = saved.mission ?? newMission(false);
+      else {
+        job = "";
+        helper = null;
+      }
+    }
+  }
+  function checkpoint() {
+    const { food, water, bottles, gels, tuck } = state;
+    return JSON.stringify({
+      riders: group,
+      stats,
+      timing: Array.from(timing),
+      inventory: {
+        grid: state.grid,
+        countdown: state.countdown,
+        food,
+        water,
+        pendingWater: state.pendingWater,
+        pendingFood: state.pendingFood,
+        foodDelay: state.foodDelay,
+        waterDelay: state.waterDelay,
+        bottles,
+        gels,
+        tuck,
+        followId: state.followId,
+        climbTurn: state.climbTurn,
+        turnRetry: state.turnRetry,
+        nextMove: state.nextMove,
+        relay: state.relay,
+        pacerExit: state.pacerExit,
+        scanAt: state.scanAt,
+        bridgeId: state.bridgeId,
+        bridgeUntil: state.bridgeUntil,
+        weather: state.weather,
+        wind: state.wind,
+      },
+      elapsed: state.time,
+      effort: state.power,
+      stores: supply,
+      helperId: helper?.id,
+      mission,
+      job,
+    });
+  }
+  function say(m) {
+    state.msg = m;
+    msgTime = 4;
+  }
+  const byId = group.slice();
+  let tapDirection = 0,
+    tapRemaining = 0;
+  function bridgeTarget() {
+    if (state.bridgeId !== null) return byId[state.bridgeId];
+    if (
+      mission ||
+      state.brake ||
+      state.steer ||
+      state.lineTarget !== null ||
+      p.feed ||
+      p.finish ||
+      p.v < 1 ||
+      p.reserve < 0.16 ||
+      grade(p.s) < -0.02
+    )
+      return null;
+    let threat = null,
+      nearest = null;
+    for (const q of group) {
+      const gap = q.s - p.s;
+      if (q.finish || gap < 1.95 || gap > 42) continue;
+      if (!nearest || gap < nearest.s - p.s) nearest = q;
+      if (
+        q.attacking &&
+        (q.id !== state.followId || gap > 6) &&
+        gap < 32 &&
+        q.v > p.v - 0.35 &&
+        (!threat || q.s < threat.s)
+      )
+        threat = q;
+    }
+    return threat || (nearest && nearest.s - p.s >= 10 ? nearest : null);
+  }
+  function releaseBridge(message) {
+    state.bridgeId = null;
+    state.bridgeUntil = 0;
+    p.passId = -1;
+    p.passSide = 0;
+    p.passUntil = 0;
+    if (message) say(message);
+  }
+  // Show the same wheel that W would select, without changing control.
+  function chooseWheel(slope) {
+    let best = Infinity,
+      pick = null;
+    const limit = lineLimit(p.s);
+    for (const q of group) {
+      const gap = q.s - p.s,
+        side = Math.abs(q.x + (slope ? wake(gap, slope) : 0) - p.x);
+      if (q.finish || gap < 2 || gap > 13 || side > 2.4) continue;
+      if ((q === helper && mission) || q.id === state.pacerExit?.id) continue;
+      const cost =
+        q === helper && paceReady()
+          ? -1
+          : gap + side * 4 + edgeCost(q, slope, limit);
+      if (cost < best) {
+        best = cost;
+        pick = q;
+      }
+    }
+    return pick;
+  }
+  function draftGuide(air) {
+    if (
+      !air ||
+      air.along <= 0 ||
+      p.finish ||
+      state.rear ||
+      state.bridgeId != null
+    )
+      return null;
+    const q =
+      state.followId === null ? chooseWheel(air.slope) : byId[state.followId];
+    if (!q || q.finish) return null;
+    const gap = q.s - p.s;
+    if (gap < 2 || gap > 13) return null;
+    const centre = q.x + wake(gap, air.slope);
+    const limit = lineLimit(p.s);
+    const guide = { id: q.id, gap, limit, centre, low: 0, high: 0, status: "" };
+    if (shelter(gap, 0) < 0.3) {
+      guide.status = "Close gap";
+      return guide;
+    }
+    // Use the Blood drag curve to find the 30% contour within 2 mm.
+    let lo = 0,
+      hi = 1.1;
+    for (let i = 0; i < 10; i++) {
+      const d = (lo + hi) / 2;
+      if (shelter(gap, d) >= 0.3) lo = d;
+      else hi = d;
+    }
+    let left = Math.max(-limit, centre - lo),
+      right = Math.min(limit, centre + lo);
+    if (left >= right) {
+      guide.status = "No room";
+      return guide;
+    }
+    // Avoid pointing through the wheel of someone beside the player.
+    for (const other of group) {
+      if (
+        other === p ||
+        other === q ||
+        other.finish ||
+        Math.abs(other.s - p.s) >= 2.05
+      )
+        continue;
+      if (other.x >= p.x) right = Math.min(right, other.x - 0.65);
+      else left = Math.max(left, other.x + 0.65);
+    }
+    if (left >= right) {
+      guide.status = "Traffic";
+      return guide;
+    }
+    guide.low = left;
+    guide.high = right;
+    return guide;
+  }
+  function action(c, expected) {
+    // Radio commands name a rider. Reject stale or ineligible assignments
+    // before changing any active chase, pacing agreement or delivery.
+    const directed = (c === "KeyR" || c === "KeyB") && expected != null;
+    const chosen =
+      directed && Number.isInteger(expected) ? byId[expected] : null;
+    if (directed) {
+      if (
+        !chosen ||
+        chosen === p ||
+        chosen.team ||
+        chosen.finish ||
+        !group.includes(chosen) ||
+        p.finish
+      )
+        return false;
+      const cancel =
+        chosen === helper && job === (c === "KeyB" ? "supply" : "pace");
+      if (
+        !cancel &&
+        (chosen.reserve <= 0.08 ||
+          (c === "KeyB" &&
+            (!supply || (state.bottles === 2 && state.gels === 3))))
+      )
+        return false;
+    }
+    if (c === "KeyD" || c === "KeyF") {
+      const water = c === "KeyD",
+        k = water ? "water" : "food",
+        q = water ? "bottles" : "gels";
+      if (state[k] > 0.92)
+        return say(water ? "Already hydrated" : "Energy full");
+      if (!state[q]) return say(supplyAdvice(state, water));
+      if (p.feed && p.nextFeed) return say("Finish eating or drinking first");
+      if (state.bridgeId !== null) releaseBridge();
+      stats[water ? "bottlesUsed" : "gelsUsed"]++;
+      state[q]--;
+      // Reserve the dose now and start uptake when the hand reaches the mouth.
+      const motion = {
+        drink: water,
+        slot: state[q],
+        elapsed: 0,
+        duration: water ? 4.1 : 3.15,
+        // Wait for a moving left hand to reach the hood before lifting the right.
+        delay: p.tops && p.tops < 0.5 ? p.tops / 3.2 : (p.posture || 0) / 2.5,
+      };
+      intake(
+        state,
+        motion,
+        0.45,
+        p.feed ? p.feed.duration - p.feed.elapsed : 0,
+      );
+      if (p.feed) p.nextFeed = motion;
+      else p.feed = motion;
+      return say(water ? "Bottle used" : "Gel taken");
+    }
+    if (c === "KeyA") {
+      if (state.bridgeId !== null) return releaseBridge("Chase cancelled");
+      const q = bridgeTarget();
+      if (!q || (expected != null && expected !== q.id))
+        return say("No move within reach");
+      state.tuck = false;
+      state.followId = null;
+      state.bridgeId = q.id;
+      state.bridgeUntil = state.time + 38;
+      stats.efforts++;
+      tapRemaining = 0;
+      return say("Chasing #" + (q.id === 16 ? 1 : q.id + 1) + " · up to 580 W");
+    }
+    if (
+      state.bridgeId !== null &&
+      [
+        "ArrowUp",
+        "ArrowDown",
+        "ArrowLeft",
+        "ArrowRight",
+        "Space",
+        "KeyW",
+        "KeyT",
+        "KeyR",
+        "KeyB",
+      ].includes(c)
+    ) {
+      releaseBridge("Chase cancelled");
+      if (c === "KeyW") return;
+    }
+
+    // A steering tap can begin and end between two display frames.
+    if (c === "ArrowLeft" || c === "ArrowRight" || c === "Space") {
+      // A second press on the same side is another deliberate correction.
+      tapDirection = 0;
+      tapRemaining = 0;
+      if (state.followId !== null) {
+        state.followId = null;
+        if (state.msg.startsWith("Following #")) say("Wheel released");
+      }
+      return;
+    }
+    if (c === "KeyW") {
+      tapRemaining = 0;
+      if (state.followId !== null) {
+        state.followId = null;
+        return say("Wheel released");
+      }
+      const slope = state.wind ? airflow(p.s, p.v, state.wind).slope : 0;
+      state.followId = chooseWheel(slope)?.id ?? null;
+      if (state.followId === null) return say("No wheel within reach");
+      say("Following #" + (state.followId === 16 ? 1 : state.followId + 1));
+    }
+    if (c === "KeyT") state.tuck = !state.tuck;
+    if (c === "KeyR" || c === "KeyB") {
+      const task = c === "KeyB" ? "supply" : "pace";
+      if (job === task && (!directed || chosen === helper)) {
+        if (mission?.resumePace) {
+          mission = null;
+          job = "pace";
+          return say("Supply cancelled · pacing");
+        }
+        const releasing = job === "pace" && state.followId === helper.id;
+        endPull();
+        helper = null;
+        job = "";
+        mission = null;
+        return say(
+          releasing ? "Pace ended · wheel released" : "Teammate released",
+        );
+      }
+      if (task === "supply" && state.bottles === 2 && state.gels === 3)
+        return say("Already fully stocked");
+      if (task === "supply" && !supply) return say("Team supplies exhausted");
+      const resume = job === "pace" && (!directed || chosen === helper);
+      const cost = (q) =>
+        Math.abs(q.s - p.s) +
+        0.7 * Math.abs(q.x - p.x) +
+        Math.max(0, 0.2 - q.reserve) * 25;
+      const nextHelper =
+        chosen ??
+        group
+          .filter((r) => r !== p && !r.team && r.reserve > 0.08 && !r.finish)
+          .sort((a, b) => cost(a) - cost(b))[0];
+      if (helper !== nextHelper) endPull();
+      helper = nextHelper;
+      if (helper && state.pacerExit?.id === helper.id) state.pacerExit = null;
+      if (!helper) {
+        job = "";
+        mission = null;
+        return say("No teammate available");
+      }
+      job = task;
+      mission = task === "supply" ? newMission(resume) : null;
+      if (mission && directed) mission.assigned = true;
+      if (mission && state.followId === helper.id) state.followId = null;
+      say(task === "supply" ? "Supplies on the way" : "Teammate moving ahead");
+    }
+  }
+  // Only a pacer actually leading the player needs to clear the line.
+  // Wheel remains a manual choice, even if a replacement is already close.
+  function endPull() {
+    if (job !== "pace" || !helper) return;
+    if (state.followId === helper.id) state.followId = null;
+    if (!paceReady() || helper.finish || p.finish) return;
+    state.pacerExit = {
+      id: helper.id,
+      line: [helper.id],
+      start: state.time,
+      x: helper.x,
+      side: 0,
+    };
+  }
+
+  function exitBlocked(q, lane) {
+    return group.some((other) => {
+      if (other === q || other === p || other.finish) return false;
+      const d = other.s - q.s,
+        future = d + 1.7 * (other.v - q.v);
+      return (
+        Math.min(d, future) < 2.6 &&
+        Math.max(d, future) > -3.2 &&
+        other.x > Math.min(q.x, lane) - 0.72 &&
+        other.x < Math.max(q.x, lane) + 0.72
+      );
+    });
+  }
+
+  function planExit() {
+    const exit = state.pacerExit;
+    if (!exit) return;
+    const q = byId[exit.id];
+    const gap = q.s - p.s;
+    if (
+      p.finish ||
+      q.finish ||
+      q === helper ||
+      q.feed ||
+      gap < -2.4 ||
+      gap > 10 ||
+      state.time - exit.start > 9 ||
+      q.v < 2 ||
+      grade(q.s) < -0.025 ||
+      Math.abs(roadBend(q.s)) * q.v * q.v > 2.1
+    ) {
+      state.pacerExit = null;
+      return;
+    }
+    if (exit.side) {
+      // A rider can enter the channel during the two elbow flicks.
+      // Hold the current line until it clears, without changing sides.
+      exit.waiting = exitBlocked(q, exit.lane);
+      return;
+    }
+    const slope = state.wind ? airflow(q.s, q.v, state.wind).slope : 0;
+    const preferred =
+      Math.abs(q.x - p.x) > 0.38
+        ? Math.sign(q.x - p.x)
+        : Math.abs(slope) > 0.04
+          ? -Math.sign(slope)
+          : q.x > 0
+            ? -1
+            : 1;
+    const width = Math.min(lineLimit(q.s), lineLimit(q.s + q.v * 2));
+    for (const side of [preferred, -preferred]) {
+      const lane = p.x + side * 1.06;
+      if (Math.abs(lane) > width || side * (q.x - p.x) < -0.38) continue;
+      // Check the whole sweep and a closing wheel, not just the destination.
+      if (exitBlocked(q, lane)) continue;
+      exit.lane = lane;
+      exit.side = side;
+      exit.signal = state.time;
+      q.glanceAt = state.time;
+      q.glanceYaw = -side * 0.75;
+      return;
+    }
+  }
+
+  function paceReady() {
+    return (
+      job === "pace" &&
+      helper &&
+      helper.s - p.s >= 2 &&
+      helper.s - p.s <= 7 &&
+      Math.abs(helper.x - p.x) < 1.55
+    );
+  }
+  function newMission(resumePace) {
+    return {
+      elapsed: 0,
+      duration: 2.4,
+      side: 0,
+      nextCheck: 0,
+      regroup: state.time + 20,
+      resumePace,
+    };
+  }
+  // Prefer the clear shoulder nearest the helper. Avoid oscillating between
+  // two gaps while a group passes. Never send the helper through the captain.
+  function chooseSide(previous) {
+    const bound = Math.min(2.68, shoulder(p.s) - 0.61);
+    let best = Infinity,
+      chosen = previous;
+    for (const side of [-1, 1]) {
+      const x = p.x + side * 0.91;
+      let cost = Math.abs(helper.x - x) + (side === previous ? 0 : 0.8);
+      if (Math.abs(x) > bound + 0.15) cost += 30;
+      for (const q of group) {
+        if (q === p || q === helper || q.finish || Math.abs(q.s - p.s) > 3.2)
+          continue;
+        if (Math.abs(q.x - x) < 0.69) cost += 6;
+      }
+      if (cost < best) {
+        best = cost;
+        chosen = side;
+      }
+    }
+    return chosen;
+  }
+  function supplyTick(dt) {
+    // When boxed in behind another domestique, let that teammate take
+    // the delivery instead of burning reserve against a stationary gap.
+    if (
+      !mission.assigned &&
+      state.time >= (mission.regroup ??= state.time + 20) &&
+      !mission.elapsed
+    ) {
+      mission.regroup = state.time + 20;
+      const gap = Math.abs(helper.s - p.s);
+      if (gap > 2.2) {
+        let best = gap - 0.85,
+          candidate = null;
+        for (const q of group) {
+          if (q === p || q === helper || q.team || q.finish || q.reserve < 0.2)
+            continue;
+          const distance = Math.abs(q.s - p.s) + 0.25 * Math.abs(q.x - p.x);
+          if (distance < best) {
+            candidate = q;
+            best = distance;
+          }
+        }
+        if (candidate) {
+          helper = candidate;
+          mission.side = 0;
+          if (state.followId === helper.id) state.followId = null;
+        }
+      }
+    }
+
+    const gap = helper.s - p.s,
+      dx = helper.x - p.x;
+    const near =
+      Math.abs(gap) < 0.45 && Math.abs(dx) >= 0.63 && Math.abs(dx) < 1.16;
+    if (near) mission.side = Math.sign(dx);
+    else if (!mission.side || state.time >= mission.nextCheck) {
+      mission.side = chooseSide(mission.side);
+      mission.nextCheck = state.time + 2;
+    }
+    const steady =
+      near &&
+      Math.abs(helper.v - p.v) < 0.55 &&
+      p.v > 1 &&
+      !state.steer &&
+      state.lineTarget === null &&
+      !state.brake &&
+      !p.feed &&
+      !helper.feed &&
+      !p.finish &&
+      Math.abs(roadBend(p.s)) * p.v * p.v < 2.8;
+    if (!steady) {
+      mission.elapsed = 0;
+      return;
+    }
+    mission.elapsed += dt;
+    if (mission.elapsed < mission.duration) return;
+    state.bottles = 2;
+    state.gels = 3;
+    supply--;
+    stats.deliveries++;
+    if (mission.resumePace) job = "pace";
+    else {
+      helper = null;
+      job = "";
+    }
+    mission = null;
+    say("Restocked · " + supply + " deliveries left");
+  }
+  const leaders = [],
+    pilots = [],
+    responders = [],
+    breakRiders = [],
+    scores = new Float32Array(22);
+  for (const rider of group)
+    if (rider.id % 8 === 0) leaders[rider.team] = rider;
+  // Pick one nearby teammate for each protected rider. A spent rider peels off.
+  function organize() {
+    pilots.fill(null);
+    breakRiders.fill(null);
+    scores.fill(-Infinity);
+    for (const q of group) {
+      if (!q.team || q.finish) continue;
+      const leader = leaders[q.team];
+      // The group is sorted front to back. Remember the furthest teammate
+      // still clear after an early attack, including after their surge ends.
+      if (q.launched && q.s < 48500 && q.s > leader.s + 10) {
+        breakRiders[q.team] ??= q;
+        continue;
+      }
+      // Release the captain before the summit sprint. Keep the player's
+      // own radio orders independent of rival team tactics.
+      if (leader.s >= 64750 || q.reserve < 0.18 || q.attackUntil > state.time)
+        continue;
+      if (
+        q.feed ||
+        q === leader ||
+        leader.finish ||
+        leader.attackUntil > state.time
+      )
+        continue;
+      const gap = q.s - leader.s;
+      if (gap < -14 || gap > 18) continue;
+      const score =
+        q.strength +
+        q.reserve -
+        Math.abs(gap - 2.7) * 0.105 +
+        (q.pulling ? 0.55 : 0);
+      if (score > scores[q.team]) {
+        pilots[q.team] = q;
+        scores[q.team] = score;
+      }
+    }
+  }
+  const planClimb = climbPlanner({ grade, roadBend, shoulder });
+  const planTurns = relayPlanner({
+    grade,
+    roadBend,
+    shoulder,
+    airflow,
+    clamp,
+    wake,
+  });
+  const windSample = {};
+  // Reuse the scan result. The caller consumes it before the next rider.
+  const contact = { sideLoad: 0 };
+  const traffic = {
+    draft: 0,
+    limit: 0,
+    target: 0,
+    blocking: false,
+    obstacle: null,
+    threat: null,
+    tow: null,
+    towLine: 0,
+  };
+  // Riders are stepped front to back. The wheel ahead has already
+  // started braking this tick. Anticipate its speed over the next
+  // fraction of a second so braking does not amplify down the line.
+  const braking = new Float64Array(176);
+  const applied = new Float64Array(176);
+  const entrySpeed = new Float64Array(176);
+  function scanRoad(i, r, airState, cornering, traction, lateral) {
+    const v = r.v,
+      slope = airState?.slope ?? 0;
+    let emergency = 0,
+      draft = 0,
+      total = 0,
+      left = 0,
+      right = 0,
+      limit = traction * bendLimit(r.s, r.x),
+      target = r.x,
+      towLine = r.x,
+      blocking = false,
+      obstacle = null,
+      threat = null,
+      wheel = Infinity,
+      tow = null;
+    for (let j = i - 1; j >= 0; j--) {
+      let q = group[j];
+      if (q.finish) {
+        // Everyone already across the line before the tick is at the
+        // front. A rider crossing during this tick may still have company.
+        if (q.previous === length) break;
+        continue;
+      }
+      let d = q.previous - r.s;
+      if (d > 32) break;
+      // A wheel just ahead can obstruct the racing line without hiding a
+      // rival's attack further up the road from the designated responder.
+      if (d > 13 && (tow || blocking || !r.team)) {
+        if (responders[r.team] !== r) break;
+        if (q.team !== r.team && (q.attacking || (q === p && q.watts > 470)))
+          threat = q;
+        continue;
+      }
+      let w = Math.abs(r.x - q.x);
+      if (
+        q.team !== r.team &&
+        (q.attacking || (q === p && q.watts > 470)) &&
+        d > 1.5
+      )
+        threat = q;
+      // Keep physical clearance in wheel coordinates, independently
+      // of the downwind shelter and the rider's desired line.
+      const line = q.x + (slope ? wake(d, slope) : 0);
+      const miss = slope ? Math.abs(r.x - line) : w;
+      // Reuse the traffic scan. Count depth along the wind direction
+      // and weight neighbouring files most strongly about a metre away.
+      if (d > 1 && d < 13 && miss < 2.2 && (!airState || airState.along > 0)) {
+        const overlap = Math.min(1, d - 1);
+        if (miss < 1.1) {
+          const reduction = shelter(d, miss) * overlap;
+          draft = Math.max(draft, reduction);
+          total += reduction;
+        }
+        const flank = (overlap * (1 - d / 13) * miss * (2.2 - miss)) / 1.21;
+        if (line < r.x) left += flank;
+        else right += flank;
+      }
+      // Use start-of-step speeds for both riders. The leader has
+      // already moved, so using its final speed amplifies braking.
+      if (
+        w < 0.66 &&
+        d < 13 &&
+        (applied[q.id] > 1 || (q.v < 2 && v > q.v + 1))
+      ) {
+        emergency = Math.max(
+          emergency,
+          wheelBrake(v, entrySpeed[q.id], d, applied[q.id]),
+        );
+      }
+      // Leave room to coast when the next wheel reaches the exit first.
+      if (cornering && w < 0.66 && d < 8)
+        limit = Math.min(
+          limit,
+          Math.max(
+            0,
+            q.v +
+              (d - 3.5 - (1 - traction)) * 0.49 -
+              braking[q.id] * clamp((5 - d) * 0.15, 0, 0.3),
+          ),
+        );
+      // Stay off the pedals while rolling up to a nearly stopped wheel.
+      // Allow just enough speed to close the last few centimetres.
+      if (w < 0.66 && q.v < 2 && d < 2.6 && v > q.v)
+        limit = Math.min(limit, Math.max(0, q.v + (d - 2.2) * 0.8));
+      if (!obstacle && w < 0.66 && d < 2.45 + Math.max(0, v - q.v) * 1.25)
+        obstacle = q;
+      // Allow a longer braking margin when the tyres have less grip,
+      // including while peeling out of a slowing line to pass.
+      const margin = 0.5 * (1 - traction);
+      if (w < 0.64 && d < 2.25 + margin + Math.max(0, v - q.v) * 0.45) {
+        blocking = true;
+        limit = Math.min(limit, Math.max(0, q.v + (d - 2 - margin) * 2));
+        target = r.x;
+      } else if (!blocking && w < Math.min(3.7, 0.8 + d * 0.25) && d > 2.25) {
+        const cost =
+          d +
+          3 * miss +
+          edgeCost(q, slope, lateral) -
+          (r.team === q.team ? 2 : 0) -
+          (r.wheelId === q.id ? 2 : 0);
+        if (cost < wheel) {
+          // Keep room downwind when forming an echelon near the verge.
+          target = towLine =
+            slope && r !== p
+              ? clamp(line, -lateral + 0.32, lateral - 0.32)
+              : line;
+          wheel = cost;
+          tow = q;
+        }
+      }
+    }
+    traffic.emergency = emergency;
+    traffic.draft =
+      total > draft || (left && right && draft)
+        ? bunchShelter(draft, total, left, right)
+        : draft;
+    traffic.limit = limit;
+    traffic.target = target;
+    traffic.blocking = blocking;
+    traffic.obstacle = obstacle;
+    traffic.threat = threat;
+    traffic.tow = tow;
+    traffic.towLine = towLine;
+    return traffic;
+  }
+  function tick(dt, runOut = false) {
+    if (p.finish && !runOut) return;
+    const traction = roadGrip(state.weather);
+    const frequency = 10,
+      decay = Math.exp(-dt * frequency);
+    state.time += dt;
+    if (p.feed) {
+      p.feed.elapsed += dt;
+      if (p.feed.elapsed >= p.feed.duration) {
+        p.feed = p.nextFeed ?? null;
+        p.nextFeed = null;
+      }
+    }
+    msgTime -= dt;
+    group.sort((a, b) =>
+      a.finish && b.finish ? a.finish - b.finish : b.s - a.s,
+    );
+    state.rank = group.indexOf(p) + 1;
+    organize();
+    const priorTurn = state.climbTurn;
+    planClimb(state, byId, pilots);
+    const turn = state.climbTurn;
+    // Assign once before anyone moves. A helper behind the captain cannot
+    // shield them, and a distant helper may already be ahead of the attack.
+    for (let team = 1; team < leaders.length; team++) {
+      const captain = leaders[team],
+        pilot = pilots[team];
+      const gap = pilot ? pilot.s - captain.s : 0;
+      const canPull =
+        pilot &&
+        (captain.s < 48500 || (gap >= 1.65 && gap <= 6.5 && !captain.chasing));
+      responders[team] = canPull ? pilot : captain;
+    }
+    if (
+      turn &&
+      !priorTurn &&
+      !helper &&
+      msgTime < 0 &&
+      Math.abs(p.s - byId[turn.captain].s) < 80
+    )
+      say(
+        "Pace rising · #" +
+          (turn.pacer + 1) +
+          " for #" +
+          (turn.captain === 16 ? 1 : turn.captain + 1),
+      );
+    planTurns(state, byId, pilots);
+    // Measure all gaps at the same instant, including at accelerated game speeds.
+    for (const q of group) q.previous = q.s;
+    // Once the captain is home, domestiques race for their own places.
+    if (p.finish && helper) {
+      helper = mission = null;
+      job = "";
+    }
+    if (helper) {
+      if (helper.reserve < 0.02 || helper.finish) {
+        endPull();
+        helper = null;
+        job = "";
+        say("Teammate dropped");
+        mission = null;
+      } else if (mission) supplyTick(dt);
+    }
+    planExit();
+    if (mission?.elapsed > 0) {
+      state.msg =
+        "Handing over · " +
+        Math.floor((100 * mission.elapsed) / mission.duration) +
+        "%";
+      msgTime = 0;
+    } else if (msgTime < 0)
+      state.msg =
+        paceReady() && state.followId !== helper.id
+          ? "Pacer #" + (helper.id + 1) + " · use Wheel"
+          : helper
+            ? (job === "pace"
+                ? "Pace"
+                : mission.side > 0
+                  ? "Supply on right"
+                  : "Supply on left") +
+              " · " +
+              Math.round(Math.abs(helper.s - p.s)) +
+              " m"
+            : "";
+    for (let i = 0; i < group.length; i++) {
+      let r = group[i];
+      if (r.finish) continue;
+      let g = grade(r.s),
+        v = r.v,
+        me = r === p,
+        station = clamp(Math.round(r.s / 5), 0, 13000),
+        cornering = (g < -0.025 && tightTurn[station]) || roundabout(r.s);
+      const rolling = state.weather
+        ? rollingResistance(state.weather, r.x)
+        : 0.004;
+      const density = 1.225 * Math.exp(-at(r.s) / 9000);
+      const airState = state.wind
+        ? airflow(r.s, v, state.wind, windSample, r.crossSpeed)
+        : null;
+      const slope = airState?.slope ?? 0;
+      const airDelta = airState?.delta ?? 0;
+      const leader = leaders[r.team],
+        pilot = pilots[r.team];
+      const setting = turn && turn.pacer === r.id;
+      const protectedWheel = turn && turn.captain === r.id && !turn.launched;
+      r.pulling = pilot === r && g >= -0.01;
+      // An attack has to be launched from a competitive position, on
+      // an open road. Losing contact is a chase, even at very high effort.
+      const opening =
+        state.grid &&
+        state.time < 24 &&
+        r.s > 16 &&
+        r.s < 170 &&
+        r !== leader &&
+        r.strength > 4.62 &&
+        v > 5;
+      if (
+        r.team &&
+        !r.launched &&
+        !r.feed &&
+        state.time >= state.nextMove &&
+        (!protectedWheel ||
+          (turn.exit !== null && Math.abs(byId[turn.pacer].x - r.x) > 0.86)) &&
+        (opening || (g > 0.023 && r.s > 350)) &&
+        r.s < 63950 &&
+        Math.abs(roadBend(r.s)) * v * v < 2.7
+      ) {
+        const final = r === leader;
+        const front = group[0].s - r.s;
+        const window = final
+          ? r.s >= attackStation(r.team) &&
+            (front < 95 || i < 9) &&
+            i < 14 &&
+            r.reserve > 0.22
+          : !breakRiders[r.team] &&
+            r.s < 5800 &&
+            (opening || r.s >= 350 + ((r.id * 431) % 3100)) &&
+            front < 46 &&
+            i < 19 &&
+            r.reserve > 0.52 &&
+            r.strength > 4.12;
+        // A lone chase across empty road is not a jump out of a bunch.
+        const inGroup =
+          (i > 0 && group[i - 1].previous - r.s < 13) ||
+          group[i + 1]?.previous > r.s - 13;
+        if (window && inGroup) {
+          // From the grid a wheel pulling away beyond the merge
+          // window leaves room to move. Keep extra space when closing.
+          let boxed = false;
+          for (let j = i - 1; j >= 0 && group[j].previous - r.s < 4; j--) {
+            if (opening && group[j].v >= v && group[j].previous - r.s > 3.25)
+              continue;
+            if (
+              Math.abs(group[j].x - r.x) < 0.72 ||
+              (group[j].team === r.team && group[j].id !== turn?.pacer)
+            ) {
+              boxed = true;
+              break;
+            }
+          }
+          if (!boxed) {
+            if (protectedWheel) turn.launched = state.time;
+            r.launched = true;
+            r.attackUntil = state.time + (final ? 27 : 42);
+            state.nextMove = state.time + (final ? 20 : 35);
+            if (!helper && msgTime < 0 && Math.abs(p.s - r.s) < 100)
+              say("Attack · #" + (r.id === 16 ? 1 : r.id + 1));
+          }
+        }
+      }
+      const area = dragArea(r, me ? state.tuck : g < -0.025);
+      const attacking = r.attackUntil > state.time;
+      r.attacking = attacking;
+      r.chasing = false;
+      r.bridging = false;
+      const lateral = lineLimit(r.s);
+      let { draft, limit, target, blocking, obstacle, threat, tow, towLine } =
+        scanRoad(i, r, airState, cornering, traction, lateral);
+      // Conserve effort before the Portet. A rider who launched an early
+      // break keeps riding at race pace after the initial acceleration.
+      const easing = r.s < 15000 ? 4.27 : r.s < 48500 ? 4.39 : 5;
+      const tempo = r.launched ? r.strength : Math.min(r.strength, easing);
+      let watts =
+        (tempo +
+          0.22 * Math.sin(state.time * 0.017 + r.id) +
+          0.12 * Math.sin(r.s / 400 + r.id)) *
+        r.mass;
+      if (r.team && g >= -0.01) {
+        // Commit to the same rival for a few seconds through a brief
+        // obstruction. Only the team's pilot or an isolated leader reacts.
+        const upRoad = breakRiders[r.team];
+        // Let another team close the gap if our rider is already in the
+        // move. A rival riding clear of that teammate warrants a fresh chase.
+        const marked = byId[r.markId];
+        if (
+          marked &&
+          !marked.finish &&
+          marked.previous - r.s > 1.6 &&
+          marked.previous - r.s < 36 &&
+          state.time < r.markUntil
+        )
+          threat = marked;
+        const covered =
+          upRoad && threat && upRoad.previous >= threat.previous - 6;
+        const eligible = !r.feed && !covered && responders[r.team] === r;
+        if (!eligible || attacking || r.reserve <= 0.16) r.markId = -1;
+        else {
+          if (threat) {
+            if (r.markId !== threat.id) {
+              r.markId = threat.id;
+              r.reactAt = state.time + 0.55 + (r.id % 9) * 0.12;
+            }
+            if (threat.attacking || (threat === p && threat.watts > 470))
+              r.markUntil = state.time + 4;
+            if (state.time < r.reactAt) threat = null;
+          } else r.markId = -1;
+        }
+        if (attacking) {
+          watts += r === leader ? 158 : 185;
+          if (!blocking && draft > 0.08) target = r.x > 0 ? 2.2 : -2.2;
+        } else if (threat && r.reserve > 0.16 && eligible) {
+          r.chasing = true;
+          if (r.s >= 48500) {
+            const gap = threat.previous - r.s;
+            const drag = 0.5 * density * area * (1 - draft);
+            // Spend reserve while the gap opens and settle onto the wheel
+            // as it closes. Avoid dragging the pacer clear of their captain.
+            const effort = Math.min(1, (r.reserve - 0.16) / 0.25);
+            const ceiling =
+              r === leader
+                ? watts + effort * 152
+                : watts + effort * Math.min(198, 6.65 * r.mass - watts);
+            watts = bridge(
+              v,
+              r.mass,
+              g,
+              drag,
+              gap,
+              threat.v,
+              ceiling,
+              airDelta,
+              rolling,
+            );
+            if (r.pulling) {
+              const stretch = r.s - leader.previous - 3.2;
+              watts = Math.max(0, watts - Math.max(0, stretch) * 36);
+            }
+            if (!blocking) target = threat.x + (slope ? wake(gap, slope) : 0);
+          } else {
+            watts += 108;
+            if (!blocking) target = threat.x;
+          }
+        } else if (
+          r === leader &&
+          r.s >= 48500 &&
+          pilot?.chasing &&
+          responders[r.team] === pilot &&
+          !blocking
+        ) {
+          const gap = pilot.previous - r.s;
+          const budget = watts + 148 * Math.min(1, r.reserve * 3);
+          watts = follow(
+            v,
+            r.mass,
+            g,
+            0.5 * density * area * (1 - draft),
+            gap,
+            pilot.v - v,
+            budget,
+            airDelta,
+            rolling,
+          );
+          // Match the helper's acceleration before a gap opens. As the
+          // captain enters the draft, take the saved drag out of the demand.
+          const match =
+            (pilot.watts * r.mass) / pilot.mass -
+            0.5 * density * area * draft * v * v * v;
+          watts = Math.min(
+            budget,
+            Math.max(watts, match + 18 * (gap - 2.8) + 54 * (pilot.v - v)),
+          );
+          target = pilot.x + (slope ? wake(gap, slope) : 0);
+          r.wheelId = pilot.id;
+        } else if (setting) {
+          if (turn.exit === null) {
+            const gap = leader.previous + 2.85 - r.s;
+            watts = clamp(
+              5.35 * r.mass + gap * 24 + (leader.v - v) * 52,
+              180,
+              490,
+            );
+            target = r.x;
+          } else {
+            target = turn.exit;
+            const clear = turn.launched || Math.abs(leader.x - r.x) > 0.8;
+            watts = clear
+              ? Math.min(220, r.mass * 2.8)
+              : leader.strength * r.mass;
+          }
+        } else if (protectedWheel) {
+          const gap = pilot.previous - r.s;
+          target =
+            turn.exit === null
+              ? pilot.x + clamp(wake(gap, slope), -0.3, 0.3)
+              : turn.line;
+          watts = follow(
+            v,
+            r.mass,
+            g,
+            0.5 * density * area * (1 - draft),
+            gap,
+            pilot.v - v,
+            r.mass * 5.6,
+            airDelta,
+            rolling,
+          );
+        } else if (r.pulling) {
+          const gap = leader.s + 2.75 - r.s;
+          watts = clamp(
+            Math.min(easing, leader.strength) * r.mass +
+              30 +
+              gap * 22 +
+              (leader.v - v) * 52,
+            110,
+            490,
+          );
+          if (!blocking)
+            target = gap > 1.7 ? leader.x + (leader.x > 0 ? -1 : 1) : leader.x;
+        } else if (
+          r === leader &&
+          pilot &&
+          pilot.s > r.s + 1.9 &&
+          pilot.s < r.s + 10 &&
+          !blocking
+        ) {
+          target = pilot.x + (slope ? wake(pilot.previous - r.s, slope) : 0);
+          watts += clamp(
+            (pilot.s - r.s - 2.8) * 14 + (pilot.v - v) * 38,
+            -55,
+            55,
+          );
+        } else if (draft > 0.2 && r !== leader) watts -= 24;
+      }
+      r.wheelId = tow?.id ?? -1;
+      // Match a reachable wheel, without tying the field to the player.
+      // Protected riders can ride through a slow group on the last climb.
+      if (
+        r.team &&
+        tow &&
+        !blocking &&
+        !attacking &&
+        !r.pulling &&
+        !setting &&
+        !r.chasing &&
+        !(r === leader && pilot) &&
+        r.s < 64200 &&
+        !tow.attacking
+      ) {
+        const gap = tow.previous - r.s;
+        const strength = tempo * r.mass;
+        const speedDiff = tow.v - v;
+        const air = 0.5 * density * area * (1 - draft);
+        const budget =
+          strength + Math.min(1, r.reserve * 3) * (r === leader ? 45 : 32);
+        const request = follow(
+          v,
+          r.mass,
+          g,
+          air,
+          gap,
+          speedDiff,
+          budget,
+          airDelta,
+          rolling,
+        );
+        const floor =
+          g < -0.01
+            ? 0
+            : strength * (r === leader && r.s > 49000 ? 0.97 : 0.85);
+        if (request >= floor || gap > 4) {
+          watts = Math.max(floor, request);
+          r.bridging = gap > 7 && watts > strength;
+          target = towLine;
+        } else if (gap < 4 && speedDiff < -0.08) {
+          obstacle ??= tow;
+          target = r.x;
+        }
+      }
+      if (
+        !me &&
+        r.s >= 64000 &&
+        !attacking &&
+        !r.pulling &&
+        (r.team || p.finish || (r !== helper && r.id > 2))
+      ) {
+        const unsafe = Math.abs(roadBend(r.s)) * v * v > 2.7 * traction;
+        watts = summitEffort(
+          r,
+          state.time,
+          watts,
+          draft,
+          blocking,
+          unsafe,
+          finishPower,
+        );
+      }
+      if (!me) watts = Math.min(watts, 348 + Math.min(1, r.reserve * 10) * 320);
+      if (!me && g < -0.035) {
+        watts = v > 16 ? 0 : 175;
+        // On a descent use soft braking to keep a safe interval. Pedal
+        // through the exit if the rider ahead is opening a gap.
+        if (r.team && tow && !blocking) {
+          const gap = tow.previous - r.s;
+          const safe =
+            2.7 +
+            Math.max(0, v - 8) * 0.14 +
+            (cornering ? 2 * (1 - traction) : 0);
+          if (gap < safe + 2 && tow.v > v - 3) {
+            limit = Math.min(limit, Math.max(0, tow.v + (gap - safe) * 0.5));
+            watts = 0;
+          } else if (gap > safe + 3 && v < 19 && tow.v > v - 0.65) {
+            watts = Math.min(
+              320,
+              (gap - safe) * 31 + Math.max(0, tow.v - v) * 75,
+            );
+          }
+        }
+      }
+      let held = dt;
+      if (me) {
+        // Give even a one-frame tap enough time to start a line change on
+        // high-refresh displays. Count simulated time so speed-up stays bounded.
+        if (state.steer && state.steer !== tapDirection) {
+          tapDirection = state.steer;
+          tapRemaining = 0.16;
+        }
+        const dragging = state.lineTarget !== null;
+        if (dragging || state.brake || state.followId !== null)
+          tapRemaining = 0;
+        const intent =
+          state.steer || (tapRemaining > 0.0001 ? tapDirection : 0);
+        if (!dragging && !state.steer) held = Math.min(dt, tapRemaining);
+        tapRemaining = Math.max(0, tapRemaining - dt);
+        if (!intent) tapDirection = 0;
+        target = dragging ? state.lineTarget : r.x + intent * 1.5;
+        watts = Math.min(
+          state.power,
+          state.tuck ? 220 : 720,
+          playerCeiling(r.reserve),
+        );
+        if (state.bridgeId !== null) {
+          const q = byId[state.bridgeId];
+          const gap = q ? q.previous - r.s : Infinity;
+          if (
+            dragging ||
+            state.brake ||
+            intent ||
+            mission ||
+            p.feed ||
+            state.tuck
+          )
+            releaseBridge("Chase cancelled");
+          else if (
+            !q ||
+            q.finish ||
+            gap > 55 ||
+            gap < 1.5 ||
+            state.time > state.bridgeUntil ||
+            g < -0.035
+          )
+            releaseBridge("Chase ended");
+          else if (r.reserve <= 0.1) releaseBridge("Chase ended · recover");
+          else if (
+            gap <= 4.2 &&
+            Math.abs(
+              clamp(q.x + (slope ? wake(gap, slope) : 0), -lateral, lateral) -
+                r.x,
+            ) < 0.72 &&
+            Math.abs(v - q.v) < 0.86
+          ) {
+            stats.catches++;
+            state.followId = q.id;
+            releaseBridge("On wheel #" + (q.id === 16 ? 1 : q.id + 1));
+          } else {
+            const air = 0.5 * density * area * (1 - draft);
+            const budget = Math.min(
+              580,
+              337 + Math.max(0, r.reserve - 0.1) * 1250,
+            );
+            watts = bridge(
+              v,
+              r.mass,
+              g,
+              air,
+              gap,
+              q.v,
+              budget,
+              airDelta,
+              rolling,
+            );
+            target = q.x + (slope ? wake(gap, slope) : 0);
+            limit = Math.min(
+              limit,
+              Math.max(0, q.v + clamp((gap - 2.65) * 0.57, -0.45, 2.05)),
+            );
+          }
+        }
+        watts *= nutritionFactor(state);
+        if (dragging || state.steer || state.brake) state.followId = null;
+        if (state.followId !== null) {
+          const q = byId[state.followId];
+          const gap = q ? q.previous - r.s : Infinity;
+          if (gap > 16 || gap < 1.45 || q.finish) {
+            state.followId = null;
+            say("Wheel lost");
+          } else {
+            // The selected wattage stays a ceiling. No speed or position snaps.
+            const air = 0.5 * density * area * (1 - draft);
+            watts = follow(
+              v,
+              r.mass,
+              g,
+              air,
+              gap,
+              q.v - v,
+              watts,
+              airDelta,
+              rolling,
+            );
+            target = q.x + (slope ? wake(gap, slope) : 0);
+            limit = Math.min(limit, Math.max(0, q.v + (gap - 2.55) * 0.6));
+          }
+        }
+        if (state.brake) watts = 0;
+      } else if (state.pacerExit?.id === r.id) {
+        // Keep driving until the captain has a clean line through.
+        const exit = state.pacerExit;
+        const moving = exit.side && state.time - exit.signal >= 0.96;
+        target = exit.waiting ? r.x : moving ? exit.lane : exit.x;
+        const clear = moving && !exit.waiting && exit.side * (r.x - p.x) > 0.78;
+        const desired =
+          p.v +
+          (clear ? -1.35 : clamp((p.previous + 2.75 - r.s) * 0.6, -0.35, 0.75));
+        if (!blocking) {
+          watts = clamp(
+            ((p.watts ?? state.power) * r.mass) / p.mass +
+              (desired - v) * 155 +
+              0.18 * v * (v * v + airDelta) * ((p.draft || 0) - draft),
+            0,
+            460,
+          );
+          if (clear) limit = Math.min(limit, Math.max(1, desired + 0.25));
+        }
+      } else if (!p.finish && !r.team && (r === helper || r.id <= 2)) {
+        // Two domestiques try to stay on the protected rider's wheel.
+        // If the captain surges they can lose contact and need time to return.
+        const active = r === helper,
+          pace = active && job === "pace";
+        const gap = pace ? 2.75 : active ? 0 : r.id === 1 ? -2.9 : -5.6;
+        const delta = p.previous - r.s + gap;
+        const pacingWheel = pace && state.followId === r.id;
+        const effort =
+          ((pacingWheel
+            ? Math.min(state.power, state.tuck ? 220 : 720)
+            : (p.watts ?? state.power)) *
+            r.mass) /
+          p.mass;
+        const drag = 0.18 * v * (v * v + airDelta);
+        if (!blocking) {
+          if (!pace && (active || r.s - p.previous > -2.2))
+            target = p.x + (p.x > 0 ? -1 : 1);
+          else if (pace && delta > 1.3) target = p.x + (p.x > 0 ? -1 : 1);
+          else
+            target = p.x + (slope && !pace ? wake(p.previous - r.s, slope) : 0);
+        }
+        watts = clamp(
+          effort +
+            drag * ((p.draft || 0) - draft) +
+            delta * 28 +
+            (p.v - v) * 68,
+          0,
+          Math.min(
+            active ? 560 : 422,
+            345 + Math.max(0, r.reserve - 0.08) * 480,
+          ),
+        );
+        // A domestique slowing for the captain must not brake the whole
+        // group behind them. Keep riding until a clear channel opens up.
+        let queue = false;
+        if (active && r.s > p.previous + 1) {
+          for (
+            let j = i + 1;
+            j < group.length && group[j].previous > r.s - 3.1;
+            j++
+          ) {
+            const behind = group[j];
+            if (behind !== p && Math.abs(behind.x - r.x) < 0.68) {
+              queue = true;
+              break;
+            }
+          }
+        }
+        const inPath = r.s >= p.previous && Math.abs(p.x - r.x) < 0.71;
+        if (delta < -1 && !inPath && !queue)
+          limit = Math.min(limit, Math.max(0, p.v + delta * 0.4));
+        if (inPath && !pace) watts = Math.max(watts, effort + 25);
+        if (queue && delta < 0) {
+          watts = clamp(effort + (p.v - v) * 65, 170, 415);
+        } else if (active && Math.abs(delta) < 6 && (!inPath || pace)) {
+          // Match longitudinal speed without changing the captain's effort.
+          const desired = p.v + clamp(delta * 0.78, -1.6, 1.6);
+          limit = Math.min(limit, Math.max(0, desired + 0.03));
+          watts = clamp(
+            watts + 110 * (desired - v),
+            0,
+            Math.min(560, 345 + 480 * Math.max(0, r.reserve - 0.08)),
+          );
+        }
+      }
+
+      // Save the domestique's effort while the delivery lane is
+      // blocked. Resume the approach as soon as the bars are clear.
+      if (
+        mission &&
+        r === helper &&
+        blocking &&
+        obstacle &&
+        !me &&
+        obstacle.previous > r.s
+      ) {
+        const air = 0.5 * density * area * (1 - draft);
+        watts = follow(
+          v,
+          r.mass,
+          g,
+          air,
+          obstacle.previous - r.s,
+          obstacle.v - v,
+          watts,
+          airDelta,
+          rolling,
+        );
+      }
+
+      const row = state.relay,
+        index = row ? row.line.indexOf(r.id) : -1;
+      if (index >= 0 && (attacking || r.chasing)) state.relay = null;
+      if (index >= 0 && !attacking && !r.chasing) {
+        r.passId = -1;
+        const air = 0.5 * density * area * (1 - draft);
+        const budget = tempo * r.mass + Math.min(48, 160 * r.reserve);
+        if (row.off === r.id) {
+          // Hold speed until there is a handlebar width of clearance, then
+          // slide down the outside. Start matching speed before slotting in.
+          const last = tailWheel(state, byId[row.line[index - 1]]);
+          target = row.lane + row.side * 1.22;
+          const gap = last.previous - r.s;
+          const ease =
+            Math.abs(r.x - row.lane) > 0.78
+              ? clamp((3.05 - gap) * 0.45, 0.23, 1.24)
+              : 0;
+          watts = follow(
+            v,
+            r.mass,
+            g,
+            air,
+            2.8,
+            last.v - v - ease,
+            budget,
+            airDelta,
+            rolling,
+          );
+        } else if (!index) {
+          target = row.lane;
+          watts = Math.min(budget, tempo * r.mass + 12);
+        } else {
+          const wheel = byId[row.line[index - 1]];
+          const gap = wheel.previous - r.s;
+          target = row.lane + index * row.step;
+          watts = follow(
+            v,
+            r.mass,
+            g,
+            air,
+            gap,
+            wheel.v - v,
+            budget,
+            airDelta,
+            rolling,
+          );
+          r.wheelId = wheel.id;
+        }
+      } else if (
+        turn?.launched &&
+        r.id === turn.captain &&
+        byId[turn.pacer].previous > r.s - 2.25 &&
+        (!obstacle || obstacle.id === turn.pacer)
+      ) {
+        // Don't aim back at the wheel which just made room for the jump.
+        target = turn.line;
+        r.passId = -1;
+      } else if (
+        state.pacerExit?.id === r.id ||
+        (setting && !r.chasing) ||
+        (protectedWheel && !attacking)
+      ) {
+        r.passId = -1;
+      } else if (!me || state.bridgeId !== null) {
+        // Check both sides, then commit to a clear channel past the handlebars.
+        let passing = byId[r.passId];
+        if (
+          passing &&
+          (passing.finish ||
+            passing.previous < r.s - 2.25 ||
+            passing.previous > r.s + 7 ||
+            state.time > r.passUntil)
+        ) {
+          r.passId = -1;
+          passing = null;
+        }
+        if (
+          !passing &&
+          (me || !r.feed) &&
+          obstacle &&
+          (!cornering || obstacle.v < 3) &&
+          (!me || obstacle.id !== state.bridgeId) &&
+          (me ||
+            attacking ||
+            r.chasing ||
+            r.pulling ||
+            r === helper ||
+            v - obstacle.v > 0.28 ||
+            watts > (obstacle.watts ?? watts) + 25 ||
+            r.s > 64200)
+        ) {
+          const left = obstacle.x - 0.91,
+            right = obstacle.x + 0.91;
+          let openLeft = left >= -lateral,
+            openRight = right <= lateral;
+          for (
+            let j = i - 1;
+            j >= 0 && group[j].previous < obstacle.previous + 1.95;
+            j--
+          ) {
+            const q = group[j];
+            if (q === obstacle || q.finish) continue;
+            if (q.x < r.x && q.x > left - 0.68) openLeft = false;
+            if (q.x >= r.x && q.x < right + 0.68) openRight = false;
+          }
+          // It takes about a second to move a handlebar width. Leave a
+          // passing rider their corridor if they'll be alongside by then.
+          // The field is sorted by station, so only scan nearby wheels.
+          for (
+            let j = i + 1;
+            j < group.length &&
+            (openLeft || openRight) &&
+            group[j].previous > r.s - 10;
+            j++
+          ) {
+            const q = group[j];
+            const behind = r.s - q.previous;
+            if (behind >= 2.6) {
+              if (behind - (q.v - v) * 1.15 >= 2.05) continue;
+              // A faster rider following directly behind can take our
+              // old line. Reserve the side only once they move out.
+              if (Math.abs(q.x - r.x) < 0.35) continue;
+            }
+            if (q.x < r.x && q.x > left - 0.68) openLeft = false;
+            if (q.x >= r.x && q.x < right + 0.68) openRight = false;
+          }
+          if (openLeft || openRight) {
+            passing = obstacle;
+            r.passId = passing.id;
+            r.passSide = openRight && (!openLeft || r.x > passing.x) ? 1 : -1;
+            r.passUntil = state.time + 4.5;
+            if (!me && !cornering && v > 2 && state.time - r.glanceAt > 2.4) {
+              r.glanceAt = state.time;
+              r.glanceYaw = -r.passSide * 0.72;
+            }
+          } else target = r.x;
+        }
+        if (passing) target = passing.x + 0.91 * r.passSide;
+        else if (
+          g < -0.035 &&
+          !blocking &&
+          !tow &&
+          !r.pulling &&
+          r !== helper &&
+          (i === 0 || group[i - 1].previous - r.s > 6) &&
+          (i + 1 === group.length || r.s - group[i + 1].previous > 3.5)
+        ) {
+          // Unobstructed descenders set up wide, clip the inside, then drift out.
+          // Give way to any nearer wheel. Steering the captain stays manual.
+          const line = descentLine(r, traction);
+          target = line * Math.min(1.42, lateral * 0.72);
+        }
+      }
+      // The rider ahead is further around the bend. Steer for the line at
+      // our own station, retaining some of their offset for parallel lines.
+      if (
+        cornering &&
+        state.pacerExit?.id !== r.id &&
+        r !== helper &&
+        r.passId < 0 &&
+        (!me || state.followId !== null) &&
+        !r.pulling
+      ) {
+        const wheel = me ? byId[state.followId] : obstacle || tow;
+        const span = Math.min(1.42, lateral * 0.72);
+        const path = descentLine(r, traction) * span;
+        const offset = wheel
+          ? wheel.x - sample(descentLines, wheel.previous) * span
+          : 0;
+        target = path + clamp(offset * 0.45, -0.7, 0.7);
+      }
+      if (job === "pace" && r === helper && Math.abs(p.previous - r.s) < 7) {
+        const gap = r.s - p.previous;
+        if (gap > 2.05) {
+          // Shield the captain from the wind. Hold a steady course once
+          // they select Wheel, leaving space for them on the sheltered side.
+          const offset = slope ? wake(gap, slope) : 0;
+          target =
+            offset && state.followId === r.id
+              ? clamp(
+                  r.x,
+                  -lateral - Math.min(0, offset),
+                  lateral - Math.max(0, offset),
+                )
+              : p.x - offset;
+        } else if (gap > -2.05 && Math.abs(r.x - p.x) > 0.6)
+          target = p.x + Math.sign(r.x - p.x) * 0.91;
+        else {
+          if (!(r.lineUntil > state.time)) {
+            r.lineSide = chooseSide(r.lineSide);
+            r.lineUntil = state.time + 2;
+          }
+          target = p.x + 0.91 * r.lineSide;
+        }
+      }
+      if (mission && r === helper && Math.abs(p.previous - r.s) < 7) {
+        if (Math.abs(p.previous - r.s) < 2.05 && Math.abs(r.x - p.x) > 0.62)
+          mission.side = Math.sign(r.x - p.x) || mission.side;
+        if (!blocking || Math.abs(p.previous - r.s) < 3.2 || obstacle === p)
+          target = p.x + 0.91 * mission.side;
+      }
+      // Give a nearby bottle exchange a handlebar width. Only suggest
+      // a line to riders already on that side. Normal clearance and
+      // passing decisions still take precedence over the courtesy move.
+      if (
+        mission &&
+        !me &&
+        r !== helper &&
+        !cornering &&
+        r.passId < 0 &&
+        Math.abs(helper.previous - p.previous) < 6 &&
+        Math.abs(r.s - p.previous) < 4
+      ) {
+        const side = mission.side;
+        const offset = (r.x - p.x) * side;
+        const room = p.x + side * 1.63;
+        if (offset > 0.35 && offset < 1.65 && Math.abs(room) < lateral)
+          target = side * Math.max(side * target, side * room);
+      }
+      // Start easing in before touching a neighbour. A small deadband keeps a
+      // line of followers from amplifying tiny lateral corrections.
+      let low = -lateral,
+        high = lateral;
+      // Leave space for an outside neighbour when the shoulder narrows.
+      // Start moving in before the edge pushes them against our bars.
+      const ahead =
+        Math.abs(r.x) > 1
+          ? Math.min(shoulder(r.s + v * 1.5), shoulder(r.s + v * 3)) - 0.61
+          : lateral;
+      const launchTraffic = state.grid && state.time < 30;
+      const merging = cornering || launchTraffic ? 3.25 : 2.05;
+      for (let j = i - 1; j >= 0 && group[j].previous - r.s < merging; j--) {
+        const q = group[j];
+        if (q.finish) continue;
+        if (
+          (cornering || launchTraffic) &&
+          Math.abs(q.x - r.x) < 0.66 &&
+          Math.abs(q.previous - r.s) > 2.05
+        )
+          continue;
+        // If the road is about to lose a lane, stagger the two
+        // wheels before the verge pushes them into the same line.
+        if (
+          ahead < lateral &&
+          Math.max(Math.abs(q.x), Math.abs(r.x)) > ahead &&
+          Math.min(Math.abs(q.x), Math.abs(r.x)) + 0.69 > ahead &&
+          q.x * r.x > 0 &&
+          Math.abs(q.x - r.x) >= 0.64
+        ) {
+          limit = Math.min(
+            limit,
+            Math.max(0, q.v + (q.previous - r.s - 2.25) * 0.72),
+          );
+        }
+        if (ahead < lateral && Math.abs(q.x) > ahead) {
+          if (q.x > r.x && r.x > 0) target = Math.min(target, ahead - 0.7);
+          if (q.x < r.x && r.x < 0) target = Math.max(target, 0.7 - ahead);
+        }
+        if (q.x < r.x) low = Math.max(low, q.x + 0.66);
+        else high = Math.min(high, q.x - 0.66);
+      }
+      for (
+        let j = i + 1;
+        j < group.length && r.s - group[j].previous < 3.25;
+        j++
+      ) {
+        const q = group[j];
+        // Keep the passing lane open when another rider has already
+        // pulled alongside and is closing from just over a bike length.
+        if (
+          r.s - q.previous >= merging &&
+          (q.passId !== r.id || q.v <= v || Math.abs(q.x - r.x) < 0.66)
+        )
+          continue;
+        // A faster wheel comes into peripheral vision. Use the same short
+        // neighbour scan as lateral clearance, including manual player passes.
+        if (
+          !me &&
+          !cornering &&
+          v > 2 &&
+          q.v > v + 0.55 &&
+          state.time - r.glanceAt > 3 &&
+          r.s - q.previous < 0.65 &&
+          Math.abs(q.x - r.x) > 0.6 &&
+          Math.abs(q.x - r.x) < 1.55
+        ) {
+          r.glanceAt = state.time;
+          r.glanceYaw = Math.sign(r.x - q.x) * 0.86;
+        }
+        if (
+          (cornering || launchTraffic) &&
+          Math.abs(q.x - r.x) < 0.66 &&
+          Math.abs(q.previous - r.s) > 2.05
+        )
+          continue;
+        if (ahead < lateral && Math.abs(q.x) > ahead) {
+          if (q.x > r.x && r.x > 0) target = Math.min(target, ahead - 0.7);
+          if (q.x < r.x && r.x < 0) target = Math.max(target, 0.7 - ahead);
+        }
+        if (q.x < r.x) low = Math.max(low, q.x + 0.66);
+        else high = Math.min(high, q.x - 0.66);
+      }
+      low = Math.min(r.x, low);
+      high = Math.max(r.x, high);
+      // A stationary bike cannot slide sideways into the next grid slot.
+      if (state.grid && state.time < 12 && v < 2.2) target = r.x;
+      const delta = clamp(target, low, high) - r.x;
+      const manual = me && state.followId === null && state.bridgeId === null;
+      // Wind pushing right requires a leftward reaction at the tyres.
+      // Lean into that force without turning the front wheel or moving
+      // the rider off the chosen line. Fade the pose near a standstill.
+      const crossLoad = airState
+        ? windLoad(
+            r.mass,
+            density,
+            area,
+            draft,
+            airState.speed,
+            airState.across,
+          )
+        : 0;
+      if (crossLoad || r.windLean) {
+        const targetLean = Math.atan(crossLoad / 9.81) * Math.min(1, v / 3);
+        r.windLean += (targetLean - r.windLean) * (1 - decay);
+        if (Math.abs(r.windLean) < 1e-7) r.windLean = 0;
+      }
+      const sideLoad = me ? ridingBend(r.s, r.x) * v * v + crossLoad : 0;
+      const prior = r.crossSpeed;
+      let x, sideways;
+      if (manual) {
+        x = rideLine(
+          r,
+          r.x + delta,
+          held,
+          Math.max(-lateral, low),
+          Math.min(lateral, high),
+          traction,
+          sideLoad,
+          state.braking,
+          dt,
+          contact,
+        );
+      } else {
+        const rate = Math.min(0.98, v * 0.16 + 0.2);
+        const desired =
+          Math.abs(delta) < 0.045 ? 0 : clamp(delta * 2.35, -rate, rate);
+        sideways = prior + clamp(desired - prior, -2.15 * dt, 2.15 * dt);
+        x = clamp(clamp(r.x + sideways * dt, low, high), -lateral, lateral);
+        r.crossSpeed = clamp((x - r.x) / Math.max(dt, 0.0001), -rate, rate);
+        const targetBank = clamp(
+          (prior - r.crossSpeed) / Math.max(dt, 0.001) / 9.81,
+          -0.105,
+          0.105,
+        );
+        rollToward(r, targetBank, dt, frequency, decay);
+      }
+      // Use the actual displacement after traffic and shoulder limits.
+      sideways = (x - r.x) / Math.max(dt, 0.0001);
+      const scale = arcScale(r.s + 0.5 * dt * v, (r.x + x) * 0.5);
+      // Each line gains the same elevation between two route stations.
+      // Project gravity onto the tyre path, including lateral travel.
+      const forward =
+        sideways && v > 0 ? Math.sqrt(Math.max(0, 1 - (sideways / v) ** 2)) : 1;
+      const lineGrade = (g * forward) / scale;
+      r.x = x;
+      r.draft = draft;
+      // A gap to the next wheel can open before this rider clears the
+      // apex. Keep the inside pedal up even if the pacer asks for power.
+      const turnLoad =
+        v > 1.5 && (g < 0.01 || tightTurn[station] || cornering)
+          ? pedalTurn(r, traction)
+          : 0;
+      if (
+        spunOut(r) ||
+        (cornering && v >= limit - 0.2) ||
+        Math.abs(turnLoad) * v * v > 2.12
+      )
+        watts = 0;
+      if (state.grid && state.time < 12 && !blocking && !(me && state.brake))
+        watts = launchPower(r, state.time, watts);
+      if (r.kickAt != null && !r.chasing && watts > 450 && !blocking)
+        r.attacking = true;
+      if (!me) watts *= nutritionFactor(r.stores);
+      r.tuck = me ? state.tuck : g < -0.025;
+      entrySpeed[r.id] = v;
+      let pressure = 0;
+      if (me && (state.brake || r.lever)) {
+        pressure = meanPressure(r.lever, Number(state.brake), dt);
+        r.lever = squeeze(r.lever, Number(state.brake), dt);
+      }
+      const automatic = clamp((v - limit) * 4, 0, 5 * traction);
+      const capacity =
+        pressure || traffic.emergency
+          ? leverBrake(
+              1,
+              traction,
+              manual
+                ? contact.sideLoad
+                : ridingBend(r.s, r.x) * v * v + crossLoad,
+              r.tuck ? r.posture : 0,
+            )
+          : 0;
+      const brake = Math.max(
+        automatic,
+        pressure * capacity,
+        Math.min(capacity, traffic.emergency),
+      );
+      applied[r.id] = brake;
+      if (me) state.braking = brake;
+      // Unload the chain under braking. A rolling start and legacy
+      // saves inherit the power already on the pedals.
+      if (brake > 0.35) watts = 0;
+      const priorPower = r.pedalPower ?? r.watts ?? watts;
+      if (priorPower < watts && dt > 0) {
+        // Integrate the ramp, including the part of the step spent at
+        // target. The next tick starts at the endpoint, not the mean.
+        const rise = strokeRise(r.rpm ?? 80, dt);
+        const missing = watts - priorPower;
+        r.pedalPower = Math.min(watts, priorPower + rise);
+        watts =
+          rise < missing
+            ? priorPower + 0.5 * rise
+            : watts - 0.5 * missing * (missing / rise);
+      } else r.pedalPower = watts;
+      r.watts = watts;
+      r.reserve = reserve(r.reserve, watts, me ? playerCritical : 370, dt);
+      brakePosture(r, brake, dt);
+      // The power meter and effort budget track average rider output.
+      // Resolve the two individual pushes only at the driven wheel.
+      let driven = watts;
+      if (watts > 1 && r.rpm > 0 && v > 1.5 && gears[r.gear]) {
+        const sweep = (v * dt) / (wheelRadius * gears[r.gear].ratio);
+        const wave =
+          driveWave(r.phase, sweep, r.stand ?? 0) *
+          (r.drive ?? 1) *
+          Math.min(1, (v - 1.5) / 2);
+        driven = crankPower(watts, r.rpm, r.stand ?? 0, wave);
+      }
+      // A loaded shift briefly reduces the power reaching the wheel.
+      // The rider still did the work. Braking or coasting clears the dip.
+      if (r.shiftRemaining > 0) {
+        if (watts > 1) {
+          driven *= shiftTransfer(
+            r.shiftDuration,
+            r.shiftRemaining,
+            r.shiftDepth,
+            dt,
+          );
+          r.shiftRemaining = Math.max(0, r.shiftRemaining - dt);
+        } else r.shiftRemaining = 0;
+      }
+      r.v = velocity(
+        v,
+        driven,
+        r.mass,
+        lineGrade,
+        area * (1 - draft),
+        density,
+        brake,
+        dt,
+        airDelta,
+        rolling,
+      );
+      // A wheel moving onto our path may be on a wider arc. Compare
+      // actual station advances after steering, including both arc lengths.
+      let travelSpeed = (v + r.v) * 0.5;
+      if (
+        (cornering || launchTraffic || blocking || traffic.emergency) &&
+        dt > 0
+      ) {
+        for (let j = i - 1; j >= 0 && group[j].previous - r.s < 4; j--) {
+          const q = group[j];
+          if (!q.finish && Math.abs(x - q.x) < 0.65) {
+            const free = Math.max(0, ((q.s - r.s - 2.05) * scale) / dt);
+            if (travelSpeed > free) {
+              travelSpeed = free;
+              r.v = Math.min(r.v, free);
+            }
+          }
+        }
+      }
+      braking[r.id] = clamp((v - r.v) / Math.max(0.001, dt), 0, 4);
+      // Tyre speed includes the transverse part of a line change.
+      const progress =
+        (sideways
+          ? Math.sqrt(
+              Math.max(0, travelSpeed * travelSpeed - sideways * sideways),
+            )
+          : travelSpeed) / scale;
+      r.s += dt * progress;
+      const marker = Math.floor(r.s / 50);
+      if (marker > 0 && marker <= 1300 && r.previous < marker * 50) {
+        const crossing = state.time - (r.s - marker * 50) / progress;
+        if (!timing[marker] || crossing < timing[marker])
+          timing[marker] = crossing;
+        if (me && (marker === 300 || marker === 740 || marker === 1300))
+          stats.splits.push({ km: marker / 20, time: crossing });
+      }
+      if (me) {
+        consume(state, watts, dt);
+        stats.work += watts * dt;
+        // Equivalent crank power against the displaced air at this
+        // speed. Gravity and tyre losses are unchanged by the group.
+        r.draftWatts =
+          (Math.max(0, v * v + airDelta) * 0.5 * density * area * draft * v) /
+          0.97;
+        stats.draftWork += r.draftWatts * dt;
+        if (draft > 0.1) stats.sheltered += dt;
+        stats.topSpeed = Math.max(stats.topSpeed, r.v);
+        stats.climbing += Math.max(0, at(r.s) - at(r.previous));
+      } else {
+        fieldConsumption(r, dt);
+        if (state.time >= r.stores.check)
+          fieldFeed(
+            r,
+            state.time,
+            g,
+            brake > 0 ||
+              blocking ||
+              cornering ||
+              index >= 0 ||
+              r === helper ||
+              state.pacerExit?.id === r.id ||
+              setting ||
+              protectedWheel,
+            roadBend,
+            grade,
+            group,
+            i,
+          );
+      }
+      ridingStance(r, g, dt);
+      sprintGrip(
+        r,
+        g,
+        Math.abs(turnLoad) * v * v,
+        brake > 0 ||
+          (me && state.brake) ||
+          index >= 0 ||
+          (mission && (me || r === helper)),
+        dt,
+      );
+      climbingGrip(
+        r,
+        g,
+        brake > 0 ||
+          tightTurn[station] ||
+          cornering ||
+          index >= 0 ||
+          (mission && (me || r === helper)) ||
+          (me && state.brake),
+        dt,
+      );
+      // Pre-position the outside foot while freewheeling. Keep it loaded
+      // through the apex even if the next bend turns the other way.
+      let pedalBend = 0;
+      if (watts <= 1 && r.v > 1) {
+        pedalBend = turnLoad || roadBend(r.s);
+        if (Math.abs(pedalBend) * r.v * r.v < 1.55) {
+          const preview = roadBend(r.s + r.v * (0.59 + (r.id % 7) * 0.018));
+          if (Math.abs(preview) * r.v * r.v > 1.55) pedalBend = preview;
+        }
+      }
+      advanceCranks(r, dt, g, pedalBend, travelSpeed);
+      if (me) {
+        if (r.rpm > 0) {
+          stats.revolutions += (dt * r.rpm) / 60;
+          stats.pedalling += dt;
+          if (r.stand > 0.5) stats.standing += dt;
+        } else if (r.v > 1) stats.coasting += dt;
+      }
+      if (r.s >= length) {
+        r.finish = state.time - (r.s - length) / Math.max(progress, 0.001);
+        r.s = length;
+        r.v = 0;
+      }
+    }
+  }
+  if (state.grid && !state.time) {
+    if (!saved) formGrid(group);
+    else group.sort((a, b) => b.s - a.s);
+    state.rank = group.indexOf(p) + 1;
+  } else if (!saved) {
+    p.watts = 310;
+    p.draft = 0;
+  }
+  return Object.assign(state, { action, tick, checkpoint });
+}
+
+// Stage metres are calibrated to the official distance. The actual horizontal
+// spacing of the mesh varies, particularly in the switchbacks.
+const pitches = new Float32Array(13001),
+  bends = new Float32Array(13001);
+for (let i = 0; i < pitches.length; i++) {
+  const s = i * 5,
+    a = Math.max(0, s - 5),
+    b = Math.min(length, s + 5);
+  const run = Math.max(1, Math.hypot(at(b, 0) - at(a, 0), at(b, 1) - at(a, 1)));
+  pitches[i] = (at(b) - at(a)) / run;
+  bends[i] = angle(direction(b) - direction(a)) / run;
+}
+function sample(values, s) {
+  const f = clamp(s / 5, 0, 12999.99999),
+    i = Math.floor(f);
+  return values[i] + (values[i + 1] - values[i]) * (f - i);
+}
+export const roadSlope = (s) => sample(pitches, s),
+  roadBend = (s) => sample(bends, s);
+
+export function ridingBend(s, x) {
+  const k = roadBend(s);
+  return k / clamp(1 + x * k, 0.82, 1.18);
+}
+
+// Render only. Lead the apex slightly and blend adjacent survey samples
+// over a speed-dependent distance to keep small kinks out of the roll.
+export function rollBend(s, x, v, id) {
+  const c = s + v * (0.09 + 0.01 * (id % 5));
+  const d = clamp(v * 0.3, 2.5, 5);
+  const k =
+    (roadBend(c - 2 * d) +
+      4 * roadBend(c - d) +
+      6 * roadBend(c) +
+      4 * roadBend(c + d) +
+      roadBend(c + 2 * d)) /
+    16;
+  return k / clamp(1 + x * k, 0.82, 1.18);
+}
+
+// Use the same five-metre curvature samples as the braking profiles.
+// A rider may have to move the cranks half a turn at 5 rad/s before
+// loading the outer foot. Hold the current side through a reversal.
+function pedalTurn(r, traction) {
+  const { s, x, v } = r;
+  const scale = 1 / (traction * traction);
+  const here = ridingBend(s, x) * scale;
+  if (Math.abs(here) * v * v > 2.12) return here;
+  const end = s + v * (0.72 + (r.id % 7) * 0.015);
+  let next = ridingBend(end, x) * scale;
+  for (let i = Math.floor(s / 5) + 1; i * 5 < end && i < bends.length; i++) {
+    const k = bends[i],
+      candidate = (k * scale) / clamp(1 + x * k, 0.82, 1.18);
+    if (Math.abs(candidate) > Math.abs(next)) next = candidate;
+  }
+  if (Math.abs(next) * v * v > 2.12) {
+    if (here * next < 0 && Math.abs(here) * v * v > 1.55)
+      return Math.sign(here) * Math.abs(next);
+    return next;
+  }
+  return here;
+}
+
+export function arcScale(s, x) {
+  return clamp(1 + x * roadBend(s), 0.82, 1.18);
+}
+
+// Plan each lateral line once for the entire peloton. The road samples
+// are five stage metres apart, but their physical separation varies. Use
+// the measured curvature for tyre load and stage distance for braking.
+const tracks = 6,
+  spacing = 2.68 / tracks;
+const bendProfiles = Array.from({ length: tracks * 2 + 1 }, (_, index) => {
+  const x = (index - tracks) * spacing;
+  const profile = curve.slice();
+  for (let i = 0; i < profile.length; i++) {
+    const k = bends[i],
+      s = i * 5;
+    if (Math.abs(k) < 0.017 || grade(s) > -0.018 || roundabout(s)) continue;
+    const safe = Math.sqrt(bendSpeedSquared(k, x, 4.45));
+    // Reach corner speed one sample early. This reserves time for the
+    // brake response and keeps the apex inside the speed plateau.
+    for (let j = Math.max(0, i - 1); j <= Math.min(i + 1, 13000); j++)
+      profile[j] = Math.min(profile[j], safe);
+  }
+  for (let i = 12999; i >= 0; i--)
+    profile[i] = Math.min(profile[i], Math.sqrt(profile[i + 1] ** 2 + 27));
+  return profile;
+});
+export function bendLimit(s, x) {
+  const lane = clamp(x / spacing + tracks, 0, tracks * 2),
+    i = Math.min(2 * tracks - 1, Math.floor(lane));
+  const f = clamp(s * 0.2, 0, 12999.99999),
+    j = Math.floor(f),
+    t = f - j;
+  const a = bendProfiles[i],
+    b = bendProfiles[i + 1];
+  const left = a[j] + (a[j + 1] - a[j]) * t;
+  const right = b[j] + (b[j + 1] - b[j]) * t;
+  return left + (right - left) * (lane - i);
+}
+
+// Positive change of heading turns left, towards negative lateral coordinates.
+// Integrate over 24 m to reject noise in the route and use adjacent stretches
+// to plan the entry and exit. Precompute once for all 176 riders.
+const descentLines = new Float32Array(13001);
+function arc(s) {
+  return clamp(angle(direction(s + 12) - direction(s - 12)), -1.25, 1.25);
+}
+for (let i = 0; i < descentLines.length; i++) {
+  const s = i * 5;
+  descentLines[i] = clamp(
+    0.75 * (arc(s - 36) + arc(s + 36)) - 1.1 * arc(s),
+    -1,
+    1,
+  );
+}
+
+// A rider keeps the same turn-in timing and line width throughout the
+// stage. Narrow the spread on slippery roads. The player's Wheel assist
+// retains the neutral line and manual steering bypasses this entirely.
+const turnStyles = Array.from({ length: 176 }, (_, id) => {
+  // Decorrelate consecutive bib numbers so a team train has no repeated
+  // wide/narrow pattern. Use separate bytes for the two preferences.
+  const key = Math.imul(id, 0x9e3779b1);
+  const bits = Math.imul(key ^ (key >>> 16), 0x85ebca6b);
+  return {
+    timing: id ? ((bits >>> 24) / 255 - 0.5) * 0.24 : 0,
+    width: id ? ((bits & 255) / 255 - 0.6) * 0.25 : 0,
+  };
+});
+function descentLine(r, grip) {
+  const style = turnStyles[r.id];
+  const lead = 0.6 + style.timing * grip;
+  return sample(descentLines, r.s + r.v * lead) * (1 + style.width * grip);
+}
+
+// Wind flows east (+1) or west (-1). Project that fixed world vector
+// onto the heading and right axis. Exposure increases on the high passes.
+const windHead = new Float32Array(13001),
+  windSide = new Float32Array(13001);
+for (let i = 0; i < windHead.length; i++) {
+  const s = i * 5,
+    angle = direction(s);
+  const speed = 5 * (0.55 + 0.45 * clamp((at(s) - 600) / 1300, 0, 1));
+  windHead[i] = Math.sin(angle) * speed;
+  windSide[i] = Math.cos(angle) * speed;
+}
+export function airflow(s, v, wind, out = {}, lateral = 0) {
+  const head = sample(windHead, s) * wind,
+    side = sample(windSide, s) * wind;
+  const along = v + head;
+  out.head = head;
+  out.side = side;
+  out.along = along;
+  // The wake follows the road, but a rider changing line faces a
+  // different apparent wind. Rotate the world wind into the bike axes.
+  const sin = lateral && v > 0 ? clamp(lateral / v, -0.26, 0.26) : 0;
+  const cos = sin ? Math.sqrt(1 - sin * sin) : 1;
+  const axial = v + head * cos - side * sin;
+  const across = side * cos + head * sin;
+  out.across = across;
+  out.speed = Math.sqrt(axial * axial + across * across);
+  out.delta = axial * out.speed - v * v;
+  // Cap the drift at low speed or large yaw angles. There is no wake
+  // behind the wheel when the tailwind overtakes the bicycle.
+  out.slope = along > 0 ? clamp(side / Math.max(6, along), -0.36, 0.36) : 0;
+  return out;
+}

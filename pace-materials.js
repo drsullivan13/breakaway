@@ -1,0 +1,124 @@
+import { roadSurface, pavementField } from "./road-surface.js";
+import { chalk } from "./chalk.js";
+import { canopyFragment, canopyVertex, canopyCoordinates } from "./canopy.js";
+import * as T from "three";
+import { climate } from "./effects.js";
+
+// The shaders below output display RGB directly. Match the horizon to
+// the scene fog (0xbccbd8) when rain or snow obscures the mountains.
+const mistRGB = "vec3(188.,203.,216.)/255.";
+
+// Forward lighting for the low-power path. The road and roadside ribbon
+// have a low frequency lighting gradient, so interpolate it across cells.
+export function ribbon(map, road, stone = null, shade = null) {
+  return new T.ShaderMaterial({
+    side: T.DoubleSide,
+    vertexColors: !road,
+    defines: {
+      ...(road ? { ASPHALT: 1 } : {}),
+      ...(stone ? { GRASS: 1 } : {}),
+      ...(map.isCompressedTexture ? { INVERT_T: 1 } : {}),
+    },
+    uniforms: {
+      pavementField,
+      chalkMap: chalk,
+      forestShade: { value: shade },
+      surface: { value: map },
+      stoneMap: { value: stone },
+      weather: climate,
+    },
+    vertexShader:
+      (road ? canopyVertex : "") +
+      `
+    varying vec2 st;
+    varying vec3 tint;
+    varying float haze;
+    #ifdef GRASS
+      varying float outcrop;
+    #endif
+    uniform float weather;
+    void main(){
+      vec4 eye=modelViewMatrix*vec4(position,1.);
+      gl_Position=projectionMatrix*eye;
+      st=uv;
+      ${road ? canopyCoordinates : ""}
+      #ifdef INVERT_T
+        st.y=1.-st.y;
+      #endif
+      vec3 n=normal.y<0.?-normal:normal;
+      float light=max(0.,dot(n,normalize(vec3(-.6,.86,.58))));
+      vec3 diffuse=vec3(.31,.38,.46)+light*vec3(1.10,.85,.61);
+      #ifdef ASPHALT
+        tint=diffuse*vec3(.45,.43,.41);
+      #else
+        diffuse*=color;
+        #ifdef GRASS
+          outcrop=smoothstep(1870.,2050.,position.y+95.*(1.-n.y));
+          float grade=clamp(.95+.18*dot(n,vec3(-.69,.52,.49)),.77,1.12);
+          tint=grade*grade*color;
+        #else
+          tint=diffuse;
+        #endif
+      #endif
+      float d=weather<.5?.00018:weather<1.5?.0016:.0032;
+      haze=1.-exp(-d*d*dot(eye.xyz,eye.xyz));
+    }`,
+    fragmentShader:
+      (road ? canopyFragment : "") +
+      `
+    uniform sampler2D surface,stoneMap,pavementField;
+    uniform float weather;
+    varying vec2 st;
+    varying vec3 tint;
+    varying float haze;
+    #ifdef GRASS
+      varying float outcrop;
+    #endif
+    void main(){
+      vec3 base;
+      #ifdef ASPHALT
+        ${road ? roadSurface("surface", "st", "base") : ""}
+        base*=mix(vec3(1.),vec3(.40,.50,.63),canopyCover());
+      #else
+        base=texture2D(surface,st).rgb;
+        #ifdef GRASS
+          base=mix(base*vec3(.72,.84,.67),texture2D(stoneMap,st).rgb,outcrop);
+        #endif
+        if(weather>1.5)base=vec3(.72,.79,.92)*(.77+.5*base.g);
+        else if(weather>.5)base*=.66;
+      #endif
+      gl_FragColor=vec4(mix(sqrt(base*tint),weather>.5?${mistRGB}:vec3(.92,.91,.9),haze),1.);
+    }`,
+  });
+}
+
+// SphereGeometry already encodes longitude and latitude. Reuse them to
+// avoid inverse trigonometric functions at every pixel, including on turns.
+export function skyMaterial(clouds) {
+  return new T.ShaderMaterial({
+    uniforms: { clouds: { value: clouds }, weather: climate },
+    side: T.BackSide,
+    depthWrite: false,
+    vertexShader: `
+     varying vec2 st;
+     varying vec3 ray;
+     void main(){
+       ray=normalize(position);
+       st=vec2(.25-uv.x,uv.y);
+       gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+     }`,
+    fragmentShader: `
+     uniform sampler2D clouds; uniform float weather;
+     varying vec2 st;
+     varying vec3 ray;
+     void main(){
+       vec3 d=normalize(ray);
+       vec3 c=texture2D(clouds,st).rgb;
+       float sun=max(0.,dot(d,normalize(vec3(-20.,15.,14.))));
+       c=mix(vec3(.89,.89,.88),c,smoothstep(-.12,.28,d.y));
+       vec3 overcast=vec3(.66,.72,.79)*(.83+.24*c.g);
+       overcast=mix(${mistRGB},overcast,smoothstep(.08,.52,d.y));
+       gl_FragColor=vec4(mix(c+vec3(.49,.34,.18)*pow(sun,16.)+pow(sun,450.),overcast,min(1.,weather)),1.);
+     }`,
+  });
+}

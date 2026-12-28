@@ -1,0 +1,161 @@
+import { gears, wheelRadius } from "./gearing.js";
+import { airflow, rollingResistance } from "./race.js";
+
+const unit = (x) => Math.min(1, Math.max(0, x));
+const circumference = 2 * Math.PI * wheelRadius;
+
+// One source runs continuously for each texture. Mechanical loops are
+// indexed by distance, so no timers or per-tooth audio nodes are needed.
+export function bikeSound(ctx) {
+  const master = ctx.createGain();
+  master.gain.value = 0;
+  master.connect(ctx.destination);
+  const hz = ctx.sampleRate;
+  let seed = 1123;
+  function noise() {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 2147483648 - 1;
+  }
+  function buffer(seconds) {
+    return ctx.createBuffer(1, Math.round(seconds * hz), hz);
+  }
+  const air = buffer(3);
+  const samples = air.getChannelData(0);
+  for (let i = 0; i < samples.length; i++) samples[i] = noise();
+  function layer(sound, type, frequency, q, offset = 0) {
+    const source = ctx.createBufferSource(),
+      filter = ctx.createBiquadFilter(),
+      gain = ctx.createGain();
+    source.buffer = sound;
+    source.loop = true;
+    filter.type = type;
+    filter.Q.value = q;
+    filter.frequency.value = frequency;
+    gain.gain.value = 0;
+    source.connect(filter).connect(gain).connect(master);
+    source.start(0, offset);
+    return {
+      level: gain.gain,
+      speed: source.playbackRate,
+      tone: filter.frequency,
+    };
+  }
+  // Each impact starts with a short broadband attack followed by a
+  // damped metal resonance. Vary strikes to avoid a pure oscillator.
+  function strike(data, start, pitch, decay, level) {
+    const base = Math.round(start * hz);
+    for (let j = 0; j < decay * 7 * hz && j + base < data.length; j++) {
+      const t = j / hz,
+        phase = t * pitch * 2 * Math.PI;
+      data[base + j] +=
+        level *
+        Math.exp(-t / decay) *
+        (0.45 * Math.sin(phase) +
+          0.21 * Math.sin(phase * 2.31) +
+          0.7 * noise());
+    }
+  }
+  function teeth(count, rate, pitch, decay) {
+    const loop = buffer(count / rate),
+      data = loop.getChannelData(0);
+    for (let i = 0; i < count; i++) {
+      const start = (i + 0.04 + 0.025 * noise()) / rate;
+      strike(
+        data,
+        start,
+        pitch * (1 + 0.09 * noise()),
+        decay,
+        0.6 + 0.25 * noise(),
+      );
+    }
+    return loop;
+  }
+  const wind = layer(air, "lowpass", 500, 0);
+  const tyres = layer(air, "bandpass", 550, 0.86, 0.89);
+  const spray = layer(air, "highpass", 2950, 0, 1.54);
+  const pads = layer(air, "bandpass", 1720, 2.8, 2.12);
+  // At reference speed, 36 pawl contacts per wheel revolution and
+  // 68 links per second for a 50-tooth ring turning at 81.6 rpm.
+  const hub = layer(teeth(144, 180, 2160, 0.00068), "highpass", 850, 0);
+  const chain = layer(teeth(136, 68, 1130, 0.0018), "bandpass", 1530, 0.85);
+  const shift = buffer(0.122),
+    data = shift.getChannelData(0);
+  strike(data, 0.001, 730, 0.007, 0.16);
+  strike(data, 0.033, 420, 0.011, 0.18);
+  strike(data, 0.074, 1170, 0.006, 0.08);
+  let previous,
+    next = 0,
+    running = false;
+  const state = {};
+  function update(r, now = ctx.currentTime) {
+    if (now < next) return;
+    next = now + 1 / 40;
+    const p = r.p,
+      v = p.v,
+      moving = unit(v / 2),
+      fast = unit(v / 22);
+    const relative = r.wind
+      ? airflow(p.s, v, r.wind, state, p.crossSpeed).speed
+      : v;
+    const exposure = Math.sqrt(1 - 0.82 * (p.draft || 0));
+    const wet = r.weather === 1,
+      snow = r.weather === 2;
+    const powder = snow
+      ? unit((rollingResistance(2, p.x) - 0.0065) / 0.0035)
+      : 0;
+    const gear = gears[p.gear],
+      rpm = p.rpm || 0,
+      driven = rpm > 0 && p.watts > 1;
+    const shifts = p.shifts || 0;
+    if (!running) {
+      master.gain.setTargetAtTime(0.85, now, 0.018);
+      running = true;
+    } else if (shifts > previous && driven && p.shiftRemaining > 0) {
+      const change = ctx.createBufferSource();
+      change.buffer = shift;
+      change.playbackRate.value = p.shiftDuration >= 0.23 ? 0.78 : 1;
+      change.connect(master);
+      change.start(now);
+    }
+    previous = shifts;
+    wind.level.setTargetAtTime(
+      0.012 * Math.min(relative, 32) * exposure,
+      now,
+      0.09,
+    );
+    wind.tone.setTargetAtTime(340 + 335 * fast, now, 0.1);
+    tyres.tone.setTargetAtTime((snow ? 320 : 520) + 500 * fast, now, 0.06);
+    tyres.level.setTargetAtTime(
+      moving * (0.045 + 0.075 * fast + 0.055 * powder),
+      now,
+      0.045,
+    );
+    spray.level.setTargetAtTime(
+      wet ? moving * (0.005 + 0.019 * fast) : 0,
+      now,
+      0.06,
+    );
+    pads.tone.setTargetAtTime(1180 + 950 * fast, now, 0.06);
+    pads.level.setTargetAtTime(moving * 0.14 * unit(r.braking / 5), now, 0.032);
+    hub.speed.setTargetAtTime(Math.max(0.1, v / circumference / 5), now, 0.018);
+    hub.level.setTargetAtTime(driven ? 0 : moving * 0.205, now, 0.014);
+    chain.speed.setTargetAtTime(
+      Math.max(0.1, (rpm * (gear?.front || 34)) / 4080),
+      now,
+      0.025,
+    );
+    chain.level.setTargetAtTime(
+      driven ? moving * (0.055 + 0.115 * unit(p.watts / 630)) : 0,
+      now,
+      0.018,
+    );
+  }
+  function quiet(now = ctx.currentTime) {
+    master.gain.setTargetAtTime(0, now, 0.009);
+    for (const channel of [wind, tyres, spray, pads, hub, chain])
+      channel.level.setTargetAtTime(0, now, 0.012);
+    running = false;
+    next = 0;
+  }
+  return { update, quiet };
+}

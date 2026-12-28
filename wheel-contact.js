@@ -1,0 +1,33 @@
+// Fit the wheelbase to the actual road triangles. An inside line on a
+// climbing hairpin can be substantially steeper than the centreline.
+function roadHeight(chunks, section, row, x, z) {
+  return (
+    chunks.get(section)?.roadY(row, x, z) ??
+    chunks.get(section - 1)?.roadY(row, x, z) ??
+    chunks.get(section + 1)?.roadY(row, x, z) ??
+    chunks.get(section)?.roadY(row - 8, x, z) ??
+    chunks.get(section)?.roadY(row + 8, x, z)
+  );
+}
+
+export function fitWheels(base, s, chunks) {
+  const section = Math.max(0, Math.floor(s / 160)),
+    row = 2 * Math.floor(s / 2);
+  const { x, z } = base.position;
+  const sin = Math.sin(base.rotation.y),
+    cos = Math.cos(base.rotation.y);
+  let pitch = base.rotation.x;
+  for (let i = 0; i < 5; i++) {
+    const half = 0.51 * Math.cos(pitch),
+      dx = half * sin,
+      dz = half * cos;
+    const f = roadHeight(chunks, section, row, x - dx, z - dz);
+    const b = roadHeight(chunks, section, row, x + dx, z + dz);
+    if (f == null || b == null) return;
+    const next = Math.atan2(f - b, 2 * half);
+    base.position.y = 0.5 * (f + b);
+    base.rotation.x = next;
+    if (Math.abs(next - pitch) < 0.0005) return;
+    pitch = next;
+  }
+}

@@ -1,0 +1,153 @@
+// A drag sets a lateral destination in road metres. It never moves the
+// bike directly. The race simulation resolves traffic and the road edge.
+import { clamp, shoulder } from "./race.js";
+
+export function lineControl(hud, guide, current) {
+  let id = null,
+    touch,
+    effort = 0,
+    braking = 0,
+    startX,
+    startY,
+    origin,
+    metres,
+    race;
+  const dot = guide.querySelector("i"),
+    ring = guide.querySelector("b"),
+    band = guide.querySelector("em");
+  function reset() {
+    const pointer = id;
+    id = null;
+    effort = 0;
+    braking = 0;
+    if (race) race.lineTarget = null;
+    race = null;
+    guide.hidden = true;
+    if (pointer !== null && hud.hasPointerCapture(pointer))
+      hud.releasePointerCapture(pointer);
+  }
+  // Read bounds once at gesture start. Short landscape displays put
+  // speed at the top left, where the thumb indicator would otherwise go.
+  function positionGuide() {
+    const boxes = [
+      ...hud.querySelectorAll(
+        "#top, #raceboard, #navigation, #notice, #mark, .panel, #actions, #drive, #turn-guide",
+      ),
+    ]
+      .map((el) => el.getBoundingClientRect())
+      .filter((b) => b.width && b.height);
+    const width = innerWidth,
+      height = innerHeight;
+    const prefer = clamp(startX, 84, width - 84);
+    let best = Infinity;
+    for (const x of [
+      prefer,
+      84,
+      width - 84,
+      width * 0.25,
+      width * 0.75,
+      width * 0.5,
+      ...boxes.flatMap((b) => [b.left - 82, b.right + 82]),
+    ]) {
+      if (x < 84 || x > width - 84) continue;
+      for (let y = height - 27; y >= 60; y -= 8) {
+        if (
+          boxes.some(
+            (b) =>
+              x + 81 > b.left &&
+              x - 81 < b.right &&
+              y + 21 > b.top &&
+              y - 21 < b.bottom,
+          )
+        )
+          continue;
+        const nearThumb =
+          Math.abs(y - startY) < 46 && Math.abs(startX - x) < 180;
+        const centre = Math.abs(x - width * 0.5) < width * 0.16;
+        const score =
+          Math.abs(x - prefer) +
+          Math.abs(y - startY + 66) +
+          (nearThumb ? 450 : 0) +
+          (centre ? width : 0);
+        if (score >= best) continue;
+        best = score;
+        guide.style.left = x + "px";
+        guide.style.top = y + "px";
+      }
+    }
+    guide.hidden = !Number.isFinite(best);
+  }
+  function update() {
+    if (!race || race.lineTarget === null) return;
+    const limit = Math.min(2.68, shoulder(race.p.s) - 0.61);
+    const zone = race.shelterBand;
+    band.hidden = !zone || !!zone.status || race.rear;
+    if (!band.hidden) {
+      band.style.left = "calc(50% + " + (60 * zone.low) / limit + "px)";
+      band.style.width = (60 * (zone.high - zone.low)) / limit + "px";
+    }
+    const requested = clamp(race.lineTarget, -limit, limit);
+    ring.style.transform =
+      "translateX(" + Math.round((60 * requested) / limit) + "px)";
+    dot.style.transform =
+      "translateX(" + Math.round(60 * clamp(race.p.x / limit, -1, 1)) + "px)";
+  }
+  hud.addEventListener("pointerdown", (event) => {
+    // Ignore controls, labels and the gaps between buttons. Only open
+    // space in the race view can acquire the steering pointer.
+    if (id !== null || event.target !== hud || event.button !== 0) return;
+    race = current();
+    if (!race) return;
+    id = event.pointerId;
+    touch = event.pointerType === "touch";
+    startX = event.clientX;
+    startY = event.clientY;
+    metres = 1 / clamp(innerWidth * 0.125, 40, 64);
+    hud.setPointerCapture(id);
+  });
+  hud.addEventListener("pointermove", (event) => {
+    if (event.pointerId !== id) return;
+    const dx = event.clientX - startX,
+      dy = event.clientY - startY;
+    // Leave room to ease off with a thumb before engaging the lever.
+    // A mouse or pen has no vertical effort control.
+    const pressure = touch
+      ? clamp((dy - 92) / 40, 0, 1)
+      : clamp((dy - 24) / 96, 0, 1);
+    if (!braking && pressure) race.action("Space");
+    braking = pressure;
+    if (touch) {
+      // The axes are independent. Minor thumb drift leaves effort alone.
+      const next = braking
+        ? 0
+        : -Math.sign(dy) * clamp((Math.abs(dy) - 16) / 68, 0, 1);
+      if (next && Math.sign(next) !== Math.sign(effort))
+        race.action(next > 0 ? "ArrowUp" : "ArrowDown");
+      effort = next;
+    }
+    if (race.lineTarget === null) {
+      if (Math.abs(dx) <= 7 || (!touch && Math.abs(dx) < Math.abs(dy))) return;
+      origin = race.p.x;
+      race.action(dx > 0 ? "ArrowRight" : "ArrowLeft");
+      positionGuide();
+    }
+    const shift = Math.sign(dx) * Math.max(0, Math.abs(dx) - 7) * metres;
+    race.lineTarget = clamp(origin + shift, -2.68, 2.68);
+    update();
+  });
+  for (const name of ["pointerup", "pointercancel", "lostpointercapture"])
+    hud.addEventListener(name, (e) => {
+      if (e.pointerId === id) reset();
+    });
+  window.addEventListener("resize", reset);
+  return {
+    reset,
+    update,
+    get effort() {
+      return effort;
+    },
+    get braking() {
+      return braking;
+    },
+  };
+}

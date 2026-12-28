@@ -1,0 +1,133 @@
+// Grip is a speed multiplier used by the stage's corner planner.
+// Lateral acceleration scales with its square. Reserve room to steer
+// while braking, and slow the response near walking speed.
+export function steeringLimit(speed, grip, lateralLoad, braking) {
+  const available = 7.8 * grip * grip;
+  const corner = Math.min(1, Math.abs(lateralLoad) / available);
+  const lever = Math.min(1, braking / (5 * grip));
+  return (
+    3.6 *
+    grip *
+    Math.min(1, speed / 4) *
+    (1 - 0.58 * corner * corner) *
+    (1 - 0.37 * lever * lever)
+  );
+}
+
+// A lever squeeze builds pressure and easing off releases it more quickly.
+// Emergency braking for traffic and the route planner retain priority.
+export function squeeze(previous, input, dt) {
+  const pressure =
+    input +
+    (previous - input) * Math.exp(-dt / (input > previous ? 0.07 : 0.05));
+  return pressure < 0.001 ? 0 : pressure;
+}
+// Exact time average of the pressure curve above. The end pressure
+// is saved on the bike for the next step, including after a pause.
+export function meanPressure(previous, input, dt) {
+  if (dt <= 0 || input === previous) return previous;
+  const ratio = dt / (input > previous ? 0.07 : 0.05);
+  return input + (previous - input) * (-Math.expm1(-ratio) / ratio);
+}
+export function leverBrake(pressure, grip, lateralLoad, posture = 0) {
+  const fraction = Math.min(1, Math.abs(lateralLoad) / (7.8 * grip * grip));
+  // Approximate rear-wheel lift limit g * horizontal reach / centre
+  // of mass height. Assume a slightly more forward position in a tuck.
+  const lift = (9.81 * (0.56 - 0.04 * posture)) / (0.96 - 0.03 * posture);
+  const tyre = 7.8 * grip * grip;
+  return (
+    Math.min(lift, 5.6 * grip, tyre) *
+    pressure *
+    Math.sqrt(1 - fraction * fraction)
+  );
+}
+
+export function dragArea(r, tucked) {
+  // Smooth the change of frontal area over the actual tuck movement.
+  // Sprinting out of the saddle also puts the hands on the drops.
+  const low = tucked
+    ? (r.posture ?? 0)
+    : r.sprintGrip
+      ? 0
+      : (r.posture ?? 0) * (1 - (r.stand || 0));
+  return 0.319 - 0.107 * low + 0.037 * (r.stand || 0);
+}
+
+// Critically damp body roll independently of the tyre contact path.
+export function rollToward(r, target, dt, frequency, decay) {
+  const offset = r.bank - target;
+  const rollSpeed = r.bankRate ?? 0;
+  const impulse = rollSpeed + frequency * offset;
+  r.bank = target + (offset + impulse * dt) * decay;
+  r.bankRate = (rollSpeed - frequency * impulse * dt) * decay;
+}
+
+// Only the player's line controller needs short steps. Resolve the end
+// of a tap inside a frame so the return to straight ahead begins on time.
+// Releasing a key lets momentum run out without returning to the old line.
+export function rideLine(r, target, held, low, high, grip, load, braking, dt, contact) {
+  if (contact) contact.sideLoad = load;
+  const speed = r.v;
+  target = Math.max(low, Math.min(high, target));
+  // The view already includes road lean. Keep less extra roll at the apex.
+  const rollLimit = 0.15 - 0.06 * Math.min(1, Math.abs(load) / 4.5);
+  const frequency = 10;
+  if (!r.crossSpeed && (!held || target === r.x) && r.x >= low && r.x <= high) {
+    rollToward(r, 0, dt, frequency, Math.exp(-frequency * dt));
+    return r.x;
+  }
+  const rate =
+    Math.min(
+      speed * 0.25,
+      1.65 - 0.025 * Math.min(12, Math.max(0, speed - 8)),
+    ) * grip;
+  const accel = steeringLimit(speed, grip, load, braking);
+  const stop = accel * 1.15;
+  // Positive road curvature bends left, positive x points right. Reserve
+  // some of the existing brake force as the rider tightens the line.
+  const tyre = 7.8 * grip * grip;
+  const reserve = Math.min(tyre, 0.8 * braking);
+  const available = Math.sqrt(tyre * tyre - reserve * reserve);
+  let impulse = 0;
+  let lateral = Math.min(rate, Math.max(-rate, r.crossSpeed));
+  let x = r.x;
+  for (let t = 0; t < dt;) {
+    const active = t < held;
+    const h = Math.min(1 / 120, dt - t, active ? held - t : Infinity);
+    const distance = active ? target - x : 0;
+    const safe = Math.sqrt(2 * stop * Math.abs(distance));
+    const desired =
+      Math.sign(distance) * Math.min(rate, 5.5 * Math.abs(distance), safe);
+    const slowing = lateral * (desired - lateral) < 0;
+    const change = desired - lateral;
+    const room = Math.max(0, available + Math.sign(change) * load);
+    const limit = Math.min(slowing ? stop : accel, room);
+    const duration = limit ? Math.min(h, Math.abs(change) / limit) : h;
+    const next =
+      duration < h ? desired : lateral + Math.sign(change) * limit * h;
+    x += next * h + (lateral - next) * duration * 0.5;
+    // Exclude any forced displacement by the verge or another rider.
+    impulse += lateral - next;
+    const turn = Math.atan((lateral - next) / (9.81 * h));
+    rollToward(
+      r,
+      Math.min(rollLimit, Math.max(-rollLimit, turn)),
+      h,
+      frequency,
+      Math.exp(-frequency * h),
+    );
+    lateral = next;
+    if (x <= low) {
+      x = low;
+      lateral = Math.max(0, lateral);
+    }
+    if (x >= high) {
+      x = high;
+      lateral = Math.min(0, lateral);
+    }
+    t += h;
+  }
+  if (contact && dt > 0) contact.sideLoad += impulse / dt;
+  r.crossSpeed = lateral;
+  return x;
+}

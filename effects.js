@@ -1,0 +1,265 @@
+import * as T from "three";
+import { span } from "./woodland.js";
+import { at, direction, roadSlope } from "./race.js";
+
+export const climate = { value: 0 };
+const skyMap = { value: null };
+function climateShader(material, code, stage = "#include <map_fragment>") {
+  const prior = material.onBeforeCompile;
+  const key = material.customProgramCacheKey();
+  material.onBeforeCompile = function (shader, renderer) {
+    prior.call(this, shader, renderer);
+    shader.uniforms.weather = climate;
+    shader.uniforms.environmentSky = skyMap;
+    shader.fragmentShader =
+      "uniform float weather; uniform sampler2D environmentSky;\n" +
+      shader.fragmentShader.replace(stage, stage + "\n" + code);
+  };
+  material.customProgramCacheKey = () => key + code;
+}
+export function surfaces(
+  road,
+  grass,
+  rock,
+  props,
+  clouds,
+  terrainWeather = false,
+  trails,
+) {
+  skyMap.value = clouds;
+  climateShader(
+    road,
+    `
+ if(weather>.5){
+  vec3 V=normalize(vViewPosition);
+  vec3 R=inverseTransformDirection(reflect(-V,normal),viewMatrix);
+  float ripple=texture2D(map,vMapUv*vec2(.56,.21)).g;
+  float pool=waterFilm;
+  vec2 st=vec2(.5+atan(R.x,-R.z)/6.283185,.5+asin(max(0.,R.y))*.3183);
+  vec3 sky=texture2D(environmentSky,st+vec2(.012,.05)*(ripple-.17)*(1.-.8*pool),mix(3.5,1.2,pool)).rgb;
+  sky=mix(sky,vec3(.88,.94,1.)*dot(sky,vec3(.21,.72,.07)),.49);
+  float fresnel=pow(1.-clamp(dot(normal,V),0.,1.),3.);
+  float film=(.21+.79*pool)*(.14+.75*fresnel);
+  outgoingLight=mix(outgoingLight*.55,sky*sky*.53,film);
+    if(weather<1.5){
+     vec2 screen=.5+.5*reflectionClip.xy/reflectionClip.w;
+     screen+=vec2(grit,ripple-.09)*vec2(.013,.046)*(1.-.72*pool);
+     vec4 image=texture2D(wetRiders,screen);
+     float amount=(.22+.58*pool)*(.63+.37*fresnel);
+     outgoingLight=outgoingLight*(1.-image.a*amount)+image.rgb*amount;
+    }
+  if(weather>1.5){
+   float lane=(canopyUV.x-.5)*${span}.;
+   float tracks=smoothstep(.12,.59,abs(abs(lane)-1.41)+ripple*.61);
+   float snow=clamp(.22+.58*tracks+.23*smoothstep(2.,3.,abs(lane))+.4*(grain-.12),0.,1.);
+   ${
+     trails
+       ? `
+   float distanceAlong=station-trackFocus;
+   float wear=texture2D(tyreMarks,vec2(.5+lane/8.,station/128.)).r;
+   float nearField=1.-smoothstep(32.,47.,abs(distanceAlong));
+   float resolved=1.-smoothstep(.035,.14,fwidth(lane));
+   snow*=1.-wear*nearField*resolved*.79;
+   `
+       : ""
+   }
+   outgoingLight=mix(outgoingLight,vec3(.76,.84,.95)*(.61+ripple+grain*.47),snow);
+  }
+ }`,
+    "#include <envmap_fragment>",
+  );
+  if (trails) {
+    const prior = road.onBeforeCompile;
+    road.onBeforeCompile = function (shader, renderer) {
+      prior.call(this, shader, renderer);
+      shader.uniforms.tyreMarks = trails.texture;
+      shader.uniforms.trackFocus = trails.focus;
+      shader.fragmentShader =
+        "uniform sampler2D tyreMarks; uniform float trackFocus;\n" +
+        shader.fragmentShader;
+    };
+  }
+  // The survey shader shades its own snow. Retain the material fallback
+  // for older views which do not have terrain coordinates.
+  const solids = [props.slate, props.paving];
+  if (!terrainWeather) solids.push(grass, rock);
+  for (const m of solids) {
+    climateShader(
+      m,
+      `
+  if(weather>1.5){
+   float cover=abs(inverseTransformDirection(normal,viewMatrix).y);
+   vec3 powder=vec3(.72,.79,.92)*(.78+.45*diffuseColor.g);
+   diffuseColor.rgb=mix(diffuseColor.rgb,powder,smoothstep(.12,.74,cover+.21*diffuseColor.r));
+  }else if(weather>.5)diffuseColor.rgb*=.66;
+  `,
+      "#include <normal_fragment_begin>",
+    );
+  }
+  for (const trees of [props.leaf0, props.grove, props.crown0].filter(Boolean))
+    climateShader(
+      trees,
+      `if(weather>1.5)diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.74,.79,.85),smoothstep(.04,.39,diffuseColor.g));`,
+    );
+}
+export function contact() {
+  const c = document.createElement("canvas");
+  c.width = c.height = 128;
+  const ctx = c.getContext("2d"),
+    fade = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
+  fade.addColorStop(0, "#fff");
+  fade.addColorStop(0.38, "#ffffffb0");
+  fade.addColorStop(1, "#ffffff00");
+  ctx.fillStyle = fade;
+  ctx.fillRect(0, 0, 128, 128);
+  return new T.MeshBasicMaterial({
+    map: new T.CanvasTexture(c),
+    transparent: true,
+    depthWrite: false,
+    color: 0x0b1119,
+    opacity: 0.65,
+  });
+}
+// Ballistic spray emitted from the tyre contact patch, in metres and seconds.
+export function spray(scene) {
+  const pos = new T.BufferAttribute(new Float32Array(3 * 640), 3).setUsage(
+    T.DynamicDrawUsage,
+  );
+  const geo = new T.BufferGeometry();
+  geo.setAttribute("position", pos);
+  const mat = new T.PointsMaterial({
+    size: 0.025,
+    transparent: true,
+    opacity: 0.46,
+    depthWrite: false,
+  });
+  mat.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace(
+      "#include <opaque_fragment>",
+      `
+ diffuseColor.a*=1.-smoothstep(.05,.25,dot(gl_PointCoord-.5,gl_PointCoord-.5));
+ #include <opaque_fragment>`,
+    );
+  };
+  const points = new T.Points(geo, mat);
+  points.frustumCulled = false;
+  scene.add(points);
+  const random = Float32Array.from(
+    { length: 1024 },
+    (_, j) => Math.abs(Math.sin(29.351 * j) * 2187.113) % 1,
+  );
+  return (race, tracks) => {
+    points.visible = race.weather > 0;
+    if (!points.visible) return;
+    const snow = race.weather === 2;
+    mat.size = snow ? 0.038 : 0.021;
+    mat.opacity = snow ? 0.72 : 0.44;
+    let count = 0;
+    for (const q of race.group) {
+      if (q.s < race.p.s - 0.6 || q.s > race.p.s + 18 || q.v < 1.5 || q.finish)
+        continue;
+      const j = q.id * 6;
+      if (tracks && !Number.isFinite(tracks[j])) continue;
+      const d = direction(q.s),
+        cos = Math.cos(d),
+        sin = Math.sin(d);
+      const x = tracks ? tracks[j] : at(q.s, 0) + q.x * cos + 0.51 * sin,
+        y = tracks ? tracks[j + 1] : at(q.s) - 0.51 * roadSlope(q.s),
+        z = tracks ? tracks[j + 2] : at(q.s, 1) - q.x * sin + 0.51 * cos,
+        dx = tracks ? tracks[j + 3] : sin,
+        dy = tracks ? tracks[j + 4] : -roadSlope(q.s),
+        dz = tracks ? tracks[j + 5] : cos;
+      const n = Math.min(
+        q.id ? 25 : 100,
+        Math.floor(q.v * (q.id ? 2.6 : 10)),
+        640 - count,
+      );
+      for (let k = 0; k < n; k++) {
+        let i = (k * 7 + q.id * 29) % 1020;
+        let age = ((race.time * 3 + random[i]) % 1) / 3;
+        let back =
+          0.04 + age * (1.35 + Math.min(q.v, 18) * 0.34) * random[i + 1];
+        let side = age * (random[i + 2] - 0.5) * 1.95;
+        let lift = age * (1.7 + random[i + 3] * 1.9 - 4.905 * age);
+        pos.setXYZ(
+          count++,
+          x + cos * side + dx * back,
+          y + lift + dy * back,
+          z - sin * side + dz * back,
+        );
+      }
+    }
+    geo.setDrawRange(0, count);
+    pos.needsUpdate = true;
+  };
+}
+// Camera-space travel determines the vanishing point. Across the road,
+// foreground motion is almost horizontal. Behind the rider it is radial.
+// Keep the original chase exposure when there is no tracking camera.
+export function trackingFlow(out, camera, sin, cos, slope) {
+  if (!camera) return out.set(0, 0, 1);
+  out.set(-sin, slope, -cos).transformDirection(camera.matrixWorldInverse);
+  const projection = camera.projectionMatrix.elements;
+  return out.set(
+    -0.5 * projection[0] * out.x,
+    -0.5 * projection[5] * out.y,
+    -out.z,
+  );
+}
+
+// One display-space pass. Keep the rider sharp and restrict speed streaks to the edges.
+export function lens(renderer, soft) {
+  if (soft) {
+    renderer.domElement.style.filter = "contrast(1.04) saturate(1.06)";
+    return () => {};
+  }
+  let frame;
+  const uniforms = {
+    frame: { value: null },
+    texel: { value: new T.Vector2() },
+    speed: { value: 0 },
+    flow: { value: new T.Vector3() },
+    weather: climate,
+  };
+  const shader = new T.ShaderMaterial({
+    uniforms,
+    depthTest: false,
+    depthWrite: false,
+    vertexShader:
+      "varying vec2 st;void main(){st=uv;gl_Position=vec4(position.xy,0.,1.);}",
+    fragmentShader: `varying vec2 st;uniform sampler2D frame;uniform vec2 texel;uniform float speed,weather;uniform vec3 flow;
+ vec3 glare(vec2 uv){vec3 v=texture2D(frame,uv).rgb;return max(v-.77,0.);}
+ void main(){
+ vec2 r=st-vec2(.5,.54);
+ vec3 c=texture2D(frame,st).rgb;
+ float outer=smoothstep(.2,.6,length(r))*smoothstep(.1,.34,abs(r.x));
+ vec2 offset=outer*speed*clamp(flow.xy+r*flow.z,vec2(-.55),vec2(.55))*.012;
+ if(length(offset)>.00015){
+  c=(c*2.+texture2D(frame,st+offset).rgb+texture2D(frame,st-offset).rgb+texture2D(frame,st+offset*2.).rgb+texture2D(frame,st-offset*2.).rgb)/6.;
+ }
+ vec2 d=texel*3.;
+ c+=.16*(glare(st+d)+glare(st-d)+glare(st+vec2(-d.x,d.y))+glare(st+vec2(d.x,-d.y)));
+ c=(c-.43)*1.057+.43;
+ c+=vec3(-.007,.007,.021)*(1.-c)+vec3(.024,.003,-.024)*c*float(weather<.5);
+ c*=1.-.22*dot(r,r);
+ gl_FragColor=vec4(c,1.);
+ }`,
+  });
+  const pass = new T.Mesh(new T.PlaneGeometry(2, 2), shader),
+    camera = new T.Camera();
+  pass.frustumCulled = false;
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+  return (speed, tracking, sin, cos, slope) => {
+    trackingFlow(uniforms.flow.value, tracking, sin, cos, slope);
+    const { width: w, height: h } = renderer.domElement;
+    if (!frame || frame.image.width !== w || frame.image.height !== h) {
+      frame?.dispose();
+      frame = uniforms.frame.value = new T.FramebufferTexture(w, h);
+      frame.magFilter = frame.minFilter = T.LinearFilter;
+      uniforms.texel.value.set(1 / w, 1 / h);
+    }
+    uniforms.speed.value = reduced.matches ? 0 : speed;
+    renderer.copyFramebufferToTexture(frame);
+    renderer.render(pass, camera);
+  };
+}

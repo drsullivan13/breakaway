@@ -1,0 +1,2609 @@
+import { steeringRig } from "./steering.js";
+import { frameFinish } from "./frame-finish.js";
+import { stageTexture } from "./stage-texture.js";
+import { kitDepth } from "./rider-depth.js";
+import { barrier } from "./barrier.js";
+import { gelPacket, packedGels } from "./gel-packet.js";
+import { gardenTrees, loadGardens, gardenWindow } from "./gardens.js";
+import { loadCrests, refineCrests } from "./crests.js";
+import { spokeLayer } from "./wheel-spokes.js";
+import { trackingCamera, chaseHeading, chaseAim } from "./tracking-camera.js";
+import { finishRoad, joinTrack, roadEnd } from "./finish-road.js";
+import { bikeSelection } from "./rival-bike.js";
+import { riderLight } from "./rider-light.js";
+import { audienceMesh, crowdMaterial, railGroup } from "./spectators.js";
+import { frontGrid } from "./start-grid.js";
+import { groveEdges } from "./treeline.js";
+import { sleeveRotation } from "./tailoring.js";
+import { fabricFinish, limbFinish } from "./racewear.js";
+import { armSurface } from "./rider-arm.js";
+import { closeGrass, vergeSeeds } from "./verge-grass.js";
+import { fitWheels } from "./wheel-contact.js";
+import { vergeHeight } from "./verge-height.js";
+import { road as stageRoad } from "./race.js";
+import {
+  routeCells,
+  alignFaces,
+  blendShader,
+  crestDistance,
+  offsets,
+  middleDistance,
+  farDistance,
+} from "./mountain-blend.js";
+import { skyline } from "./skyline.js";
+import { roadSurface, pavementField, pavementNormal } from "./road-surface.js";
+import {
+  bankShader,
+  scree,
+  turfShader,
+  edgeNormals,
+  clearSlope,
+  clearRock,
+} from "./hillside.js";
+import { nearest, rockSelection, shadowRange } from "./visibility.js";
+import { reflections } from "./rider-reflection.js";
+import { riderShadows } from "./rider-shadow.js";
+import { passing, animate } from "./placards.js";
+import { paintCoordinates, makeChalk } from "./chalk.js";
+import { resort, island } from "./resort.js";
+import { streets } from "./street.js";
+import { elbowCue } from "./relay.js";
+import { loadSurvey } from "./survey.js";
+import { detailSelection, riderProjection } from "./rider-detail.js";
+import { bankGround, bankGeometry } from "./road-bank.js";
+import { createValley, valleyShader } from "./valley.js";
+import { cutting } from "./cutting.js";
+import { balance, grip, topGrip } from "./cycling-motion.js";
+import { flagClock, courseWind, flags } from "./flags.js";
+import { spectatorZone } from "./summit.js";
+import { buildVillage, pavement } from "./village.js";
+import {
+  coarse,
+  contour,
+  reliefShader,
+  cloudField,
+  cragMap,
+  woodMap,
+  pastureMap,
+} from "./alpine.js";
+import { bunchKit } from "./bunch.js";
+import { treeAt, terrainHeight, sunVector } from "./woodland.js";
+import { canopyWindow, loadCanopy, lightAsphalt } from "./canopy.js";
+import { createRidges, ridgeShader } from "./ridge.js";
+import { resolutionBudget, roadAhead } from "./frame-budget.js";
+import { ribbon, skyMaterial } from "./pace-materials.js";
+import { granite, understory, rails } from "./roadside.js";
+import {
+  feedHand,
+  feedingGlove,
+  passHand,
+  passGlance,
+  stowPosture,
+  feedPose,
+  bendElbow,
+  shoulderClearance,
+} from "./rider-motion.js";
+import { legSurface, pedalStroke, legBuffer } from "./rider-leg.js";
+import { raceKit, bibPanel, packShoe } from "./rider-kit.js";
+import { chainOffset, driveRatio } from "./drivetrain.js";
+import { buildBike } from "./player-bike.js";
+import { equipment } from "./equipment.js";
+import { terrainMaterial } from "./terrain-material.js";
+import { snowTracks } from "./snow-tracks.js";
+import { climate, contact, lens, spray, surfaces } from "./effects.js";
+import { photoStart } from "./panorama.js";
+import {
+  atlas,
+  sleeves,
+  climbBoard,
+  materials,
+  assets,
+  teams,
+} from "./assets.js";
+import * as T from "three";
+import {
+  at,
+  roundabout,
+  roadSlope,
+  rollBend,
+  direction,
+  angle,
+  clamp,
+  places,
+  verge,
+  section,
+  shoulder,
+} from "./race.js";
+const V = T.Vector3,
+  PI = Math.PI,
+  black = 0x151827,
+  white = 0xf5f5ee,
+  yellow = 0xffcf00;
+const kits = teams.map((t) => t[1]);
+const base = new T.Object3D(),
+  part = new T.Object3D(),
+  matrix = new T.Matrix4(),
+  color = new T.Color(),
+  up = new V(0, 1, 0),
+  tmp = new V();
+function place(s, x = 0, lean = 0, heading = 0) {
+  if (s > 65000) return finishRoad(base, s - 65000, x, lean, heading);
+  const beyond = Math.min(0, s);
+  s = clamp(s, 0, 65000);
+  let d = direction(s);
+  base.position.set(
+    at(s, 0) + x * Math.cos(d),
+    at(s),
+    at(s, 1) - x * Math.sin(d),
+  );
+  base.rotation.set(Math.atan(roadSlope(s)), d + heading, lean, "YXZ");
+  if (beyond) base.translateZ(-beyond);
+  base.updateMatrix();
+}
+const geo = {
+  ball: new T.SphereGeometry(1, 10, 7),
+  bar: new T.CylinderGeometry(1, 1, 1, 7),
+  box: new T.BoxGeometry(),
+  wheel: new T.TorusGeometry(0.317, 0.026, 5, 24).rotateY(PI / 2),
+  pine: new T.ConeGeometry(1, 1, 9),
+
+  shadow: new T.PlaneGeometry(2, 2).rotateX(-PI / 2),
+};
+// Profiles run from the proximal joint to the distal joint, in local metres.
+for (const [key, profile] of Object.entries({
+  sleeve: [
+    [-0.26, 0.011],
+    [-0.2, 0.045],
+    [-0.12, 0.059],
+    [0, 0.068],
+    [0.19, 0.071],
+    [0.32, 0.067],
+    [0.55, 0.062],
+    [0.82, 0.059],
+    [0.93, 0.056],
+    [0.97, 0.057],
+    [1, 0.056],
+    [1, 0.036],
+  ],
+  cuff: [
+    [0, 0.087],
+    [1, 0.0825],
+  ],
+  arm: [
+    [0, 0.044],
+    [0.2, 0.048],
+    [0.58, 0.04],
+    [0.92, 0.029],
+    [1, 0.026],
+  ],
+})) {
+  geo[key] = new T.LatheGeometry(
+    profile.map(([y, r]) => new T.Vector2(r, y - 0.5)),
+    12,
+  );
+}
+const paint = new T.MeshLambertMaterial(),
+  shade = contact();
+class Batch extends T.Group {
+  constructor(n) {
+    super();
+    this.n = n;
+    this.parts = {};
+  }
+  reset() {
+    for (let m of this.children) {
+      m.count = 0;
+      if (m.sunCount !== undefined) m.sunCount = 0;
+    }
+  }
+  finish() {
+    for (let m of this.children) {
+      if (!m.isInstancedMesh) continue;
+      if (m.sunCount !== undefined) m.castShadow = m.sunCount > 0;
+      if (!m.count) continue;
+      if (this.n !== 1700) {
+        m.computeBoundingSphere();
+        if (m.material === materials.stone || m.material === materials.crown0)
+          m.selectRocks = rockSelection(m);
+        m.frustumCulled = true;
+      }
+      if (m.geometry.attributes.trim)
+        m.geometry.attributes.trim.needsUpdate = true;
+      if (m.geometry.attributes.bib)
+        m.geometry.attributes.bib.needsUpdate = true;
+      if (m.geometry.attributes.tile)
+        m.geometry.attributes.tile.needsUpdate = true;
+      for (const attr of [m.instanceMatrix, m.instanceColor]) {
+        attr.clearUpdateRanges();
+        attr.addUpdateRange(0, m.count * attr.itemSize);
+        attr.needsUpdate = true;
+      }
+    }
+  }
+  addPart(k, c) {
+    let m = this.parts[k];
+    if (!m) {
+      const capacity =
+        this.n === 1700
+          ? ["ball", "bar", "shadow", "distantBall"].includes(k)
+            ? 1700
+            : 160
+          : k === "box" || k === "bar" || k === "scree"
+            ? this.n
+            : 160;
+      m = this.parts[k] = new T.InstancedMesh(
+        geo[k],
+        materials[k] || (k === "shadow" ? shade : paint),
+        capacity,
+      );
+      if (this.lighting && k !== "shadow") {
+        if (m.material === paint) m.material = this.riderPaint;
+        this.lighting.attach(m.material);
+      }
+      m.count = 0;
+      // Race numbers sit on an opaque jersey. Their paper edges and the
+      // spokes of rival wheels are finer than one texel on the sun map.
+      m.castShadow =
+        k !== "gelPacket" &&
+        k !== "driveChain" &&
+        k !== "cassette" &&
+        k !== "leftGlove" &&
+        k !== "rightGlove" &&
+        k !== "shadow" &&
+        k !== "number" &&
+        k !== "numberLeft";
+      const shadowCount = m.geometry.userData.shadowIndices;
+      if (!soft && this.n === 1700 && m.castShadow) shadowRange(m);
+      else if (shadowCount) {
+        m.onBeforeShadow = () => m.geometry.setDrawRange(0, shadowCount);
+        m.onAfterShadow = () => m.geometry.setDrawRange(0, Infinity);
+      }
+      m.receiveShadow = k !== "shadow";
+      m.frustumCulled = false;
+      this.add(m);
+    }
+    part.updateMatrix();
+    m.setMatrixAt(m.count, matrix.multiplyMatrices(base.matrix, part.matrix));
+    if (k === "carbonWheel" || k === "raceWheel")
+      this.spokes.add(matrix, this.speed, k === "carbonWheel");
+    const trim = m.geometry.attributes.trim;
+    if (trim) {
+      color.set(this.helmetTrim);
+      trim.setXYZ(m.count, color.r, color.g, color.b);
+    }
+    const bib = m.geometry.attributes.bib;
+    if (bib) bib.setX(m.count, this.riderId);
+    const tile = m.geometry.attributes.tile;
+    if (tile) tile.setX(m.count, c);
+    m.setColorAt(m.count++, color.set(tile ? white : c));
+    if (this.inSun && m.sunCount !== undefined) m.sunCount = m.count;
+  }
+  shape(k, c, x, y, z, w, h, d, a = 0, b = 0, l = 0, release = 0) {
+    part.position.set(x, y, z);
+    part.scale.set(w, h, d);
+    part.rotation.set(
+      a,
+      b,
+      l,
+      k === "carbonWheel" || k === "raceWheel"
+        ? "YXZ"
+        : k === "jersey" ||
+            k === "bunchJersey" ||
+            k === "number" ||
+            k === "numberLeft"
+          ? "ZXY"
+          : "XYZ",
+    );
+    if (k === "carbonFork" || k === "raceFork") {
+      part.position.copy(bars.offset);
+      part.quaternion.copy(bars.rotation);
+    } else if ((k === "carbonWheel" || k === "raceWheel") && z < 0) {
+      bars.orient(part.quaternion);
+    } else if (k === "leftGlove" || k === "rightGlove") {
+      bars.orient(part.quaternion, release);
+    }
+    this.addPart(k, c);
+  }
+  rod(c, a, b, r, key = "bar") {
+    tmp.subVectors(b, a);
+    let h = tmp.length();
+    part.position.lerpVectors(a, b, 0.5);
+    part.scale.set(r, h, r);
+    tmp.normalize();
+    if (key === "sleeve") sleeveRotation(part.quaternion, tmp);
+    else part.quaternion.setFromUnitVectors(up, tmp);
+    this.addPart(key, c);
+  }
+}
+function handoff(race) {
+  const { mission, helper } = race.support();
+  if (!mission?.elapsed || !helper || race.p.feed) return null;
+  const { p } = race,
+    s = (helper.s + p.s) * 0.5,
+    x = (helper.x + p.x) * 0.5;
+  place(s, x);
+  const point = new V(0, 1.294, 0.018).applyMatrix4(base.matrix);
+  return {
+    point,
+    helper,
+    side: mission.side,
+    u: mission.elapsed / mission.duration,
+  };
+}
+// The limb meshes, shadow pass and instance batches copy coordinates
+// synchronously. Reuse the same joints for the next side and rider.
+const bars = steeringRig();
+const strokeLeft = legBuffer(),
+  strokeRight = legBuffer(),
+  crank = new V(0, 0.32, 0.03),
+  jointA = new V(),
+  jointB = new V(),
+  armRoot = new V(),
+  armBend = new V(),
+  wrist = new V();
+function rider(batch, r, race, legs, arms, exchange, detailed, cast) {
+  batch.riderId = r.id;
+  batch.speed = r.v;
+  const s = r.s,
+    t = r.phase,
+    c = kits[r.team % kits.length],
+    skin = [0xc38359, 0xf1ae81, 0x945533, 0xd99567][r.id % 4],
+    bike = teams[r.team][r.id % 2 ? 1 : 2];
+  const curvature = rollBend(s, r.x, r.v, r.id);
+  // Align the wheels with actual travel while a rider changes line.
+  const heading = clamp(
+    -Math.atan2(r.crossSpeed || 0, Math.max(3, r.v)),
+    -0.26,
+    0.26,
+  );
+
+  const giving = r === exchange?.helper;
+  const handSide =
+    exchange && (giving || !r.id) ? exchange.side * (giving ? -1 : 1) : 0;
+  const glance = handSide ? Math.sin(Math.PI * exchange.u) : 0;
+  const pose = feedPose(r);
+  const reach = pose?.reach || 0;
+  const breadth = r.id ? 0.925 + ((r.id * 37) % 15) * 0.01 : 1;
+  const reachScale = r.id ? 0.955 + ((r.id * 11) % 10) * 0.01 : 1;
+
+  const stowing =
+    handSide && !giving && race.bottles < 2 ? stowPosture(exchange.u) : 0;
+  const tuck =
+    (r.posture ?? (r.tuck ? 1 : 0)) * (1 - reach) * (1 - stowing) +
+    1.32 * stowing +
+    (pose?.lean ?? 0);
+  // Keep both hands on the bars during the shoulder check. Feeding
+  // and a handoff take priority over looking around.
+  const lean = clamp(Math.atan((curvature * r.v * r.v) / 9.81), -0.48, 0.48);
+  const check = r.id
+    ? handSide || pose
+      ? 0
+      : passGlance(r, race.time, lean, tuck)
+    : checkTurn * (1 - reach) * (1 - glance) * (1 - 0.55 * tuck);
+  const body = balance(
+    r,
+    tuck,
+    Math.max(reach, stowing, glance),
+    reachScale,
+    race.time,
+    check,
+    lean,
+  );
+  const {
+    sway,
+    lift,
+    shift,
+    pitch: tilt,
+    roll: counter,
+    twist,
+    torso,
+    headX,
+  } = body;
+  const sy = body.sy + 0.036,
+    sz = body.sz;
+  const bank = r.bank || 0;
+  const steering = Math.atan(
+    (curvature + (bank * 9.81) / Math.max(12, r.v * r.v)) * 1.02,
+  );
+  const distant = Math.abs(s - focus) > (soft ? 5 : 23);
+  place(s, r.x, 0, heading);
+  // Reuse the same fitted transform for the decals, frame and spray.
+  fitWheels(base, s, batch.roadSections);
+  base.updateMatrix();
+  if (race.weather) {
+    const i = r.id * 6,
+      m = base.matrix.elements;
+    for (let j = 0; j < 3; j++) {
+      batch.tracks[i + j] = m[12 + j] + 0.51 * m[8 + j];
+      batch.tracks[i + 3 + j] = m[8 + j];
+    }
+  }
+  batch.shape("shadow", white, 0.14, 0.03, 0, 0.49, 1, 1.1);
+  if (!distant) {
+    batch.shape("shadow", white, 0.03, 0.016, 0, 0.17, 1, 0.89);
+    for (const z of [-0.51, 0.51])
+      batch.shape("shadow", white, 0, 0.005, z, 0.084, 1, 0.235);
+  }
+  if (body.free > 0 && !distant) {
+    const width = 0.098 * body.free * body.free;
+    batch.shape(
+      "shadow",
+      white,
+      0.25 * body.support,
+      0.036,
+      -0.14 + Math.min(body.travel, 0.21),
+      width,
+      1,
+      1.55 * width,
+    );
+  }
+  base.rotation.z = lean + body.rock + bank + (r.windLean || 0);
+  base.updateMatrix();
+  const shape = (...a) => batch.shape(...a),
+    rod = (...a) => batch.rod(...a),
+    ball = (...a) => shape("ball", ...a);
+  if (!r.id) packedGels(r, race.gels, shape, body);
+  if (batch.mirror && Math.abs(r.s - race.p.s) < 15) {
+    batch.mirror.select(
+      base.rotation.z,
+      c,
+      skin,
+      Math.abs(r.s - race.p.s),
+      cast,
+    );
+    cast = batch.mirror;
+  }
+  if (cast) cast.bike(base.matrix, steering, body);
+
+  const closeBike = r.id === batch.closeBike;
+  if (!distant) {
+    bars.turn(steering);
+    shape(
+      !r.id || closeBike ? "carbonFork" : "raceFork",
+      r.id ? bike : 0xffcc05,
+      0,
+      0,
+      0,
+      1,
+      1,
+      1,
+    );
+  }
+  if (distant) {
+    shape("bunchFrame", bike, 0, 0, 0, 1, 1, 1);
+    for (const z of [-0.51, 0.51])
+      shape("distantWheel", black, 0, 0.344, z, 1, 1, 1);
+  } else if (!r.id || closeBike) {
+    if (closeBike) {
+      geo.rivalFrame.userData.setGear(r.gear);
+      shape("rivalFrame", bike, 0, 0, 0, 1, 1, 1);
+    } else {
+      geo.carbonFrame.userData.setGear(r.gear);
+      shape("carbonFrame", white, 0, 0, 0, 1, 1, 1);
+      materials.driveChain.map.offset.x =
+        r.links == null ? chainOffset(t) : r.links / 2;
+      shape("driveChain", white, 0, 0, 0, 1, 1, 1);
+      batch.parts.driveChain.geometry = geo.driveChain.userData.select(r.gear);
+    }
+    shape(
+      "cassette",
+      white,
+      0,
+      0.344,
+      0.51,
+      1,
+      1,
+      1,
+      -(r.cassetteAngle ?? t * driveRatio),
+    );
+    shape("crankset", white, 0, 0.32, 0.03, 1, 1, 1, PI - t);
+    for (const z of [-0.51, 0.51])
+      shape(
+        "carbonWheel",
+        closeBike ? bike : 0xffcc05,
+        0,
+        0.344,
+        z,
+        1,
+        1,
+        1,
+        -(r.wheelAngle ?? s / 0.344),
+      );
+  } else {
+    shape("frameset", bike, 0, 0, 0, 1, 1, 1);
+    const roll = -(r.wheelAngle ?? s / 0.344);
+    for (let z of [-0.51, 0.51])
+      shape("raceWheel", white, 0, 0.344, z, 1, 1, 1, roll);
+  }
+  if (distant)
+    shape(
+      "distantBall",
+      black,
+      sway,
+      1.024 + lift,
+      0.158 - shift,
+      0.176,
+      0.125,
+      0.14,
+    );
+  else
+    shape(
+      "bibPanel",
+      r.team,
+      sway,
+      1.034 + lift,
+      0.158 - shift,
+      1,
+      1,
+      1,
+      body.hipPitch,
+      body.hipYaw,
+      body.hipRoll,
+    );
+
+  shape(
+    distant || (soft && !detailed) ? "bunchJersey" : "jersey",
+    r.team,
+    sway,
+    1.063 + lift,
+    0.166 - shift,
+    breadth,
+    torso,
+    1,
+    tilt,
+    twist,
+    counter,
+  );
+  if (Math.abs(s - focus) < 15) {
+    for (const side of [-1, 1])
+      shape(
+        side === 1 ? "number" : "numberLeft",
+        r.id,
+        sway,
+        1.063 + lift,
+        0.166 - shift,
+        breadth,
+        torso,
+        1,
+        tilt,
+        twist,
+        counter,
+      );
+  }
+  for (let side of [-1, 1]) {
+    const leg = pedalStroke(
+      t,
+      side,
+      lift,
+      shift,
+      sway,
+      body.kneeOpen,
+      body,
+      side < 0 ? strokeLeft : strokeRight,
+    );
+    const { hip, knee, ankle, pedal, shoe, pitch: shoePitch } = leg;
+    if (cast) {
+      cast.limb(hip, knee, 0.081);
+      cast.limb(knee, ankle, 0.053, true);
+      cast.limb(ankle, shoe, 0.052);
+      cast.limb(crank, pedal, 0.019);
+    }
+    if (detailed) legs.add(base.matrix, leg, side, skin, c);
+    else {
+      rod(skin, hip, knee, 1, "bunchThigh");
+      rod(skin, knee, ankle, 1, "bunchCalf");
+      if (!distant)
+        rod(
+          c,
+          jointA.lerpVectors(hip, knee, 0.59),
+          jointB.lerpVectors(hip, knee, 0.65),
+          1,
+          "cuff",
+        );
+    }
+    if (distant)
+      shape(
+        "distantBall",
+        white,
+        shoe.x,
+        shoe.y + 0.025,
+        shoe.z + 0.021,
+        0.052,
+        0.049,
+        0.137,
+        shoePitch,
+      );
+    else
+      shape(
+        r.id ? "packShoe" : "shoe",
+        white,
+        shoe.x,
+        shoe.y,
+        shoe.z,
+        1,
+        1,
+        1,
+        shoePitch,
+      );
+    if (shoe !== pedal && !distant)
+      shape("box", black, pedal.x, pedal.y, pedal.z, 0.067, 0.016, 0.083);
+    if (r.id && !closeBike && !distant) rod(black, crank, pedal, 0.017);
+    const half = side * 0.175 * breadth;
+    const shoulder = armRoot.set(
+        body.sx + body.rightX * half,
+        body.sy + body.rightY * half,
+        body.sz + body.rightZ * half,
+      ),
+      elbow = armBend,
+      tops = r.tops || 0,
+      hand = grip(
+        wrist,
+        side,
+        tops
+          ? -tops
+          : (r.posture ?? (r.tuck ? 1 : 0)) * (1 - reach) * (1 - glance),
+      );
+    if (!distant) bars.point(hand);
+    if (side === 1 && (!r.id || pose)) {
+      feedHand(
+        hand,
+        pose,
+        r.id ? 0 : race.bottles,
+        shape,
+        r.id ? sy - 0.018 : sy,
+        sz,
+        headX,
+        body.headRoll,
+        body,
+        r.id ? -0.11 : -0.09,
+      );
+    }
+    if (side === 1 && r.id && !distant && !pose?.drink)
+      shape("bidon", white, 0, 0.558, -0.128, 1, 1, 1, -0.85);
+    if (handSide === side) {
+      const point = exchange.point
+        .clone()
+        .applyMatrix4(matrix.copy(base.matrix).invert());
+      passHand(hand, point, exchange.u, side, giving, race.bottles, shape);
+    }
+    const flick = elbowCue(
+      race.pacerExit?.id === r.id ? race.pacerExit : race.relay,
+      r.id,
+      side,
+      race.time,
+    );
+    bendElbow(
+      shoulder,
+      hand,
+      side,
+      elbow,
+      handSide === side ? glance : 0,
+      flick,
+      side === 1 ? reach : 0,
+    );
+    if (cast) {
+      cast.limb(shoulder, elbow, 0.052);
+      cast.limb(elbow, hand, 0.041, true);
+    }
+    if (distant) {
+      rod(c, shoulder, elbow, breadth, "bunchSleeve");
+      rod(skin, elbow, hand, 1, "bunchArm");
+      continue;
+    }
+
+    const sleeve = jointA.lerpVectors(shoulder, elbow, 0.74);
+    rod(r.team, shoulder, sleeve, breadth, "sleeve");
+    if (detailed) arms.add(base.matrix, shoulder, elbow, hand, skin, breadth);
+    else {
+      rod(skin, shoulder, elbow, 0.048);
+      ball(skin, elbow.x, elbow.y, elbow.z, 0.047, 0.047, 0.047);
+      rod(skin, elbow, hand, 1, "arm");
+    }
+    if (detailed) {
+      const holding = handSide === side ? glance : side === 1 ? reach : 0;
+      const top = topGrip(side, tops) * (1 - holding);
+      const drop = tops
+        ? 0
+        : clamp((0.958 - hand.y) / 0.117, 0, 1) * (1 - holding);
+      const glovePitch = -0.32 * drop - 0.28 * top,
+        gloveYaw = side * (0.2 * holding + 0.24 * top),
+        gloveRoll = side * (0.18 * drop + 1.14 * holding);
+      const gloveAngles =
+        side === 1 && reach && !pose?.drink
+          ? feedingGlove(hand, elbow, reach, glovePitch, gloveYaw, gloveRoll)
+          : null;
+      shape(
+        side === 1 ? "rightGlove" : "leftGlove",
+        skin,
+        hand.x,
+        hand.y,
+        hand.z,
+        1,
+        1,
+        1,
+        gloveAngles?.x ?? glovePitch,
+        gloveAngles?.y ?? gloveYaw,
+        gloveAngles?.z ?? gloveRoll,
+        holding,
+      );
+    } else ball(black, hand.x, hand.y, hand.z, 0.05, 0.047, 0.065);
+    if (r.id && !closeBike && soft)
+      rod(
+        black,
+        bars.point(jointA.set(side * 0.208, 0.958, -0.579)),
+        bars.point(jointB.set(side * 0.208, 0.82, -0.51)),
+        0.019,
+      );
+  }
+  const headTilt = -0.14 * tuck + 0.42 * body.rise + 0.15 * (pose?.sip || 0);
+  const hy = sy + 0.081,
+    hz = sz - 0.122;
+  const helmet = r.team % 5 === 2 ? white : r.team % 5 === 4 ? bike : c;
+  batch.helmetTrim = helmet === teams[r.team][2] ? c : teams[r.team][2];
+  if (distant) {
+    shape(
+      "distantBall",
+      skin,
+      headX,
+      hy - 0.05,
+      hz + 0.031,
+      0.094,
+      0.122,
+      0.121,
+      -0.53,
+    );
+    if (race.rear)
+      shape(
+        "distantBall",
+        0x1a344e,
+        headX,
+        hy - 0.023,
+        hz - 0.063,
+        0.098,
+        0.034,
+        0.061,
+        -0.14,
+      );
+    shape(
+      "helmet",
+      helmet,
+      headX,
+      hy - 0.018,
+      hz,
+      1,
+      1,
+      1,
+      -0.11 + headTilt,
+      0,
+      body.headRoll,
+    );
+    return;
+  }
+  // Look through a bend and glance toward the line being taken on a pass.
+  const look = clamp(
+    angle(direction(s + 8) - direction(s)) * 0.62,
+    -0.39,
+    0.39,
+  );
+  const yaw =
+    (look * (1 - Math.abs(check)) +
+      1.3 * check -
+      0.52 * handSide * glance +
+      (r.id ? 0.027 * Math.sin(t * 0.47 + r.id) : steerLean * 1.8)) *
+    (1 - reach);
+  rod(
+    skin,
+    jointA.set(body.sx, sy - 0.064, sz + 0.02),
+    jointB.set(headX, hy - 0.03, hz + 0.046),
+    0.067,
+  );
+  if (!r.id) {
+    shape(
+      "head",
+      white,
+      headX,
+      hy,
+      hz,
+      1,
+      1,
+      1,
+      -0.09 + headTilt,
+      yaw,
+      body.headRoll,
+    );
+  } else if (detailed || pose || (race.rear && Math.abs(s - focus) < 10)) {
+    shape(
+      "packHead",
+      skin,
+      headX,
+      hy - 0.018,
+      hz,
+      1,
+      1,
+      1,
+      -0.11 + headTilt,
+      yaw,
+      body.headRoll,
+    );
+  } else {
+    ball(skin, headX, hy - 0.035, hz, 0.092, 0.103, 0.106, -0.35);
+    if (race.rear)
+      ball(0x1a344e, headX, hy - 0.023, hz - 0.063, 0.098, 0.034, 0.061, -0.14);
+  }
+  shape(
+    detailed ? "shell" : "helmet",
+    helmet,
+    headX,
+    hy - (r.id ? 0.018 : 0),
+    hz,
+    1,
+    1,
+    1,
+    (r.id ? -0.11 : -0.09) + headTilt,
+    yaw,
+    body.headRoll,
+  );
+}
+let focus = 0,
+  checkTurn = 0,
+  soft = false,
+  steerLean = 0;
+const texture = async (name) => {
+  const t = await stageTexture(name, soft);
+  t.wrapS = t.wrapT = T.RepeatWrapping;
+  t.colorSpace = T.SRGBColorSpace;
+  t.anisotropy = soft ? 1 : 4;
+  return t;
+};
+let shadeWindow;
+const asphalt = new T.MeshPhongMaterial({
+  specular: 0x34302e,
+  shininess: 11,
+  color: 0xb3afad,
+  side: T.DoubleSide,
+});
+asphalt.onBeforeCompile = (shader) => {
+  lightAsphalt(shader, shadeWindow.map);
+  shader.uniforms.pavementField = pavementField;
+  shader.fragmentShader =
+    "uniform sampler2D pavementField;\n" +
+    shader.fragmentShader.replace(
+      "#include <normal_fragment_maps>",
+      pavementNormal,
+    );
+  shader.fragmentShader = shader.fragmentShader.replace(
+    "#include <map_fragment>",
+    roadSurface("map", "vMapUv", "diffuseColor.rgb"),
+  );
+};
+const grass = new T.MeshLambertMaterial({
+  vertexColors: true,
+  color: 0xbac881,
+  side: T.DoubleSide,
+});
+const rock = new T.MeshLambertMaterial({
+  vertexColors: true,
+  side: T.DoubleSide,
+});
+function mesh(pos, indices, uv, mat, colors) {
+  let g = new T.BufferGeometry();
+  for (let [k, a, n] of [
+    ["position", pos, 3],
+    ["uv", uv, 2],
+    ["color", colors, 3],
+  ])
+    if (a) g.setAttribute(k, new T.Float32BufferAttribute(a, n));
+  g.setIndex(indices);
+  g.computeVertexNormals();
+  let m = new T.Mesh(g, mat);
+  m.receiveShadow = mat === asphalt || mat === grass || mat === rock;
+  return m;
+}
+let groundAtBank, surface, grassLOD, dryRoad, dryGrass;
+// Static trees share one atlas draw per terrain tile. Each trunk is anchored to the local height field.
+function woodland(pts = [], ox, oz, gardens = []) {
+  const positions = [],
+    indices = [],
+    uv = [],
+    colors = [];
+  for (let i = 0; i < pts.length; i += soft ? 6 : 3) {
+    let x = ox + pts[i],
+      z = oz + pts[i + 1],
+      seed = ((((x * 73856093) ^ (z * 19349663)) >>> 0) % 997) / 997;
+    let y = surface(x, z) - 2.6;
+    let type = pts[i + 2],
+      variant = Math.floor(seed * (type === 0 ? 4 : 2)) + (type === 2 ? 2 : 0);
+    const variation = (seed * 73.63) % 1;
+    let h = 11 + variation * 10,
+      w = h * ((variant < 2 ? 0.235 : 0.31) + 0.1 * ((seed * 149.73) % 1));
+    let edges = geo["leaf" + variant].attributes.uv;
+    for (let angle of [seed * 3, seed * 3 + 1.571]) {
+      let dx = w * Math.cos(angle),
+        dz = w * Math.sin(angle),
+        first = positions.length / 3;
+      for (let j = 0; j < 4; j++) {
+        let side = j % 2 ? 1 : -1;
+        positions.push(x + dx * side, y + (j < 2 ? h : 0), z + dz * side);
+        uv.push(edges.getX(variation < 0.5 ? j ^ 1 : j), edges.getY(j));
+        let intensity = (j < 2 ? 0.84 : 0.23) * (0.73 + seed * 0.27);
+        colors.push(0.85 * intensity, intensity, 0.88 * intensity);
+      }
+      indices.push(
+        first,
+        first + 2,
+        first + 1,
+        first + 1,
+        first + 2,
+        first + 3,
+      );
+    }
+  }
+  // Keep the surveyed village trees in the existing woodland batch.
+  // The signed axis and atlas flip also drive the offline shadow bake.
+  for (const t of gardens) {
+    const edges = geo["leaf" + t.kind].attributes.uv;
+    for (const theta of [t.turn, t.turn + Math.PI / 2]) {
+      const dx = Math.cos(theta) * t.width * 0.5,
+        dz = -Math.sin(theta) * t.width * 0.5;
+      const first = positions.length / 3;
+      for (let j = 0; j < 4; j++) {
+        const side = j % 2 ? 1 : -1;
+        positions.push(
+          t.x + dx * side,
+          t.y + (j < 2 ? t.height : 0),
+          t.z + dz * side,
+        );
+        uv.push(edges.getX(t.flip < 0 ? j ^ 1 : j), edges.getY(j));
+        const value = t.light * (j < 2 ? 1 : 0.27);
+        colors.push(0.98 * value, 1.06 * value, 0.84 * value);
+      }
+      indices.push(
+        first,
+        first + 2,
+        first + 1,
+        first + 1,
+        first + 2,
+        first + 3,
+      );
+    }
+  }
+  return mesh(positions, indices, uv, materials.grove, colors);
+}
+async function localTerrain(scene, canopy) {
+  const [groveBytes, nearBytes, gardenBytes] = await Promise.all([
+    fetch("groves.bin").then((r) => r.arrayBuffer()),
+    loadSurvey("near"),
+    loadGardens(),
+  ]);
+  const forest = new DataView(groveBytes),
+    groves = new Map();
+  for (let i = 0; i < forest.byteLength;) {
+    let count = forest.getUint16(i + 4, true);
+    if (count)
+      groves.set(
+        forest.getUint16(i, true) * 1000 + forest.getUint16(i + 2, true),
+        new Uint8Array(forest.buffer, i + 6, count * 3),
+      );
+    i += 6 + count * 3;
+  }
+
+  const data = new Uint16Array(nearBytes),
+    map = new Map(),
+    active = new Map();
+  surface = terrainHeight(data, map);
+  const gardens = gardenTrees(gardenBytes, surface);
+  groundAtBank = bankGround(data, map, soft);
+  const shade = (await canopy)?.ground;
+  // Equal grid topology across all near-field terrain tiles.
+  const step = soft ? 2 : 1,
+    cols = 48 / step + 1;
+  const reduced = coarse(cols, soft ? 4 : 2);
+  const full = (cols - 1) ** 2 * 6;
+  const grid = new Uint16Array(full + reduced.count);
+  let cursor = 0;
+  for (let row = 1; row < cols; row++)
+    for (let column = 1; column < cols; column++) {
+      const q = row * cols + column;
+      grid.set([q - cols - 1, q - 1, q, q - cols - 1, q, q - cols], cursor);
+      cursor += 6;
+    }
+  grid.set(reduced.array, full);
+  let lastA, lastB, selectGardens;
+  return function update(x, z) {
+    let a = Math.floor(x / 192),
+      b = Math.floor(z / 192);
+    if (lastA === a && lastB === b) return;
+    lastA = a;
+    lastB = b;
+    selectGardens ??= gardenWindow(gardens, groves, (items) => {
+      const trees = woodland([], 0, 0, items);
+      trees.geometry.index.setUsage(T.DynamicDrawUsage);
+      scene.add(trees);
+      return trees;
+    });
+    selectGardens(a, b);
+    for (let [id, g] of active)
+      if (
+        Math.abs(Math.floor(id / 1000) - a) > 2 ||
+        Math.abs((id % 1000) - b) > 2
+      ) {
+        active.delete(id);
+        scene.remove(g);
+        g.geometry.dispose();
+        for (const c of g.children) c.geometry.dispose();
+      }
+    for (let u = a - 2; u <= a + 2; u++)
+      for (let v = b - 2; v <= b + 2; v++) {
+        let id = u * 1000 + v,
+          i = map.get(id);
+        if (!i || active.has(id)) continue;
+        const pos = new Float32Array(cols * cols * 3),
+          uv = new Float32Array(cols * cols * 2),
+          ambient = new Uint8Array(cols * cols * 3);
+        let index = 0;
+        for (let row = 0; row < 49; row += step)
+          for (let col = 0; col < 49; col += step) {
+            const x = u * 192 + col * 4,
+              z = v * 192 + row * 4;
+            pos[index * 3] = x;
+            pos[index * 3 + 1] = data[i + row * 49 + col] / 20;
+            pos[index * 3 + 2] = z;
+            const cover = (shade?.[i + row * 49 + col] || 0) / 255;
+            ambient[index * 3] = 255 - 180 * cover;
+            ambient[index * 3 + 1] = 255 - 160 * cover;
+            ambient[index * 3 + 2] = 255 - 121 * cover;
+            uv[index * 2] = x / 9;
+            uv[index * 2 + 1] = z / 9;
+            index++;
+          }
+        const geometry = new T.BufferGeometry();
+        geometry.setAttribute("position", new T.BufferAttribute(pos, 3));
+        geometry.setAttribute("uv", new T.BufferAttribute(uv, 2));
+        geometry.setAttribute("color", new T.BufferAttribute(ambient, 3, true));
+        // Share immutable CPU indices, but give each disposable tile its own GPU binding.
+        geometry.setIndex(new T.BufferAttribute(grid.subarray(0, full), 1));
+        geometry.computeVertexNormals();
+        edgeNormals(geometry.attributes.normal, u, v, cols, surface);
+        geometry.setIndex(new T.BufferAttribute(grid, 1));
+        const g = new T.Mesh(geometry, grassLOD ?? grass);
+        g.receiveShadow = !soft;
+        g.onBeforeRender = (_, scene, camera) => {
+          const distance = Math.max(
+            Math.abs(camera.position.x - (u + 0.5) * 192),
+            Math.abs(camera.position.z - (v + 0.5) * 192),
+          );
+          if (distance > (soft ? 212 : 272))
+            g.geometry.setDrawRange(full, reduced.count);
+          else g.geometry.setDrawRange(0, full);
+        };
+        g.renderOrder = -3;
+        if (groves.has(id)) {
+          g.add(woodland(groves.get(id), u * 192, v * 192, gardens.get(id)));
+        }
+        scene.add(g);
+        active.set(id, g);
+      }
+  };
+}
+async function mountains(scene, baseMaps) {
+  const [ortho, light, raw, cliffs, pasture, wood, crests] = await Promise.all([
+    stageTexture("france", soft),
+    loadSurvey("relief"),
+    loadSurvey("terrain"),
+    cragMap(),
+    pastureMap(),
+    woodMap(),
+    soft ? null : loadCrests(),
+    baseMaps,
+  ]);
+  const relief = new T.DataTexture(
+    new Uint8Array(light),
+    2048,
+    1024,
+    T.RedFormat,
+  );
+  relief.magFilter = T.LinearFilter;
+  relief.minFilter = T.LinearMipmapLinearFilter;
+  relief.generateMipmaps = true;
+  relief.needsUpdate = true;
+  ortho.colorSpace = T.SRGBColorSpace;
+  ortho.anisotropy = soft ? 1 : 4;
+  const ridges = createRidges(ortho, soft);
+  const valley = createValley(ortho, soft);
+  Object.assign(ridges.uniforms, valley.uniforms);
+  ridges.valley = valley;
+  ridges.uniforms.cloudMap = { value: cloudField() };
+  ridges.uniforms.cloudTime = flagClock;
+  ridges.uniforms.woodMap = { value: wood };
+  ridges.uniforms.pastureMap = { value: pasture };
+  ridges.uniforms.cragMap = { value: cliffs };
+  ridges.uniforms.reliefMap = { value: relief };
+  const distant = soft ? terrainMaterial(ortho, ridges, null, rock) : null;
+  if (soft) {
+    grassLOD = terrainMaterial(ortho, ridges, grass, rock);
+    // Retaining faces can be seen from either lane of a switchback.
+    materials.bank = terrainMaterial(ortho, ridges, grass, rock);
+    materials.bank.side = T.DoubleSide;
+  }
+  const aerialShade =
+    ridgeShader +
+    reliefShader +
+    `
+    uniform float mountainWeather;
+    varying float incline, rockHeight; varying vec3 surveyNormal;
+    uniform sampler2D outcrop;
+    vec3 shadeTerrain(vec2 uv,vec3 sampleColor,vec4 snow){
+      vec2 metres=uv*vec2(57466.88,28733.44);
+      // Blend the XY, ZY and XZ projections using the survey normal.
+      // Switch to the vertical maps as the orthophoto loses texel density.
+      vec3 w=abs(surveyNormal);
+      w*=w;
+      w/=max(.001,w.x+w.y+w.z);
+      float xWall=texture2D(outcrop,vec2(metres.y+.16*rockHeight,rockHeight)/vec2(521.,360.),-.35).g;
+      float zWall=texture2D(outcrop,vec2(metres.x-.18*rockHeight,rockHeight)/vec2(443.,314.),-.35).g;
+      float field=texture2D(outcrop,mat2(.8,.6,-.6,.8)*metres/625.,-.45).g;
+      float fine=dot(w,vec3(xWall,field,zWall));
+      float relief=clamp(1.+(fine-.074)*16.,.5,1.85);
+      // Keep small-scale fractures visible on the approach to a hairpin.
+      // Break up rows of repeating texels on broad grassy slopes. Use
+      // the existing coarse sample to perturb the finer projection.
+      vec2 strata=mat2(.917,.399,-.399,.917)*metres+rockHeight*vec2(.47,-.63);
+      strata+=(field-.074)*vec2(27.,-19.);
+      float grain=texture2D(outcrop,strata/31.,-.35).g;
+      float pasture=smoothstep(.72,.94,incline)*smoothstep(120.,520.,vFogDepth);
+      relief*=clamp(1.+(grain-.074)*mix(18.,5.,pasture),.5,1.72);
+      vec3 tone=sampleColor*vec3(1.14,1.16,1.07)+vec3(.006,.008,.012);
+      tone=tone/(1.+tone*.96);
+      if(mountainWeather>.5)tone*=.66;
+      float ridgeDetail=smoothstep(50.,700.,vFogDepth)*(1.-smoothstep(3900.,7400.,vFogDepth));
+      tone*=mix(1.,relief,.49+.12*ridgeDetail);
+      float cliff=1.-smoothstep(.64,.91,incline+.48*(fine-.078));
+      if(mountainWeather<1.5)tone=mix(tone,vec3(.18,.176,.165)*relief,cliff*.43);
+      tone*=mix(1.,cliffLight(metres,rockHeight,surveyNormal,field-.074,mountainWeather),smoothstep(28.,185.,vFogDepth));
+      tone*=pastureLight(metres,rockHeight,incline,field-.074,vFogDepth,mountainWeather,sampleColor);
+      tone*=woodLight(metres,rockHeight,incline,vFogDepth,mountainWeather,sampleColor);
+      if(mountainWeather>1.5)tone=mix(tone,snow.rgb*(.94+.06*relief),snow.a);
+      vec3 irradiance=alpineLight(uv,mountainWeather);
+      tone*=mix(vec3(1.),irradiance,smoothstep(36.,145.,vFogDepth));
+      return mountainAir(tone,metres,rockHeight,vFogDepth,mountainWeather);
+    }
+  `;
+  // The sun follows the rider. Fade its 32 m shadow footprint before the
+  // texture boundary can cut a sharp moving rectangle into the hillside.
+  const bankLights = T.ShaderChunk.lights_fragment_begin.replace(
+    "directionalLightShadow.shadowIntensity,",
+    "directionalLightShadow.shadowIntensity * bankShadow(vDirectionalShadowCoord[ i ],vFogDepth,mountainWeather),",
+  );
+  // Georeference the surface colour on the close terrain to the same IGN photo as the peaks.
+  for (const material of soft ? [] : [rock, grass]) {
+    material.onBeforeCompile = (shader) => {
+      Object.assign(shader.uniforms, ridges.uniforms, {
+        mountainWeather: climate,
+      });
+      shader.vertexShader =
+        "varying float incline, rockHeight; varying vec3 surveyNormal;\n" +
+        shader.vertexShader.replace(
+          "#include <begin_vertex>",
+          "#include <begin_vertex>\n incline=normal.y; rockHeight=position.y; surveyNormal=normal;",
+        );
+      shader.uniforms.outcrop = { value: rock.map };
+      shader.uniforms.aerial = { value: ortho };
+      shader.vertexShader =
+        "varying vec2 photoUv; varying float altitude;\n" +
+        shader.vertexShader.replace(
+          "#include <begin_vertex>",
+          `#include <begin_vertex>
+        altitude=position.y; photoUv=vec2((position.x/28.06-255.5)/2048.,1.-(position.z/28.06+.5)/1024.);`,
+        );
+      shader.fragmentShader =
+        "uniform sampler2D aerial; varying vec2 photoUv; varying float altitude;\n" +
+        shader.fragmentShader
+          .replace("#include <lights_fragment_begin>", bankLights)
+          .replace(
+            "void main() {",
+            aerialShade +
+              valleyShader +
+              turfShader +
+              bankShader +
+              "void main() {",
+          )
+          .replace(
+            "#include <map_fragment>",
+            `#include <map_fragment>
+      vec3 colour=valleyPhoto(photoUv,ridgePhoto(photoUv,texture2D(aerial,photoUv).rgb));
+      vec4 snow=snowLayer(photoUv,altitude,surveyNormal,mountainWeather);
+      float stone=smoothstep(1870.,2050.,altitude+95.*(1.-abs(incline))+90.*(colour.r-colour.g));
+      diffuseColor.rgb=mix(diffuseColor.rgb,texture2D(outcrop,vMapUv).rgb,stone);
+      float mottling=texture2D(map,vMapUv*.137).g;
+      float amount=(.12+.68*smoothstep(5.,92.,vFogDepth))*(1.-smoothstep(.65,.9,colour.b));
+      diffuseColor.rgb=mix(diffuseColor.rgb,colour*(.68+mottling*2.1),amount);
+      diffuseColor.rgb=alpineTurf(diffuseColor.rgb,photoUv*vec2(57466.88,28733.44),altitude,abs(incline),vFogDepth,mountainWeather);
+      diffuseColor.rgb=cutFace(outcrop,diffuseColor.rgb,vMapUv,altitude,surveyNormal,vFogDepth,mountainWeather);
+      if(mountainWeather>1.5)diffuseColor.rgb=mix(diffuseColor.rgb*.66,snow.rgb*.83,snow.a);
+      else if(mountainWeather>.5)diffuseColor.rgb*=.66;
+      `,
+          )
+          .replace(
+            "#include <opaque_fragment>",
+            `
+        outgoingLight=mix(outgoingLight,shadeTerrain(photoUv,colour,snow),smoothstep(15.,78.,vFogDepth));
+        #include <opaque_fragment>`,
+          );
+    };
+  }
+  const heights = new Int16Array(raw);
+  const mat = new T.MeshBasicMaterial({
+    vertexColors: true,
+    map: ortho,
+    side: T.DoubleSide,
+  });
+  mat.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, ridges.uniforms, {
+      mountainWeather: climate,
+    });
+    shader.vertexShader =
+      blendShader(true) +
+      "varying float incline, rockHeight; varying vec3 surveyNormal;\n" +
+      shader.vertexShader.replace(
+        "#include <begin_vertex>",
+        "#include <begin_vertex>\n transformed.y=ridgeHeight(position); incline=normal.y; rockHeight=transformed.y; surveyNormal=normal;",
+      );
+    shader.uniforms.outcrop = { value: rock.map };
+    shader.fragmentShader = shader.fragmentShader
+      .replace("void main() {", aerialShade + "void main() {")
+      .replace(
+        "#include <fog_fragment>",
+        `
+      #ifdef USE_FOG
+      float density=fogDensity*(mountainWeather<.5?.57:1.);
+      float amount=1.-exp(-density*density*vFogDepth*vFogDepth);
+      vec3 haze=mountainWeather<.5?mix(vec3(.61,.72,.85),vec3(.88,.89,.89),smoothstep(4500.,10800.,vFogDepth)):fogColor;
+      gl_FragColor.rgb=mix(gl_FragColor.rgb,haze,amount);
+      #endif`,
+      )
+      .replace("#include <color_fragment>", "")
+      .replace(
+        "#include <map_fragment>",
+        `
+ diffuseColor.rgb=vColor.rgb;
+ vec3 ground=ridgePhoto(vMapUv,texture2D(map,vMapUv).rgb);
+ float coverage=step(.001,vMapUv.x)*step(vMapUv.x,.999)*step(.001,vMapUv.y)*step(vMapUv.y,.999)*(1.-smoothstep(.72,.91,ground.b));
+ diffuseColor.rgb=mix(diffuseColor.rgb,shadeTerrain(vMapUv,ground,snowLayer(vMapUv,rockHeight,surveyNormal,mountainWeather)),coverage);
+ `,
+      );
+  };
+
+  const roadCells = routeCells(stageRoad, soft ? 112.24 : 56.12);
+  for (let z = 0; z < 1279; z += 128)
+    for (let x = 0; x < 2559; x += 128) {
+      if (x < 350 || x > 2200 || z < 100 || z > 900) continue;
+      let pos = [],
+        indices = [],
+        colors = [],
+        uv = [],
+        step = soft ? 4 : 2,
+        cols = 128 / step + 1;
+      for (let k = 0; k <= 128; k += step)
+        for (let j = 0; j <= 128; j += step) {
+          let y = heights[(z + k) * 640 + (x + j) / 2],
+            i = pos.length / 3;
+          uv.push((x + j - 255.5) / 2048, 1 - (z + k + 0.5) / 1024);
+          pos.push((x + j) * 28.06, y, (z + k) * 28.06);
+          color
+            .set(
+              y > 2520
+                ? 0xb4b3aa
+                : y > 2080
+                  ? 0x8a8874
+                  : y > 1660
+                    ? 0x73804a
+                    : 0x335331,
+            )
+            .multiplyScalar(0.74 + 0.4 * Math.random());
+          colors.push(color.r, color.g, color.b);
+          if (k && j)
+            indices.push(i - cols - 1, i - 1, i, i - cols - 1, i, i - cols);
+        }
+      let land = mesh(pos, indices, uv, distant ?? mat, colors);
+      const fine = land.geometry.index,
+        elevation = Float32Array.from(
+          { length: cols * cols },
+          (_, i) => pos[i * 3 + 1],
+        ),
+        far = new T.BufferAttribute(skyline(elevation, cols), 1);
+      let mid;
+      const cx = (x + 64) * 28.06,
+        cz = (z + 64) * 28.06;
+      // Skip preprocessing tiles which can never enter the middle band.
+      for (let s = 0; s <= 65000; s += 500) {
+        if (Math.max(Math.abs(cx - at(s, 0)), Math.abs(cz - at(s, 1))) > 5900)
+          continue;
+        mid = new T.BufferAttribute(
+          contour(elevation, cols)(soft ? 28 : 12),
+          1,
+        );
+        break;
+      }
+      alignFaces(fine.array, mid?.array, cols, x / step, z / step, roadCells);
+      const delta = offsets(elevation, cols, mid?.array, far.array);
+      land.geometry.setAttribute("ridgeDelta", new T.BufferAttribute(delta, 2));
+      if (crests && mid) refineCrests(land.geometry, crests, x, z);
+      const close = land.geometry.index;
+      land.onBeforeRender = (_, scene, camera) => {
+        const d = Math.max(
+          Math.abs(cx - camera.position.x),
+          Math.abs(cz - camera.position.z),
+        );
+        land.geometry.setIndex(
+          d < (soft ? middleDistance : crestDistance)
+            ? close
+            : d < farDistance && mid
+              ? mid
+              : far,
+        );
+      };
+      land.renderOrder = 2;
+      scene.add(land);
+    }
+  return ridges;
+}
+// Bend both the barriers and the spectator strip around the exact asphalt edge.
+// Rigid eight-metre quads can cut across a hairpin.
+function roadside(batch, start) {
+  const end = Math.min(start + 160, roadEnd);
+  if (!spectatorZone(start) && !spectatorZone(end)) return;
+  flags(
+    batch,
+    start,
+    end,
+    (s) => {
+      place(s);
+      return base.matrix;
+    },
+    shoulder,
+  );
+  for (const layer of [0, 1, 2]) {
+    const crowd = layer !== 0;
+    const pos = [],
+      uv = [],
+      index = [],
+      colors = [];
+    const length = crowd ? 8 : 4;
+    const fabric = materials[["sponsor", "fans", "supporters"][layer]];
+    const spectators =
+      crowd &&
+      audienceMesh(
+        layer - 1,
+        fabric,
+        fabric.userData.cheerDepth,
+        (station) => {
+          place(station);
+          return base.matrix;
+        },
+        shoulder,
+      );
+    for (const side of [-1, 1])
+      for (let offset = start || -16; offset < end; offset += length) {
+        for (let row = 0; row <= (crowd && !soft ? 1 : 0); row++) {
+          const s = offset;
+          if (s >= 0 && !spectatorZone(s)) continue;
+          const key = Math.floor(s / length) + side * 17 + row * 213;
+          const noise = 0.5 + 0.5 * Math.sin(key * 107.14);
+          const variant = (2 + offset / 8 + row + (side > 0 ? 1 : 0)) % 2;
+          if (crowd && layer !== 1 + variant) continue;
+          const bend = angle(direction(s + length) - direction(s));
+          // Keep the inside line tight against the rail where the camera can see around it.
+          const inside =
+            side * angle(direction(s + length + 10) - direction(s - 10)) <
+            -0.38;
+          if (row && inside) continue;
+          if (
+            crowd &&
+            (bend * side < -0.61 ||
+              (row && (noise < 0.37 || Math.abs(bend) > 0.32)))
+          )
+            continue;
+          const flip = crowd ? noise > 0.5 : side > 0;
+          if (crowd) {
+            spectators.add(s, side, row, flip, inside, key);
+            continue;
+          }
+          const bottom = -0.05,
+            height = 1.08;
+          const tint = new T.Color(white).multiplyScalar(0.86 + 0.14 * noise);
+          const brand = (Math.floor(s / 12) + 3) % 3;
+          for (let j = 0; j <= length; j++) {
+            const station = s + j;
+            place(station);
+            const first = pos.length / 3;
+            tmp
+              .set((shoulder(station) - 0.24) * side, 0, 0)
+              .applyMatrix4(base.matrix);
+            for (const top of [0, 1]) {
+              pos.push(tmp.x, tmp.y + bottom + top * height, tmp.z);
+              const u = flip ? 1 - j / length : j / length;
+              uv.push(u, (2 - brand + 0.007 + 0.986 * top) / 3);
+              colors.push(tint.r, tint.g, tint.b);
+            }
+            if (j) {
+              const a = first - 2,
+                b = first,
+                c = first + 1,
+                d = first - 1;
+              if (side > 0) index.push(a, c, b, a, d, c);
+              else index.push(a, b, c, a, c, d);
+            }
+          }
+        }
+      }
+    if (!crowd && !pos.length) continue;
+    fabric.vertexColors = true;
+    const panel = crowd
+      ? spectators.finish()
+      : mesh(pos, index, uv, fabric, colors);
+    if (!panel) continue;
+    panel.castShadow = !soft;
+    panel.receiveShadow = !crowd;
+    batch.add(panel);
+  }
+}
+// Yield only between self-contained operations. A render may reuse base,
+// part and the other shared transforms between any two steps.
+function* segment(n) {
+  let batch = new Batch(650),
+    seed = n + 814,
+    rand = () =>
+      (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
+  let start = n * 160;
+  const urban = (s) =>
+    verge[section(s + 1) + 5] === 1 &&
+    !spectatorZone(s) &&
+    !roundabout(s) &&
+    (s < 512 || s >= 816);
+  const street =
+    start < 960
+      ? null
+      : streets({
+          at,
+          direction,
+          shoulder,
+          urban,
+          homes: places.homes,
+          ground: surface,
+          shade: shadeWindow.verge,
+        });
+  yield* buildVillage(
+    batch,
+    places.homes[n],
+    rand,
+    surface,
+    at,
+    materials,
+    soft,
+    street,
+    start,
+  );
+  yield batch;
+  pavement(
+    batch,
+    start,
+    (s) => {
+      place(s);
+      return base.matrix;
+    },
+    shoulder,
+    urban,
+    materials.paving,
+    shadeWindow.verge,
+    street,
+  );
+  cutting(
+    batch,
+    start,
+    (s) => {
+      place(s);
+      return base.matrix;
+    },
+    shoulder,
+    materials,
+    soft,
+  );
+  yield batch;
+  roadside(batch, start);
+  yield batch;
+  const guard = rails();
+  for (const side of [-1, 1]) {
+    let joined = false;
+    for (let s = start; s < Math.min(start + 160, 65000); s += 4) {
+      const id = section(s);
+      if (
+        spectatorZone(s) ||
+        (verge[id + 5] === 1 && !(s >= 460 && s < 904 && side === -1)) ||
+        verge[id + (side > 0 ? 3 : 1)] >= -17
+      ) {
+        joined = false;
+        continue;
+      }
+      for (let k = joined ? 2 : 0; k <= 4; k += 2) {
+        place(s + k);
+        guard.add(side, s + k, base.matrix, shoulder(s + k), k !== 0);
+      }
+      joined = true;
+    }
+  }
+  guard.finish(batch);
+  const seeds = vergeSeeds(start, soft);
+  const plants = understory(start, soft, shadeWindow.verge);
+  for (let s = start; s < Math.min(start + 160, 65000); s += 2) {
+    if ((s - start) % 16 === 0) yield batch;
+    plants.mark();
+    const id = section(s);
+    if (spectatorZone(s) || roundabout(s)) continue;
+    place(s);
+    for (const side of [-1, 1]) {
+      const j = id + (side > 0 ? 2 : 0);
+      const town = verge[id + 5] === 1 && (s < 512 || s >= 816);
+      if (street?.width(s, side) > 1.76) continue;
+      // Leave the footpath and drain clear, with occasional gaps at entrances.
+      if (
+        town &&
+        verge[j] < 2 &&
+        (Math.cos(s * 0.146 + side) < -0.08 || (s + side * 4) % 26 < 6)
+      )
+        continue;
+      let meadow = !town && s > 910 && verge[j] < 2;
+      if (meadow) {
+        // Leave both verges clear where two arms of a switchback meet.
+        tmp.set(side * (shoulder(s) + 6), 0, 0).applyMatrix4(base.matrix);
+        for (let offset = -320; offset <= 320; offset += 10) {
+          const station = s + offset;
+          if (Math.abs(offset) < 20 || station < 0 || station > 65000) continue;
+          const dx = at(station, 0) - tmp.x,
+            dz = at(station, 1) - tmp.z;
+          if (dx * dx + dz * dz < 121) {
+            meadow = false;
+            break;
+          }
+        }
+      }
+      if (!town && s > 910) seeds.allow(s, side);
+      plants.add(
+        base.matrix,
+        s,
+        side,
+        shoulder(s) + (town ? 1.83 : 0),
+        town ? Math.max(2, verge[j]) : verge[j],
+        verge[j + 1] * 0.01,
+        meadow ? groundAtBank : null,
+        meadow && base.position.y > 1350 ? clearSlope : null,
+      );
+    }
+  }
+  const bank = bankGeometry();
+  for (let side of [0, -1, 1]) {
+    yield batch;
+    let pos = [],
+      uv = [],
+      indices = [],
+      coordinates = [],
+      writing = [],
+      shoulderColors = side ? [] : null,
+      strip = side ? [3.65, 4.15, 4.82, 5.48, 6.05, 6.57] : [-3.7, 3.7];
+    const begin = start || -32;
+    for (let s = begin; s <= Math.min(start + 160, roadEnd); s += 2) {
+      place(s);
+      for (let j = 0; j < strip.length; j++) {
+        let edge = shoulder(s),
+          x = side
+            ? (edge +
+                (strip[j] - 3.7) *
+                  (0.47 + 0.53 * clamp((s - 770) / 120, 0, 1))) *
+              side
+            : edge * Math.sign(strip[j]),
+          i = pos.length / 3;
+        let offset = Math.max(0, Math.abs(x) - edge - 0.36);
+        let y = side
+          ? -0.035 +
+            offset * (0.065 * Math.cos(s / 41) + 0.04 * rand()) -
+            offset ** 2 * 0.053
+          : 0;
+        tmp.set(x, y, 0).applyMatrix4(base.matrix);
+        if (s > roadEnd - 8)
+          joinTrack(tmp, s, groundAtBank(tmp.x, tmp.z) ?? tmp.y);
+        if (side && j >= 3) {
+          const ground = groundAtBank(tmp.x, tmp.z) ?? tmp.y - 1;
+          const f = (j - 2) / 3;
+          // Drop the grass into the slope, then close any steeper cut in stone.
+          const delta = clamp(ground - 0.28 - tmp.y, -1.25, 0.18);
+          tmp.y += delta * f * f;
+          if (j === strip.length - 1)
+            bank.add(tmp, s === begin, ground, base.matrix.elements);
+        }
+        // Sink the grass verge under the paved ring, leaving the playable
+        // asphalt and its markings at the surveyed elevation.
+        if (
+          side &&
+          roundabout(s) &&
+          Math.hypot(tmp.x - island.x, tmp.z - island.z) < 20
+        )
+          tmp.y -= 0.36;
+        pos.push(tmp.x, tmp.y, tmp.z);
+        // Match the nine-metre terrain projection across the verge seam.
+        if (side) uv.push(tmp.x / 9, tmp.z / 9);
+        else uv.push(strip[j] / 5, s / 5);
+        if (!side) {
+          coordinates.push(x, s);
+          paintCoordinates(writing, s, x);
+        } else {
+          const occlusion = shadeWindow.verge(s, x);
+          shoulderColors.push(
+            1 - 0.52 * occlusion,
+            1 - 0.46 * occlusion,
+            1 - 0.33 * occlusion,
+          );
+        }
+        if (j && s > begin) {
+          let a = i - strip.length;
+          indices.push(a - 1, i - 1, i, a - 1, i, a);
+        }
+      }
+    }
+    yield batch;
+    if (side)
+      plants.groundRoots(side, vergeHeight(pos, strip.length, begin), {
+        pos,
+        columns: strip.length,
+        begin,
+        colors: shoulderColors,
+      });
+    if (side) {
+      yield batch;
+      seeds.scatter(side, begin, strip.length, pos, shoulderColors);
+      batch.grassRows = seeds.rows;
+    }
+    const ribbonMesh = mesh(
+      pos,
+      indices,
+      uv,
+      side ? (dryGrass ?? grass) : asphalt,
+      shoulderColors,
+    );
+    if (!side)
+      ribbonMesh.geometry.setAttribute(
+        "roadPlace",
+        new T.Float32BufferAttribute(coordinates, 2),
+      );
+    if (!side)
+      ribbonMesh.geometry.setAttribute(
+        "chalkPlace",
+        new T.Float32BufferAttribute(writing, 3),
+      );
+    if (!side)
+      batch.roadY = vergeHeight(
+        ribbonMesh.geometry.attributes.position.array,
+        2,
+        begin,
+      );
+    batch.add(ribbonMesh);
+  }
+  yield batch;
+  plants.finish(batch, materials.meadow);
+  bank.finish(batch, soft ? materials.bank : grass);
+  yield batch;
+  // Low detail shares the verge scan. Keep the high-detail transforms
+  // with the prepared segment until it joins the visible terrain.
+  base.position.set(0, 0, 0);
+  base.rotation.set(0, 0, 0);
+  base.updateMatrix();
+  scree(
+    start,
+    groundAtBank,
+    soft,
+    (x, y, z, w, h, d, pitch, yaw, roll, tint) => {
+      if (soft) batch.shape("scan1", tint, x, y, z, w, h, d, pitch, yaw, roll);
+      else
+        (batch.scree ??= []).push([tint, x, y, z, w, h, d, pitch, yaw, roll]);
+    },
+  );
+  const shape = (...a) => batch.shape(...a);
+  function rockScan(k, c, x, y, z, w, h, d, pitch, yaw, roll = 0) {
+    part.position.set(x, y, z);
+    part.scale.set(w, h, d);
+    part.rotation.set(pitch, yaw, roll, "XYZ");
+    part.updateMatrix();
+    if (clearRock(matrix.multiplyMatrices(base.matrix, part.matrix)))
+      batch.addPart(k, c);
+  }
+  for (let s = start; s < Math.min(start + 160, roadEnd); s += 4) {
+    if ((s - start) % 32 === 0) yield batch;
+    place(s);
+
+    for (let side of [-1, 1]) {
+      const id = section(s),
+        index = id + (side > 0 ? 2 : 0);
+      const cover = verge[index],
+        slope = verge[index + 1] * 0.01;
+      const town = verge[id + 5] === 1 && (s < 512 || s >= 816);
+      const edge = shoulder(s);
+      const x = side * (edge - 0.24);
+      const fans = spectatorZone(s);
+      if (fans) {
+        shape("box", black, x, 0.51, 0, 0.08, 1.04, 0.065);
+      } else if (
+        town &&
+        !roundabout(s) &&
+        side === 1 &&
+        s % 36 === 0 &&
+        s >= 960
+      ) {
+        const u = edge + 0.78;
+        shape("box", 0x343a40, u, 2.79, 0, 0.103, 5.52, 0.103);
+        shape("box", 0x272c31, u, 0.38, 0, 0.196, 0.7, 0.196);
+        shape(
+          "box",
+          0x343a40,
+          u - 0.46,
+          5.56,
+          0,
+          0.071,
+          1.11,
+          0.071,
+          0,
+          0,
+          1.41,
+        );
+        shape("box", 0x242d32, u - 1.07, 5.67, 0, 0.59, 0.112, 0.27);
+        shape("box", 0xeee4bc, u - 1.07, 5.605, 0, 0.46, 0.034, 0.216);
+      } else if (
+        (!town || (side === -1 && s >= 460 && s < 904)) &&
+        slope < -0.17
+      ) {
+        shape(
+          "box",
+          0x868988,
+          side * (edge + 0.265),
+          0.3,
+          -0.065,
+          0.099,
+          0.93,
+          0.128,
+        );
+        if (s % 12 === 0) {
+          shape(
+            "box",
+            0x282d32,
+            side * (edge + 0.113),
+            0.731,
+            -0.05,
+            0.095,
+            0.19,
+            0.035,
+          );
+          shape(
+            "box",
+            side === 1 ? 0xfff5dd : 0xe29142,
+            side * (edge + 0.113),
+            0.739,
+            -0.027,
+            0.062,
+            0.125,
+            0.015,
+          );
+        }
+      } else if (!town && s % 40 === 0 && slope < 0.08) {
+        shape("bar", white, x + side * 0.81, 0.43, 0, 0.095, 0.94, 0.095);
+        shape("bar", 0xc22514, x + side * 0.81, 0.75, 0, 0.098, 0.15, 0.098);
+      }
+      // Low hedgerows behind the left rail along the exposed cutting.
+      if (side === -1 && s >= 510 && s < 810) {
+        const brush = 0.5 + 0.5 * Math.sin(s * 0.073);
+        for (let j = 0; j < 2; j++) {
+          const span = 2.9 + brush * 1.6 + 0.45 * Math.cos(s * 3 + j);
+          shape(
+            "leaf" + (2 + ((s / 4 + j) % 2)),
+            j ? 0x847f68 : 0x959b72,
+            -edge - 1.65 - 0.54 * j,
+            -0.63 + brush * 0.75,
+            -j * 1.95,
+            span,
+            2.25 + brush * 1.25,
+            1,
+            0,
+            1.34 + 0.48 * Math.sin(s + j),
+          );
+        }
+      }
+      const tree = treeAt(s, side, surface);
+      if (tree) {
+        const { x, y, z, kind, width, height, turn, flip, light, warmth } =
+          tree;
+        // Upright trunks follow the terrain rather than the road grade.
+        base.position.set(x, y, z);
+        base.rotation.set(0, 0, 0);
+        base.updateMatrix();
+        if (geo["crown" + kind]) {
+          color.setRGB(
+            light * (0.78 + 0.24 * warmth),
+            light,
+            light * (0.95 - 0.23 * warmth),
+          );
+          shape(
+            "crown" + kind,
+            color.getHex(),
+            0,
+            0,
+            0,
+            width,
+            height,
+            width,
+            0,
+            turn + (flip < 0 ? Math.PI : 0),
+          );
+        } else
+          for (const angle of [turn, turn + Math.PI / 2]) {
+            color.setRGB(
+              light * (0.78 + 0.24 * warmth),
+              light,
+              light * (0.95 - 0.23 * warmth),
+            );
+            shape(
+              "leaf" + kind,
+              color.getHex(),
+              0,
+              height * 0.5,
+              0,
+              width * flip,
+              height,
+              1,
+              0,
+              angle,
+            );
+          }
+        place(s);
+      }
+      if (!town && s >= 910) {
+        if (slope > 0.19 && !fans && cover < 2 && rand() > 0.15) {
+          const size = Math.min(3.8, 0.6 + slope * 5.4);
+          // Long exposures of rock alternate with turf and loose scree.
+          // Preserve the random stream used by other objects in the chunk.
+          const seam = Math.sin(s * 0.097 + side) + 0.65 * Math.sin(s * 0.253);
+          const exposure = clamp(
+            0.48 + 0.42 * seam + 0.32 * (rand() - 0.5),
+            0.1,
+            1,
+          );
+          const kind = Math.floor(rand() * 3);
+          const offset = 3.54 + rand() * 0.93;
+          const width = 0.83 + rand() * 0.82;
+          const length = 1.31 + rand() * 1.54;
+          const pitch = 0.52 * (rand() - 0.5);
+          const yaw = rand() * 0.84 - 0.42 + (s % 8 ? PI : 0);
+          const roll = -side * (0.08 + rand() * 0.23);
+          if (exposure > 0.21)
+            rockScan(
+              "scan" + kind,
+              exposure > 0.65 ? 0xd9e0e6 : 0xbcc5b3,
+              side * (edge + offset),
+              -0.36,
+              pitch * 3.8,
+              width * (0.58 + 0.42 * exposure),
+              Math.min(size * (0.18 + 0.67 * exposure), width * 1.17),
+              length * (0.46 + 0.54 * exposure),
+              pitch,
+              yaw,
+              roll,
+            );
+        }
+        if (!fans && rand() < 0.46) {
+          const size = 0.18 + rand() * 0.64;
+          rockScan(
+            "scan" + Math.floor(rand() * 3),
+            0xe4e4d8,
+            side * (edge + size + 0.35 + rand() * 1.2),
+            -0.14,
+            rand() * 2,
+            size,
+            size * 0.78,
+            size * 1.24,
+            rand() * 0.24,
+            rand() * 3,
+          );
+        }
+      }
+    }
+    if ([15000, 37000, 64000, 65000].includes(s)) {
+      const red = s === 64000,
+        accent = red ? 0xd21c32 : yellow;
+      const w = 2 * shoulder(s) + 0.4;
+      for (const side of [-1, 1]) {
+        const x = (side * w) / 2;
+        shape("box", black, x, 2.2, 0, 0.56, 4.5, 0.7);
+        shape("box", accent, x, 2.35, 0.36, 0.46, 3, 0.04);
+        shape(
+          "banner",
+          white,
+          x,
+          2.35,
+          0.395,
+          2.86,
+          0.45,
+          1,
+          0,
+          0,
+          (side * PI) / 2,
+        );
+        for (let j = 0; j < 3; j++)
+          shape("box", white, x, 0.24 + j * 0.19, 0.37, 0.48, 0.09, 0.025);
+      }
+      shape("box", black, 0, 4.4, 0, w + 0.58, 1.42, 0.73);
+      shape("gate" + s, white, 0, 4.4, 0.38, w + 0.5, 1.31, 1);
+      if (s === 65000) {
+        for (let i = 0; i < 36; i++) {
+          const pitch = (w + 0.5) / 36;
+          shape(
+            "box",
+            i % 2 ? white : black,
+            (i - 17.5) * pitch,
+            3.66,
+            0.33,
+            pitch,
+            0.15,
+            0.1,
+          );
+        }
+        for (const side of [-1, 1]) {
+          const x = side * w * 0.5;
+          shape("box", black, x, 5.31, 0, 0.42, 0.49, 0.39);
+          shape("ball", 0xfb4836, x, 5.34, 0.2, 0.11, 0.11, 0.06);
+        }
+      }
+      if (red) {
+        for (let j = 0; j < 10; j++)
+          shape(
+            "box",
+            accent,
+            0,
+            3.65 - j * 0.088,
+            0,
+            1 - 0.096 * j,
+            0.093,
+            0.08,
+          );
+      } else {
+        shape("box", white, 0, 0.015, 0, w - 0.55, 0.021, 0.48);
+        shape("box", black, 0, 0.029, 0, w - 0.55, 0.012, 0.06);
+      }
+    }
+    if (
+      s % 1000 === 0 &&
+      ((s >= 1000 && s < 15000) ||
+        (s >= 29000 && s < 37000) ||
+        (s >= 49000 && s < 64000))
+    ) {
+      const summit = s < 15000 ? 15000 : s < 37000 ? 37000 : 65000;
+      const key = climbBoard(geo, s, summit, at(s), at(s + 1000) - at(s));
+      const x = shoulder(s) + 0.18;
+      shape("bar", 0xbdbfb9, x, 1.13, 0, 0.048, 2.38, 0.048);
+      shape("box", black, x, 2.31, 0, 0.8, 1.06, 0.085);
+      shape(key, white, x, 2.31, 0.05, 0.765, 1.02, 1);
+    }
+    const remaining = (s < 15000 ? 15000 : s < 37000 ? 37000 : 65000) - s;
+    if (
+      [5000, 3000, 1000, 500, 300, 200, 100].includes(remaining) &&
+      s !== 64000
+    ) {
+      for (const side of [-1, 1]) {
+        if (side === 1 && remaining >= 1000) continue;
+        const x = side * (shoulder(s) - 0.12);
+        shape("bar", black, x, 1.23, 0, 0.05, 2.5, 0.05);
+        shape("box", black, x, 2.55, 0, 1.05, 0.79, 0.1);
+        shape("sign" + remaining, white, x, 2.55, 0.062, 1, 0.75, 1);
+      }
+    }
+  }
+  if (start === 0) {
+    for (const [i, slot] of frontGrid.entries()) {
+      place(slot.s + 0.93, slot.x);
+      const ink = i === 0 ? 0xffca22 : 0xe7e3d6;
+      shape("box", ink, 0, 0.012, 0, 0.83, 0.006, 0.075);
+      for (const side of [-1, 1])
+        shape("box", ink, 0.38 * side, 0.012, 0.21, 0.07, 0.006, 0.42);
+    }
+    place(10.8);
+    shape("box", white, 0, 0.014, 0, 6.76, 0.006, 0.18);
+  }
+  if (start === 16000) resort(batch, base, asphalt, dryGrass ?? grass, soft);
+  yield batch;
+  batch.road = batch.children.find((m) => m.material === asphalt);
+  batch.renderOrder = -2;
+  batch.finish();
+  return batch;
+}
+export async function create(mode = "auto", initial = 0, progress) {
+  makeChalk();
+  const canvas = document.createElement("canvas");
+  const probe = document.createElement("canvas").getContext("webgl2");
+  const debug = probe?.getExtension("WEBGL_debug_renderer_info");
+  const software =
+    debug &&
+    /swiftshader|llvmpipe/i.test(
+      probe.getParameter(debug.UNMASKED_RENDERER_WEBGL),
+    );
+  soft =
+    mode === "performance" ||
+    (mode !== "high" && (software || (navigator.deviceMemory || 8) <= 4));
+  probe?.getExtension("WEBGL_lose_context")?.loseContext();
+  canvas.dataset.quality = soft ? "Performance" : "High detail";
+  const ctx = canvas.getContext("webgl2", {
+    antialias: !soft,
+    powerPreference: "high-performance",
+  });
+  if (!ctx) throw new Error("WebGL 2 required");
+  const renderer = new T.WebGLRenderer({ canvas, context: ctx });
+  document.body.prepend(renderer.domElement);
+  const scene = new T.Scene(),
+    cam = new T.PerspectiveCamera(58, 1, 0.09, 13400),
+    bikes = new Batch(1700);
+  bikes.renderOrder = -4;
+  scene.fog = new T.FogExp2(0xf0e6d7, 0.00018);
+  const baseMaps = Promise.all([
+    texture("grass_path_2"),
+    texture("rocky_terrain_02"),
+    stageTexture("sky", soft),
+  ]).then(([turf, stone, clouds]) => {
+    grass.map = turf;
+    rock.map = stone;
+    return clouds;
+  });
+  const photos = photoStart(scene, soft, initial);
+  const landscape = new T.Group();
+  landscape.renderOrder = 0;
+  scene.add(landscape);
+  scene.add(new T.HemisphereLight(0xcbdfff, 0xffdbba, 1.49), bikes);
+  const sun = new T.DirectionalLight(0xffe3bd, 3.52);
+  sun.position.set(...sunVector);
+  scene.add(sun);
+
+  if (soft) {
+    geo.ball = new T.SphereGeometry(1, 6, 3);
+    geo.bar = new T.CylinderGeometry(1, 1, 1, 5, 1, true);
+    geo.wheel = new T.TorusGeometry(0.317, 0.027, 4, 15).rotateY(PI / 2);
+  }
+  if (!soft) {
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = T.PCFShadowMap;
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(1024, 1024);
+    Object.assign(sun.shadow.camera, {
+      left: -16,
+      right: 16,
+      top: 16,
+      bottom: -16,
+      near: 0.5,
+      far: 75,
+    });
+    sun.shadow.camera.updateProjectionMatrix();
+    sun.shadow.normalBias = 0.028;
+    sun.shadow.bias = -0.00028;
+    scene.add(sun.target);
+  }
+  const shadeData = loadCanopy();
+  const stages = [
+    localTerrain(landscape, shadeData),
+    granite(geo, materials, soft),
+    mountains(landscape, baseMaps),
+    assets(renderer, geo, asphalt, soft),
+    photos.ready,
+    shadeData,
+  ];
+  let ready = 0;
+  progress?.(ready, stages.length);
+  const [ground, , ridges, , , canopy] = await Promise.all(
+    stages.map(async (task) => {
+      const result = await task;
+      progress?.(++ready, stages.length);
+      return result;
+    }),
+  );
+  const clouds = await baseMaps;
+  clouds.wrapS = T.RepeatWrapping;
+  const sky = new T.Mesh(
+    new T.SphereGeometry(11300, soft ? 32 : 64, soft ? 16 : 32),
+    skyMaterial(clouds),
+  );
+  sky.renderOrder = 5;
+  landscape.add(sky);
+  shadeWindow = canopyWindow(
+    canopy?.bits,
+    renderer.capabilities.maxTextureSize,
+  );
+  if (soft) {
+    for (const m of [
+      materials.leaf0,
+      materials.wall,
+      materials.jersey,
+      materials.number,
+    ])
+      m.map.anisotropy = 1;
+    asphalt.map.anisotropy = software ? 1 : 2;
+    dryRoad = ribbon(asphalt.map, true, false, shadeWindow.map);
+    dryGrass = ribbon(grass.map, false, rock.map);
+    for (const key of ["arm", "cuff", "sleeve"]) {
+      const old = geo[key];
+      if (old?.parameters.points) {
+        const profile = old.parameters.points;
+        const sampled =
+          profile.length > 4
+            ? profile.filter((_, i) => i % 2 === 0 || i === profile.length - 1)
+            : profile;
+        geo[key] = new T.LatheGeometry(sampled, key === "sleeve" ? 10 : 6);
+      }
+    }
+  }
+  // Soften the wrist transition into the glove and the inner elbow.
+  const armPos = geo.arm.attributes.position;
+  const tones = new Float32Array(armPos.count * 3);
+  for (let i = 0; i < armPos.count; i++) {
+    const h = armPos.getY(i) + 0.5;
+    const value = 0.66 + 0.4 * Math.sin(Math.PI * (0.12 + 0.88 * h));
+    tones.fill(value, i * 3, i * 3 + 3);
+  }
+  geo.arm.setAttribute("color", new T.BufferAttribute(tones, 3));
+  materials.arm = new T.MeshLambertMaterial({ vertexColors: true });
+  sleeves(geo, soft);
+  raceKit(geo, materials, soft);
+  gelPacket(geo, materials);
+  bibPanel(geo, materials, soft, teams, atlas);
+  packShoe(geo, materials, soft);
+  const legs = legSurface(soft);
+  const visibleRiders = [];
+  const viewVolume = new T.Frustum(),
+    lightHits = new Uint8Array(176);
+  const riderBounds = new T.Sphere(new V(), 1.9);
+  const selectBike = bikeSelection();
+  const detailRange = soft ? 4.35 : 9;
+  const selectDetail = detailSelection(legs.rivals, detailRange);
+  const projected = riderProjection();
+  const projectionView = new T.Matrix4();
+  const arms = armSurface(soft, 2 * (legs.rivals + 1));
+  limbFinish(legs.mesh, climate);
+  limbFinish(arms.mesh, climate);
+  scene.add(legs.mesh, arms.mesh);
+  bikes.spokes = spokeLayer(soft);
+  scene.add(bikes.spokes.mesh);
+  buildBike(geo, materials, soft);
+  frameFinish(materials, clouds, climate);
+  equipment(geo, materials, soft);
+  bunchKit(geo, materials, soft);
+  if (!soft) kitDepth(geo);
+  // Only the close jerseys get per-fragment sheen. The bunch keeps the
+  // cheaper atlas shader it captured before the material was wrapped.
+  for (const piece of [materials.jersey, materials.sleeve, materials.bibPanel])
+    fabricFinish(piece, climate);
+  if (soft) {
+    geo.distantBall = new T.SphereGeometry(1, 5, 3);
+    geo.distantWheel = new T.TorusGeometry(0.317, 0.028, 3, 9).rotateY(PI / 2);
+  }
+  for (const m of [materials.fans, materials.supporters, materials.railfans])
+    if (m) m.userData.cheerDepth = crowdMaterial(m);
+  materials.grove = materials.leaf0.clone();
+  materials.grove.vertexColors = true;
+  groveEdges(materials.grove);
+  const trails = snowTracks();
+  surfaces(asphalt, grass, rock, materials, clouds, true, trails);
+  if (canopy?.bits) {
+    bikes.lighting = riderLight(shadeWindow.map, soft);
+    bikes.riderPaint = paint.clone();
+    bikes.lighting.attach(legs.mesh.material);
+    bikes.lighting.attach(arms.mesh.material);
+  }
+  const shadows = soft ? riderShadows(sunVector) : null;
+  if (shadows) {
+    shadows.receive(dryRoad);
+    shadows.receive(asphalt);
+  }
+  const wet = reflections(soft);
+  wet.receive(asphalt);
+  const mist = spray(scene),
+    finishFrame = lens(renderer, soft);
+  let previousWeather = -1;
+  const chunks = new Map(),
+    budget = resolutionBudget(soft, software);
+  function release(g) {
+    for (const m of g.children) {
+      if (m.isInstancedMesh) m.dispose();
+      else m.geometry.dispose();
+    }
+  }
+  bikes.roadSections = chunks;
+  bikes.tracks = new Float64Array(176 * 6);
+  const ahead = roadAhead(segment, release);
+  const blades = closeGrass(soft);
+  scene.add(blades.mesh);
+  // One colour pass and one shadow pass across all four active sections.
+  const rails = barrier(
+    (s) => {
+      place(s);
+      return base.matrix;
+    },
+    shoulder,
+    roadEnd,
+  );
+  scene.add(rails);
+  let rail;
+  if (materials.railfans) {
+    const fans = railGroup(
+      materials.railfans,
+      (s) => {
+        place(s);
+        return base.matrix;
+      },
+      shoulder,
+    );
+    for (let s = -16; s < roadEnd; s += 8) {
+      if (s >= 0 && !spectatorZone(s)) continue;
+      const turn = angle(direction(s + 18) - direction(s - 10));
+      for (const side of [-1, 1]) if (side * turn >= -0.38) fans.add(s, side);
+    }
+    rail = fans.finish();
+    if (rail) {
+      rail.castShadow = !soft;
+      scene.add(rail);
+    }
+  }
+  const stones = soft ? null : new Batch(650);
+  if (stones) scene.add(stones);
+  let stoneSection = -1;
+  const track = trackingCamera();
+  const chasePoint = new V();
+  // Resizing the drawing buffer clears the canvas. Keep the last frame
+  // visible while paused and apply new dimensions on the next draw.
+  let viewportWidth, viewportHeight, viewportScale;
+  function resize() {
+    if (
+      viewportWidth === innerWidth &&
+      viewportHeight === innerHeight &&
+      viewportScale === devicePixelRatio
+    )
+      return;
+    viewportWidth = innerWidth;
+    viewportHeight = innerHeight;
+    viewportScale = devicePixelRatio;
+    cam.aspect = innerWidth / innerHeight;
+    cam.updateProjectionMatrix();
+    renderer.setDrawingBufferSize(
+      innerWidth,
+      innerHeight,
+      budget.reset(innerWidth, innerHeight, devicePixelRatio),
+    );
+  }
+  let yaw = null,
+    bank = 0,
+    close = 0,
+    pressure = 0,
+    wide = 0,
+    checkSide = 1,
+    fov = cam.fov;
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+  draw.sampleSnow = trails.update;
+  return draw;
+  function draw(race, dt, adaptive = true, targetId = race.bridgeId) {
+    resize();
+    trails.update(race);
+    passing.value = race.p.s;
+    animate.value = reduced.matches ? 0 : 1;
+    courseWind.value = race.wind ?? 0;
+    if (!reduced.matches) flagClock.value += Math.min(0.1, dt);
+    const p = race.p,
+      s = (focus = p.s),
+      n = Math.floor(s / 160);
+    const rear = !!race.rear,
+      sense = rear ? -1 : 1;
+    if (Math.abs(checkTurn) < 0.01) checkSide = p.x < 0 ? -1 : 1;
+    checkTurn +=
+      ((rear ? checkSide : 0) - checkTurn) * (1 - Math.exp(-dt * 11));
+    shadeWindow.update(n);
+    bikes.lighting?.update(s, race.weather);
+    ground(at(s, 0), at(s, 1));
+    // The regional survey and street panorama already cover the grid.
+    // Start detailed imagery during the countdown, after the first frame.
+    if (!(race.countdown > 2.4 && s < 20 && !race.weather && !rear)) {
+      ridges.update(at(s, 0), dt);
+      ridges.valley.update(at(s, 0), at(s, 1), dt);
+    }
+    for (let [k, g] of chunks)
+      if (k < n - 1 || k > n + 2) {
+        scene.remove(g);
+        chunks.delete(k);
+        release(g);
+      }
+    for (let k = Math.max(n - 1, 0); k <= Math.min(n + 2, 406); k++)
+      if (!chunks.has(k)) {
+        let g = ahead.take(k);
+        scene.add(g);
+        chunks.set(k, g);
+      }
+    ahead.prepare(n + 3 <= 406 ? n + 3 : -1);
+    if (stones && stoneSection !== n) {
+      stoneSection = n;
+      stones.reset();
+      base.position.set(0, 0, 0);
+      base.rotation.set(0, 0, 0);
+      base.updateMatrix();
+      for (const g of chunks.values())
+        if (g.scree) for (const args of g.scree) stones.shape("scree", ...args);
+      stones.finish();
+      stones.visible = !!stones.parts.scree?.count;
+    }
+    rail?.updateCrowd(s);
+    rails.updateRange(s);
+    blades.update(chunks, s, rear);
+    for (const g of chunks.values()) g.updatePlants?.(s, rear);
+    for (let [k, g] of chunks)
+      for (let m of g.children)
+        if (m.isInstancedMesh) {
+          m.visible =
+            k * 160 - s < (soft ? 95 : 210) && s - k * 160 < (rear ? 320 : 170);
+          m.castShadow = k * 160 - s < 29;
+        } else if (m.updateCrowd) {
+          m.updateCrowd(s);
+        } else if (m.material === materials.paving) {
+          m.visible =
+            k * 160 - s < (soft ? 88 : 155) && s - k * 160 < (rear ? 320 : 176);
+        } else if (
+          m.material === materials.wall ||
+          m.material === materials.slate
+        ) {
+          m.visible = k * 160 - s < (soft ? 175 : 320);
+          m.castShadow = k * 160 - s < 52 && s - k * 160 < 212;
+        }
+    // Follow the line actually being ridden, including thumb drags and
+    // wheel changes. Holding a key against a barrier leaves the gaze ahead.
+    const glance = clamp(-(p.crossSpeed || 0) * 0.062, -0.1, 0.1);
+    steerLean += (glance - steerLean) * (1 - Math.exp(-dt * 8));
+    bikes.reset();
+    bikes.spokes.reset(race.time);
+    if (race.weather) bikes.tracks.fill(NaN);
+    legs.reset();
+    arms.reset();
+    const halfView = Math.tan((cam.fov * PI) / 360) * cam.aspect;
+    const forward = direction(s + 1.4),
+      sin = Math.sin(forward),
+      cos = Math.cos(forward);
+    const px = at(s, 0) + p.x * cos,
+      pz = at(s, 1) - p.x * sin;
+    const wanted = direction(s);
+    const lean = Math.atan(rollBend(s, p.x, p.v, p.id) * p.v * p.v / 9.81);
+    const speed = clamp((p.v - 6) / 17, 0, 1);
+    bank +=
+      (clamp(lean * 0.04, -0.02, 0.02) - bank) *
+      (1 - Math.exp(-dt * 6));
+    const smooth = yaw === null ? 1 : 1 - Math.exp(-dt * 5);
+    close += ((race.camera === "shoulder" ? 1 : 0) - close) * smooth;
+    wide += ((race.camera === "pack" ? 1 : 0) - wide) * smooth;
+    fov +=
+      ((cam.aspect < 1 ? 70 : 54) + speed * 6 + wide * 4 - fov) *
+      (1 - Math.exp(-dt * 4));
+    if (Math.abs(cam.fov - fov) > 0.04) {
+      cam.fov = fov;
+      cam.updateProjectionMatrix();
+    }
+    yaw = chaseHeading(yaw, wanted, dt);
+    place(s, p.x);
+    const portrait = cam.aspect < 1;
+    const back =
+      (portrait ? 3.86 : 3.27) - close * (portrait ? 0.89 : 0.82) + wide * 1.25;
+    const blocked = close > 0.01 ? shoulderClearance(p, race.group) : 0;
+    pressure +=
+      (blocked - pressure) * (1 - Math.exp(-dt * (blocked > pressure ? 9 : 3)));
+    // Keep the rider in view near the outside rail and during a close pass.
+    const offset =
+      close *
+      (1 - 0.78 * pressure) *
+      Math.min(portrait ? 0.61 : 1.28, Math.max(0, shoulder(s) - p.x - 0.55));
+    const look = Math.atan2(offset, back) * (portrait ? 0.8 : 0.55);
+    const height = 1.93 - close * (0.49 - 0.24 * pressure) + wide * 0.86;
+    cam.position
+      .copy(base.position)
+      .add(
+        new V(
+          Math.sin(yaw) * back + Math.cos(yaw) * offset,
+          height -
+            roadSlope(s) * back -
+            (0.32 - 0.09 * close) * speed +
+            0.004 * (p.drive ?? 1) * Math.sin(p.phase * 2),
+          Math.cos(yaw) * back - Math.sin(yaw) * offset,
+        ),
+      );
+    cam.rotation.set(
+      Math.atan(roadSlope(s)) -
+        (cam.aspect < 1 ? 0.284 : 0.156) +
+        0.069 * speed -
+        wide * 0.089 -
+        close * (portrait ? -0.023 : 0.031) -
+        close * pressure * 0.065,
+      yaw + look + chaseAim(lean, p.bank + (p.windLean || 0), back),
+      bank,
+      "YXZ",
+    );
+    const trackSide = track(cam, race, dt);
+    if (rear) {
+      // Cut directly to a leading camera. Keep tracking the forward
+      // rig above so releasing the button restores the current line.
+      const front = portrait ? 4.25 : 3.18;
+      const lateral = -checkSide * (portrait ? 0.81 : 1.43);
+      cam.position
+        .copy(base.position)
+        .add(
+          tmp.set(
+            -Math.sin(yaw) * front + Math.cos(yaw) * lateral,
+            1.69 + roadSlope(s) * front,
+            -Math.cos(yaw) * front - Math.sin(yaw) * lateral,
+          ),
+        );
+      cam.rotation.set(
+        -Math.atan(roadSlope(s)) - (portrait ? 0.187 : 0.132),
+        yaw + PI - Math.atan2(lateral, front) * 0.62,
+        -bank,
+        "YXZ",
+      );
+    }
+    if (!soft) {
+      sun.target.position.copy(base.position);
+      sun.position.copy(base.position).add(tmp.set(...sunVector));
+    }
+    cam.updateMatrixWorld();
+    viewVolume.setFromProjectionMatrix(
+      projectionView.multiplyMatrices(
+        cam.projectionMatrix,
+        cam.matrixWorldInverse,
+      ),
+    );
+    let lightVolume = null;
+    if (!soft) {
+      sun.updateMatrixWorld();
+      sun.target.updateMatrixWorld();
+      sun.shadow.updateMatrices(sun);
+      lightVolume = sun.shadow.getFrustum();
+    }
+    for (const g of chunks.values())
+      for (const m of g.children)
+        if (m.visible && m.selectRocks)
+          m.selectRocks(viewVolume, m.castShadow ? lightVolume : null);
+    if (stones?.visible)
+      stones.parts.scree.selectRocks(viewVolume, lightVolume);
+    const exchange = handoff(race);
+    // On the first frame of a restored race the field is in bib order.
+    // Reserve the nearest helper's model before the crowd uses the leg pool.
+    let marked = null;
+    visibleRiders.length = 0;
+    if (exchange) {
+      visibleRiders.push(exchange.helper);
+      projected.bike[exchange.helper.id] = 0;
+      lightHits[exchange.helper.id] = 1;
+    }
+    for (let i = race.group.length - 1; i >= 0; i--) {
+      let r = race.group[rear ? race.group.length - 1 - i : i];
+      const gap = sense * (r.s - s);
+      if (r === exchange?.helper) continue;
+      if (
+        gap >= (rear ? -0.25 : trackSide ? -10 : -1.35) &&
+        gap < (rear ? 155 : 170) &&
+        r.s >= (rear ? -29 : 0) &&
+        (!r.finish || r === p)
+      ) {
+        if (r !== p && (!trackSide || gap > 12)) {
+          const dx = at(r.s, 0) + r.x * cos - px,
+            dz = at(r.s, 1) - r.x * sin - pz;
+          const depth = 4 - sense * (dx * sin + dz * cos);
+          if (
+            depth < -1 ||
+            Math.abs(dx * cos - dz * sin) > 2 + depth * (halfView + 0.16)
+          )
+            continue;
+        }
+        const d = direction(r.s);
+        riderBounds.center.set(
+          at(r.s, 0) + r.x * Math.cos(d),
+          at(r.s) + 0.8,
+          at(r.s, 1) - r.x * Math.sin(d),
+        );
+        lightHits[r.id] = lightVolume?.intersectsSphere(riderBounds) ? 1 : 0;
+        if (
+          (gap > 16 || (trackSide && gap < -1.35)) &&
+          !lightHits[r.id] &&
+          !viewVolume.intersectsSphere(riderBounds)
+        )
+          continue;
+        if (r !== p && gap < detailRange + 0.65)
+          projected.project(
+            r.id,
+            riderBounds.center,
+            projectionView,
+            cam.projectionMatrix,
+          );
+        if (r.id === targetId) marked = r;
+        visibleRiders.push(r);
+      }
+    }
+    nearest(visibleRiders, p, sense, exchange?.helper);
+    if (marked && !visibleRiders.includes(marked)) marked = null;
+    const selected = selectDetail(
+      visibleRiders,
+      p,
+      exchange?.helper,
+      rear ? -checkSide : trackSide || (race.camera === "shoulder" ? 1 : 0),
+      cam.aspect,
+      sense,
+      projected,
+    );
+    bikes.closeBike = selectBike(
+      visibleRiders,
+      p,
+      sense,
+      rear ? -checkSide : trackSide || (race.camera === "shoulder" ? 1 : 0),
+      selected,
+      projected,
+    );
+    bikes.mirror = race.weather === 1 ? wet.batch : null;
+    bikes.mirror?.reset(cam);
+    if (shadows) shadows.batch.reset(px, at(s), pz);
+    for (const r of visibleRiders) {
+      bikes.inSun = lightHits[r.id];
+      const cast = shadows && Math.abs(r.s - s) < 16 ? shadows.batch : null;
+      rider(bikes, r, race, legs, arms, exchange, selected[r.id], cast);
+    }
+    if (shadows) shadows.render(renderer);
+    if (bikes.mirror) wet.render(renderer, cam);
+    bikes.finish();
+    bikes.spokes.finish();
+    legs.finish();
+    arms.finish();
+    const weather = race.weather || 0;
+    if (weather !== previousWeather) {
+      previousWeather = climate.value = weather;
+      sun.color.set(weather ? 0xe8f5ff : 0xffe3bd);
+      sun.intensity = [3.52, 1.48, 1.96][weather];
+      scene.fog.density = [0.00018, 0.0016, 0.0032][weather];
+      scene.fog.color.set(weather ? 0xbccbd8 : 0xf0e6d7);
+      asphalt.specular.set(weather ? 0x989da0 : 0x34302e);
+      asphalt.shininess = weather ? 52 : 11;
+    }
+    if (soft)
+      for (const g of chunks.values()) {
+        const strip = g.road;
+        strip.material = weather ? asphalt : dryRoad;
+      }
+    mist(race, bikes.tracks);
+    const backdrop = photos(weather ? 901 : s, cam, rear || !!trackSide);
+    // A building already in the photograph must not be drawn a second time.
+    if (s < 960)
+      for (const [k, g] of chunks)
+        if (k < 6)
+          for (const m of g.children) {
+            if (m.material === materials.wall || m.material === materials.slate)
+              m.visible = m.visible && !backdrop;
+          }
+    // The blended panoramas need the landscape as their underlay.
+    landscape.renderOrder = !rear && !weather && s < 900 ? -7 : 0;
+    sky.position.copy(cam.position);
+    const next = adaptive && budget.sample(dt);
+    if (next) renderer.setDrawingBufferSize(innerWidth, innerHeight, next);
+    renderer.render(scene, cam);
+    finishFrame(speed, trackSide ? cam : null, sin, cos, roadSlope(s));
+    // Use the final banked camera so the pursuit marker follows the same
+    // rider through camera changes and adaptive render resolution.
+    if (marked) {
+      place(marked.s, marked.x);
+      chasePoint.copy(base.position);
+      chasePoint.y += 1.86;
+      chasePoint.project(cam);
+      if (
+        Math.abs(chasePoint.z) < 1 &&
+        Math.abs(chasePoint.x) < 0.93 &&
+        Math.abs(chasePoint.y) < 0.85
+      )
+        return chasePoint;
+    }
+  }
+}

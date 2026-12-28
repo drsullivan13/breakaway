@@ -1,0 +1,77 @@
+import {
+  angle,
+  bendLimit,
+  direction,
+  grade,
+  length,
+  roadBend,
+  roadGrip,
+  roundabout,
+} from "./race.js";
+
+// Collect sustained curvature of one sign. Brief changes in the surveyed
+// radius within a hairpin belong to the same turn. A reversal starts a new one.
+export const corners = [];
+let turn;
+function finish() {
+  if (!turn) return;
+  const { apex, start, end, peak, angle } = turn;
+  if (
+    peak >= 0.032 &&
+    angle >= (roundabout(apex) ? 0.35 : 0.48) &&
+    (grade(apex) < -0.018 || roundabout(apex))
+  ) {
+    corners.push({
+      apex,
+      start: Math.max(0, start - 5),
+      end: end + 5,
+      side: turn.side,
+      hairpin: angle > 2.12,
+    });
+  }
+  turn = null;
+}
+for (let s = 5; s < length; s += 5) {
+  const k = roadBend(s),
+    side = k > 0 ? "left" : "right";
+  if (Math.abs(k) < 0.017) continue;
+  if (turn && (side !== turn.side || s - turn.end > 15)) finish();
+  if (!turn) turn = { start: s, peak: 0, angle: 0, side };
+  turn.end = s;
+  turn.angle += Math.abs(angle(direction(s + 2.5) - direction(s - 2.5)));
+  if (Math.abs(k) > turn.peak) {
+    turn.peak = Math.abs(k);
+    turn.apex = s;
+  }
+}
+finish();
+
+// Pure lookup so a jump in race time, a saved game or a change of weather
+// never replays a stale warning. Distances are in stage metres.
+export function turnGuide(r) {
+  const { s, x, v, finish } = r.p;
+  if (finish || r.rear) return null;
+  const bend = corners.find((c) => c.apex + 4 >= s);
+  if (!bend || bend.apex > r.practiceEnd) return null;
+  const distance = bend.apex - s;
+  if (distance > 150) return null;
+  const grip = roadGrip(r.weather),
+    target = grip * bendLimit(bend.apex, x);
+  const approach = grip * bendLimit(Math.min(bend.apex, s + v * 1.2), x);
+  const phase =
+    distance <= 4
+      ? "Apex"
+      : r.braking > 0.15
+        ? "Braking"
+        : v > target + 0.6 && v >= approach - 0.25
+          ? "Ease off"
+          : bend.hairpin
+            ? "Hairpin"
+            : "Bend";
+  return {
+    bend,
+    phase,
+    metres: distance <= 4 ? 0 : Math.max(5, Math.round(distance / 5) * 5),
+    speed: Math.round(target * 3.6),
+  };
+}

@@ -1,0 +1,114 @@
+import { chromium } from "playwright-core";
+import assert from "node:assert/strict";
+const browser = await chromium.launch({
+  executablePath: "/usr/bin/chromium",
+  args: ["--no-sandbox", "--enable-unsafe-swiftshader"],
+});
+try {
+  const desktop = !!process.env.DESKTOP;
+  const page = await browser.newPage({
+    viewport: desktop
+      ? { width: 1280, height: 800 }
+      : { width: 390, height: 844 },
+    hasTouch: !desktop,
+    isMobile: !desktop,
+  });
+  page.setDefaultTimeout(120000);
+  const base = process.argv[2] || "http://localhost:3000";
+  if (process.env.MBPS) {
+    const session = await page.context().newCDPSession(page);
+    await session.send("Network.enable");
+    await session.send("Network.emulateNetworkConditions", {
+      offline: false,
+      latency: 60,
+      downloadThroughput: Number(process.env.MBPS) * 125000,
+      uploadThroughput: 375000,
+    });
+  }
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  page.on("console", (m) => {
+    if (m.type() === "error") errors.push(m.text().slice(0, 500));
+  });
+  await page.addInitScript(() => {
+    performance.setResourceTimingBufferSize(500);
+    const ready = new MutationObserver(() => {
+      const hud = document.getElementById("hud");
+      if (hud && !hud.hidden) {
+        window.raceVisible = performance.now();
+        ready.disconnect();
+      }
+    });
+    ready.observe(document, {
+      attributes: true,
+      subtree: true,
+      attributeFilter: ["hidden"],
+    });
+  });
+  await page.goto(base);
+  await page.waitForSelector("#profile svg");
+  await page.waitForLoadState("networkidle");
+  await page.evaluate(() => {
+    window.tap = performance.now();
+    document.querySelector("#start").click();
+  });
+  await page.waitForFunction(() => window.raceVisible);
+  await page.evaluate(
+    () =>
+      new Promise((resolve) =>
+        requestAnimationFrame(() =>
+          requestAnimationFrame(() => {
+            window.paintWindow = performance.now();
+            resolve();
+          }),
+        ),
+      ),
+  );
+  await page.waitForLoadState("networkidle");
+  const stats = await page.evaluate(() => {
+    const resources = performance
+      .getEntriesByType("resource")
+      .filter((r) => r.name.startsWith(location.origin + "/"))
+      .map((r) => ({
+        path: new URL(r.name).pathname.slice(1),
+        bytes: r.encodedBodySize,
+        start: r.startTime,
+        end: r.responseEnd,
+      }));
+    const sum = (a) => a.reduce((s, t) => s + t.bytes, 0);
+    return {
+      menu: sum(resources.filter((t) => t.start < tap)),
+      beforeHUD: sum(resources.filter((t) => t.end <= raceVisible)),
+      all: sum(resources),
+      twoFramesMs: Math.round(paintWindow - tap),
+      startMs: Math.round(raceVisible - tap),
+      resources,
+    };
+  });
+  console.log(JSON.stringify(stats));
+  assert.deepEqual(errors, []);
+  assert(stats.resources.some((t) => t.path === "engine.js"));
+  if (!process.argv[2]) {
+    for (const name of ["near", "terrain", "relief"]) {
+      assert(stats.resources.some((t) => t.path === name + ".pack"));
+      assert(!stats.resources.some((t) => t.path === name + ".bin"));
+    }
+    assert(stats.resources.some((t) => t.path === "compact/d618/0.webp"));
+    for (const name of [
+      "sky",
+      "france",
+      "granite",
+      "grass_path_2",
+      "rocky_terrain_02",
+    ]) {
+      assert(
+        stats.resources.some((t) => t.path === "compact/" + name + ".webp"),
+      );
+      assert(!stats.resources.some((t) => t.path === name + ".jpg"));
+    }
+    assert(stats.menu < 1800000);
+    assert(stats.beforeHUD < 13000000);
+  }
+} finally {
+  await browser.close();
+}

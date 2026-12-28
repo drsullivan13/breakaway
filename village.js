@@ -1,0 +1,661 @@
+import { shopfront } from "./shopfront.js";
+import { portetHall } from "./portet.js";
+import * as T from "three";
+
+// One repeat represents 3.2 m of staggered slate. Roof tint varies by house.
+export function slates() {
+  const n = 256,
+    pixels = new Uint8Array(n * n * 4);
+  for (let y = 0; y < n; y++)
+    for (let x = 0; x < n; x++) {
+      const row = y >> 4,
+        j = (x + 16 * (row % 2)) % 256;
+      const stone = (j >> 5) + 8 * row;
+      const patina =
+        16 * Math.sin(stone * 92.1) + 8 * Math.cos(x * 13 + y * 31);
+      const v = Math.round(
+        (217 + patina) *
+          (j % 32 === 0
+            ? 0.68
+            : y % 16 < 2
+              ? 0.49
+              : 0.8 + (0.2 * (y % 16)) / 15),
+      );
+      pixels.set([v, v, v, 255], 4 * (n * y + x));
+    }
+  const tex = new T.DataTexture(pixels, n, n);
+  tex.wrapS = tex.wrapT = T.RepeatWrapping;
+  tex.generateMipmaps = true;
+  tex.minFilter = T.LinearMipmapLinearFilter;
+  tex.magFilter = T.LinearFilter;
+  tex.needsUpdate = true;
+  return new T.MeshLambertMaterial({
+    map: tex,
+    vertexColors: true,
+    side: T.DoubleSide,
+  });
+}
+
+const masonry = [3, 0.012, 0.03, 0.165, 0.94];
+const plain = [3, 0.012, 0.21, 0.158, 0.42];
+const bell = [3, 0.38, 0.63, 0.62, 0.91];
+const sidings = [0, 1, 2, 4, 5, 6, 7, 8];
+const palette = [0xf6ede2, 0xd9cdb9, 0xe0e3da, 0xf6e1cb, 0xd2dade];
+const slate = [0x474951, 0x343942, 0x535663, 0x404650, 0x655c55, 0x975039];
+
+function geometry() {
+  const pos = [],
+    colors = [],
+    uv = [],
+    indices = [];
+  const rgb = new T.Color();
+  let x, z, cs, sn;
+  function origin(cx, cz, yaw) {
+    x = cx;
+    z = cz;
+    cs = Math.cos(yaw);
+    sn = Math.sin(yaw);
+  }
+  function face(points, tint, rect, shade) {
+    const k = pos.length / 3;
+    rgb.set(tint);
+    const [l, b, r, t] = rect;
+    for (let i = 0; i < points.length; i++) {
+      const [a, y, c] = points[i];
+      pos.push(x + cs * a + sn * c, y, z + cs * c - sn * a);
+      const light = shade?.[i] ?? 1;
+      colors.push(rgb.r * light, rgb.g * light, rgb.b * light);
+      uv.push(
+        points.length === 3 && i === 2
+          ? (l + r) * 0.5
+          : i === 1 || i === 2
+            ? r
+            : l,
+        i < 2 ? b : t,
+      );
+    }
+    indices.push(k, k + 1, k + 2);
+    if (points.length === 4) indices.push(k, k + 2, k + 3);
+  }
+  function add(batch, mat) {
+    if (!indices.length) return;
+    const g = new T.BufferGeometry();
+    for (const [key, arr, n] of [
+      ["position", pos, 3],
+      ["uv", uv, 2],
+      ["color", colors, 3],
+    ])
+      g.setAttribute(key, new T.Float32BufferAttribute(arr, n));
+    g.setIndex(indices);
+    g.computeVertexNormals();
+    const m = new T.Mesh(g, mat);
+    m.castShadow = m.receiveShadow = true;
+    batch.add(m);
+  }
+  return { origin, face, add };
+}
+
+// Vertical atlas coordinates are measured upwards from the bottom of each panel.
+function tile([id, u, v, U, V]) {
+  const col = id % 3,
+    row = 2 - Math.floor(id / 3);
+  return [(col + u) / 3, (row + v) / 3, (col + U) / 3, (row + V) / 3];
+}
+export function village(...args) {
+  for (const _ of buildVillage(...args)) {
+    /* synchronous inspection */
+  }
+}
+export function* buildVillage(
+  batch,
+  homes,
+  rand,
+  surface,
+  at,
+  materials,
+  soft,
+  street,
+  start,
+) {
+  if (!homes?.length && !street) return;
+  const wall = geometry(),
+    roof = geometry();
+  let houses = 0;
+  for (const [s, x, z, h, w, d, yaw, church] of homes ?? []) {
+    if (++houses % 3 === 0) yield batch;
+    // Consume the same two random draws as the roadside generator expects.
+    const a = rand(),
+      b = rand(),
+      tint = palette[Math.floor(a * palette.length)];
+    const cover = slate[Math.floor(b * slate.length)];
+    const cs = Math.cos(yaw),
+      sn = Math.sin(yaw);
+    const grade = (u, v) =>
+      surface(x + u * cs + v * sn, z - u * sn + v * cs) ?? at(s);
+    const W = w / 2,
+      D = d / 2;
+    const corners = [grade(-W, -D), grade(W, -D), grade(W, D), grade(-W, D)];
+    const floor = grade(0, 0) - 0.14;
+    const foundation = Math.min(floor - 10, ...corners) - 2.8;
+    const eave = floor + h;
+    const pitch = church ? 0.86 : Math.min(0.53 + 0.34 * a, 5.5 / D);
+    const top = eave + D * pitch;
+    const style = church
+      ? 3
+      : h < 4.7
+        ? a < 0.6
+          ? 3
+          : 7
+        : sidings[Math.floor(b * 73 + a * 51) % sidings.length];
+
+    wall.origin(x, z, yaw);
+    roof.origin(x, z, yaw);
+    const panel = (pts, texture, shade, color = tint) =>
+      wall.face(pts, color, tile(texture), shade);
+    if (s === 64860 && Math.abs(x - 26526.97) < 0.1) {
+      portetHall(panel, roof, foundation, soft);
+      continue;
+    }
+    // The four local frames run left to right when seen from outside.
+    for (let side = 0; side < 4; side++) {
+      const span = side % 2 ? d : w;
+      const point = (u, y, off = 0) => {
+        switch (side) {
+          case 0:
+            return [u, y, D + off];
+          case 1:
+            return [W + off, y, -u];
+          case 2:
+            return [-u, y, -D - off];
+          default:
+            return [-W - off, y, u];
+        }
+      };
+      const strip = (l, r, y, Y, texture, shade, color, off) =>
+        panel(
+          [
+            point(l, y, off),
+            point(r, y, off),
+            point(r, Y, off),
+            point(l, Y, off),
+          ],
+          texture,
+          shade,
+          color,
+        );
+      const count = Math.max(1, Math.round(span / 9.5));
+      const unit = span / count;
+      for (let i = 0; i < count; i++) {
+        const l = -span / 2 + i * unit,
+          r = l + unit;
+        // On a steep bank expose the lower storey on the downhill side.
+        const [u0, , v0] = point((l + r) * 0.5, 0);
+        const natural = Math.min(
+          floor,
+          Math.max(floor - 8, grade(u0, v0) - 0.18),
+        );
+        const sill =
+          street && !church
+            ? street.threshold(
+                s,
+                x + u0 * cs + v0 * sn,
+                z - u0 * sn + v0 * cs,
+                natural,
+                eave,
+              )
+            : natural;
+        const height = eave - sill;
+        const stories = Math.max(1, Math.min(7, Math.round(height / 3.05)));
+        const id = church
+          ? 3
+          : i === 0 || style === 5
+            ? style
+            : (style + i * 2) % 9;
+        const flip = (side + i) % 2;
+        const u = flip ? 0.987 : 0.013,
+          U = 1 - u;
+        // Keep a continuous buried return. Only the exposed part needs
+        // coursed stone, with the darkest band just above the local ground.
+        const baseHeight = (u) => {
+          const [a, , b] = point(u, 0);
+          return grade(a, b);
+        };
+        const left = baseHeight(l),
+          right = baseHeight(r),
+          middle = grade(u0, v0);
+        const exposure = sill - Math.min(left, middle, right);
+        const buried =
+          exposure > 0.38 ? Math.max(foundation, sill - exposure - 0.65) : sill;
+        if (buried > foundation + 0.001)
+          strip(
+            l,
+            r,
+            foundation,
+            buried,
+            masonry,
+            [0.19, 0.19, 0.48, 0.48],
+            0xab9b8d,
+          );
+        if (exposure > 0.38) {
+          const rows = Math.ceil((sill - buried) / (soft ? 2.6 : 1.6));
+          const cols = Math.ceil(unit / (soft ? 3.8 : 2.6));
+          const shadeAt = (height, ground) =>
+            0.38 + 0.49 * T.MathUtils.smoothstep(height - ground, -0.05, 0.84);
+          for (let col = 0; col < cols; col++) {
+            const start = l + (unit * col) / cols,
+              end = l + (unit * (col + 1)) / cols;
+            const a = baseHeight(start),
+              b = baseHeight(end);
+            for (let row = 0; row < rows; row++) {
+              const y = buried + ((sill - buried) * row) / rows,
+                Y = buried + ((sill - buried) * (row + 1)) / rows;
+              const offset = 0.05 + 0.105 * ((row + col) % 3);
+              strip(
+                start,
+                end,
+                y,
+                Y,
+                [3, 0.012, offset, 0.232, offset + 0.16],
+                [shadeAt(y, a), shadeAt(y, b), shadeAt(Y, b), shadeAt(Y, a)],
+                0xded2c3,
+              );
+            }
+          }
+          if (!soft && exposure > 0.83)
+            strip(
+              l,
+              r,
+              sill - 0.14,
+              sill,
+              [3, 0.204, 0.57, 0.82, 0.6],
+              null,
+              0xb8b2a6,
+              0.034,
+            );
+        }
+        if (church) {
+          strip(l, r, sill, eave, masonry, [0.57, 0.57, 0.83, 0.83]);
+          const mid = (l + r) / 2;
+          strip(
+            mid - 0.72,
+            mid + 0.72,
+            sill + height * 0.28,
+            eave - 1.12,
+            bell,
+            null,
+            0x736762,
+            0.045,
+          );
+        } else {
+          const base = stories === 1 ? eave : sill + (height * 2) / stories;
+          const storey = height / stories;
+          // The terrain can rise several metres across a gable. Reserve
+          // the bank-facing part for coursed stone instead of buried doors.
+          const bank = Math.max(left, middle, right) - sill;
+          const buriedFloors =
+            bank > 0.78
+              ? Math.min(stories, Math.ceil((bank - 0.65) / storey))
+              : 0;
+          if (buriedFloors) {
+            const end = sill + buriedFloors * storey;
+            const cols = Math.ceil(unit / (soft ? 4.6 : 3.8));
+            for (let c = 0; c < cols; c++) {
+              const L = l + (c * unit) / cols,
+                R = l + ((c + 1) * unit) / cols;
+              const a = baseHeight(L),
+                b = baseHeight(R);
+              const light = (y, h) =>
+                0.32 + 0.56 * T.MathUtils.smoothstep(y - h, -0.08, 0.95);
+              for (let row = 0; row < buriedFloors; row++) {
+                const y = sill + row * storey,
+                  Y = y + storey;
+                const low = 0.02 + 0.052 * ((c + row) % 3);
+                strip(
+                  L,
+                  R,
+                  y,
+                  Y,
+                  [3, 0.012, low, 0.235, low + 0.335],
+                  [light(y, a), light(y, b), light(Y, b), light(Y, a)],
+                  0xded2c3,
+                );
+              }
+            }
+            if (buriedFloors < stories && !soft)
+              strip(
+                l,
+                r,
+                end - 0.115,
+                end,
+                [3, 0.2, 0.57, 0.82, 0.6],
+                null,
+                0xb8b2a6,
+                0.032,
+              );
+          } else {
+            let covered = false;
+            if (id === 8 && stories >= 2 && street?.shopClear) {
+              covered = shopfront(
+                panel,
+                point,
+                l,
+                r,
+                sill,
+                storey,
+                soft,
+                Math.floor(a * 3),
+                ([u, y, v], [U, , V]) =>
+                  street.shopClear(
+                    s,
+                    x + u * cs + v * sn,
+                    z - u * sn + v * cs,
+                    x + U * cs + V * sn,
+                    z - U * sn + V * cs,
+                    y,
+                  ),
+              );
+            }
+            const light = stories > 2 ? 1 : 0.76;
+            if (covered) {
+              // Split the original wall at the awning for contact shade,
+              // preserving the continuous UV mapping of the shop window.
+              const y = sill + 1.075 * storey;
+              const v = 0.012 + (0.976 * 1.075) / 2;
+              strip(
+                l,
+                r,
+                sill,
+                y,
+                [id, u, 0.012, U, v],
+                [0.62, 0.62, 0.38, 0.38],
+              );
+              strip(
+                l,
+                r,
+                y,
+                base,
+                [id, u, v, U, 0.988],
+                [0.89, 0.89, light, light],
+              );
+            } else
+              strip(
+                l,
+                r,
+                sill,
+                base,
+                [id, u, 0.012, U, stories === 1 ? 0.485 : 0.988],
+                [0.63, 0.63, light, light],
+              );
+          }
+          for (let level = buriedFloors || 2; level < stories; level++)
+            strip(
+              l,
+              r,
+              sill + (height * level) / stories,
+              sill + (height * (level + 1)) / stories,
+              [id, u, 0.52, U, 0.987],
+              [1, 1, 0.78, 0.78],
+            );
+        }
+      }
+      if (side % 2) {
+        panel(
+          [point(-D, eave), point(D, eave), point(0, top)],
+          [0, 0.17, 0.51, 0.74, 0.596],
+          [0.71, 0.71, 0.52],
+          style === 4 ? 0xdfb8a5 : style === 1 || style === 3 ? 0xb1aaa1 : tint,
+        );
+        if (top - eave > 1.65 && !soft) {
+          strip(
+            -0.51,
+            0.51,
+            eave + 0.12,
+            eave + 1.24,
+            plain,
+            null,
+            0x463934,
+            0.035,
+          );
+          strip(
+            -0.43,
+            0.43,
+            eave + 0.18,
+            eave + 1.17,
+            bell,
+            null,
+            0xb4aaa3,
+            0.05,
+          );
+        }
+      }
+      if (!soft && !(side % 2)) {
+        strip(-W, W, eave - 0.16, eave, plain, null, 0x4a3930, 0.045);
+      }
+    }
+    // Closed pitched ends, extended eaves and shaded fascia.
+    const lip = 0.31;
+    for (const k of [-1, 1]) {
+      const left = -k * (W + lip),
+        right = -left,
+        end = k * (D + lip),
+        edge = eave - pitch * lip;
+      const width = (w + lip * 2) / 3.2,
+        run = Math.hypot(D + lip, top - edge) / 3.2;
+      roof.face(
+        [
+          [left, edge, end],
+          [right, edge, end],
+          [right, top, 0],
+          [left, top, 0],
+        ],
+        cover,
+        [0, 0, width, run],
+      );
+      panel(
+        [
+          [left, edge - 0.16, end],
+          [right, edge - 0.16, end],
+          [right, edge, end],
+          [left, edge, end],
+        ],
+        plain,
+        null,
+        0x473932,
+      );
+    }
+    // Bell towers and chimney stacks stay inside the surveyed rectangle.
+    function stack(cx, cy, half, bottom, cap, spire) {
+      for (let side = 0; side < 4; side++) {
+        const p = (i, y) => [
+          cx + half * [1, 1, -1, -1][i % 4],
+          y,
+          cy + half * [1, -1, -1, 1][i % 4],
+        ];
+        panel(
+          [
+            p(side, bottom),
+            p(side + 1, bottom),
+            p(side + 1, cap),
+            p(side, cap),
+          ],
+          masonry,
+          null,
+          spire ? tint : 0xad8b75,
+        );
+        if (spire) {
+          const a = p(side, cap),
+            b = p(side + 1, cap);
+          roof.face(
+            [a, b, [cx, cap + half * 2.75, cy]],
+            0x404654,
+            [0, 0, 1, 2],
+          );
+        }
+      }
+      if (!spire)
+        roof.face(
+          [
+            [cx - half, cap, cy + half],
+            [cx + half, cap, cy + half],
+            [cx + half, cap, cy - half],
+            [cx - half, cap, cy - half],
+          ],
+          0x302d29,
+          [0, 0, 0.25, 0.25],
+        );
+    }
+    // Several adjoining church footprints can describe one complex.
+    // Only the larger hall receives a steeple.
+    if (
+      church &&
+      homes.some(
+        ([, cx, cz, , width, depth, , flag]) =>
+          flag && width * depth > w * d && Math.hypot(cx - x, cz - z) < 26,
+      )
+    )
+      continue;
+    if (church)
+      stack(
+        W * 0.54,
+        0,
+        Math.min(0.4 * W, 0.65 * D, 2.4),
+        floor,
+        top + 3.2,
+        true,
+      );
+    else if (h > 4.3)
+      stack(
+        w * (a - 0.5) * 0.74,
+        0.15 * D,
+        0.32,
+        eave - 0.15,
+        top + 0.45 + b,
+        false,
+      );
+  }
+  if (street) {
+    yield batch;
+    wall.origin(0, 0, 0);
+    street.build(start, (pts, color, texture, shade) =>
+      wall.face(pts, color, tile(texture), shade),
+    );
+  }
+  yield batch;
+  wall.add(batch, materials.wall);
+  roof.add(batch, materials.slate);
+}
+
+// Raised kerbs and drains follow the same 2 m sections as the asphalt.
+// Vertical returns meet the shoulder even on a steep cross slope.
+export function pavement(
+  batch,
+  start,
+  frameAt,
+  edgeAt,
+  urban,
+  material,
+  shade,
+  street,
+) {
+  const pos = [],
+    colors = [],
+    uv = [],
+    indices = [],
+    p = new T.Vector3();
+  const profile = [
+    [0.006, -0.12, 0.32],
+    [0.006, 0.102, 0.64],
+    [0.158, 0.115, 1],
+    [0.175, 0.108, 0.48],
+    [1.32, 0.145, 0.7],
+    [1.34, 0.133, 0.46],
+    [1.35, 0.135, 0.69],
+    [1.36, -1.5, 0.21],
+  ];
+  for (const sign of [-1, 1]) {
+    let prev = false;
+    for (let s = start; s <= start + 160; s += 2) {
+      const next = urban(s);
+      if (!prev && !next) continue;
+      const frame = frameAt(s),
+        edge = edgeAt(s);
+      const light = 1 - 0.57 * shade(s, sign * (edge + 0.7));
+      // Share the sidewalk vertices across driveway transitions. A vertical
+      // skirt closes its downhill edge, including between adjacent chunks.
+      const width = street?.width(s, sign) ?? 1.35;
+      profile[6][0] = width;
+      profile[6][2] = width > 1.76 ? 0.43 : 0.52;
+      profile[7][0] = width + 0.01;
+      for (let j = 0; j < profile.length; j++) {
+        const [u, y, v] = profile[j],
+          i = pos.length / 3;
+        p.set(sign * (edge + u), y, 0).applyMatrix4(frame);
+        pos.push(p.x, p.y, p.z);
+        colors.push(v * 0.72 * light, v * 0.69 * light, v * 0.63 * light);
+        uv.push(u, s / 2);
+        if (prev && j) {
+          const a = i - profile.length;
+          indices.push(a - 1, i - 1, i, a - 1, i, a);
+        }
+      }
+      prev = next;
+    }
+  }
+  if (!indices.length) return;
+  const g = new T.BufferGeometry();
+  g.setAttribute("position", new T.Float32BufferAttribute(pos, 3));
+  g.setAttribute("color", new T.Float32BufferAttribute(colors, 3));
+  g.setAttribute("uv", new T.Float32BufferAttribute(uv, 2));
+  g.setIndex(indices);
+  g.computeVertexNormals();
+  const m = new T.Mesh(g, material);
+  m.receiveShadow = true;
+  batch.add(m);
+}
+
+export function pavingMaterial(grain) {
+  const mat = new T.MeshLambertMaterial({
+    side: T.DoubleSide,
+    vertexColors: true,
+  });
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.pavingGrain = { value: grain };
+    shader.vertexShader =
+      "varying vec2 pathUv;\n" +
+      shader.vertexShader.replace(
+        "#include <uv_vertex>",
+        "#include <uv_vertex>\npathUv=uv;",
+      );
+    shader.fragmentShader =
+      "uniform sampler2D pavingGrain; varying vec2 pathUv;\n" +
+      shader.fragmentShader.replace(
+        "#include <color_fragment>",
+        `
+     #include <color_fragment>
+     vec2 st=pathUv;
+     float grit=texture2D(pavingGrain,st*vec2(.28,.56)).r;
+     diffuseColor.rgb*=clamp(.59+grit*2.7,.58,1.2);
+     float slab=st.x<.18?2.:1.;
+     float edge=abs(fract(st.y*slab+.5)-.5);
+     float joint=smoothstep(0.,.009+fwidth(st.y),edge);
+     float shade=fract(sin(mod(floor(st.y*slab),125.)*31.73)*4291.);
+     diffuseColor.rgb*=(.59+.36*joint)*(.78+.22*shade);
+     if(st.x>1.34){
+       vec2 cell=vec2((st.x-1.34)*2.,st.y*6.);
+       cell.x+=.5*mod(floor(cell.y),2.);
+       vec2 seams=abs(fract(cell+.5)-.5);
+       vec2 footprint=fwidth(st)*vec2(2.,6.);
+       vec2 joints=smoothstep(vec2(.012),vec2(.033)+footprint,seams);
+       float patina=fract(sin(dot(mod(floor(cell),119.),vec2(4.57,32.17)))*423.7);
+       float coarse=(.74+.26*joints.x*joints.y)*(.91+.26*patina);
+       diffuseColor.rgb*=vec3(1.02,.99,.942)*mix(coarse,.95,smoothstep(.14,.55,max(footprint.x,footprint.y)));
+     }
+     if(st.x>.19 && st.x<.54 && mod(st.y,9.)<.25){
+       float slots=step(.48,fract(st.y*32.));
+       diffuseColor.rgb*=.08+.23*slots;
+     }
+   `,
+      );
+  };
+  return mat;
+}

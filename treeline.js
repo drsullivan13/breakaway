@@ -1,0 +1,218 @@
+import * as T from "three";
+import { flagClock, courseWind } from "./flags.js";
+
+// Unit-height trees, scaled to each survey station. Every species shares
+// one draw material. A single form is built once and instanced on the road.
+export function crown(kind, low) {
+  const fir = kind < 2,
+    birch = kind === 2;
+  let seed = 1359 + 733 * kind;
+  const rand = () =>
+    (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
+  const p = [],
+    c = [],
+    uv = [],
+    idx = [];
+  const vec = (x, y, z) => new T.Vector3(x, y, z);
+  const point = (a, r, y) => vec(Math.cos(a) * r, y, Math.sin(a) * r);
+  function vertex(v, u, t, light, green = 1) {
+    p.push(v.x, v.y, v.z);
+    uv.push(u, 1 - t);
+    c.push(light, light * green, light * (green === 1 ? 1.04 : 0.85));
+  }
+  const bark = birch ? 0.75 : 0.5;
+  function stem(a, b, radius, end, n) {
+    const axis = b.clone().sub(a).normalize();
+    const right = axis
+      .clone()
+      .cross(vec(0, 0, 1))
+      .normalize();
+    const front = axis.clone().cross(right);
+    for (let j = 0; j <= n; j++) {
+      const angle = (j / n) * 2 * Math.PI,
+        normal = right
+          .clone()
+          .multiplyScalar(Math.cos(angle))
+          .addScaledVector(front, Math.sin(angle));
+      const light =
+        (birch ? 0.66 : 1.22) *
+        (0.56 + 0.73 * Math.max(0, normal.x * 0.62 - normal.z * 0.78));
+      const u = bark + 0.011 + (0.228 * j) / n,
+        k = p.length / 3;
+      vertex(a.clone().addScaledVector(normal, radius), u, 0.99, light * 0.71);
+      vertex(b.clone().addScaledVector(normal, end), u, 0.52, light);
+      if (j) idx.push(k - 2, k, k - 1, k, k + 1, k - 1);
+    }
+  }
+  const base = vec(0, -0.015, 0),
+    tip = vec(fir ? 0.012 : 0.048, fir ? 0.975 : 0.83, fir ? 0 : 0.014);
+  stem(base, tip, birch ? 0.017 : 0.024, 0.004, low ? 5 : 8);
+  // Branch sprays use two intersecting leaf surfaces pitched around the
+  // actual growing axis. Neither surface crosses the whole tree.
+  function fan(a, b, width, angle, tilt, tile, light) {
+    const normal = b.clone().sub(a).normalize();
+    const axis = point(angle + Math.PI * 0.5, width, 0).applyAxisAngle(
+      normal,
+      tilt,
+    );
+    const left = (tile % 2) * 0.5 + 0.008,
+      right = left + 0.484;
+    const top = tile === 2 ? 0.508 : 0.008,
+      bottom = top + 0.484;
+    const k = p.length / 3;
+    const flip = rand() > 0.5;
+    for (const [v, sgn, t, l] of [
+      [a, -1, bottom, 0.56],
+      [a, 1, bottom, 0.64],
+      [b, -1, top, 1],
+      [b, 1, top, 1.14],
+    ]) {
+      vertex(
+        v.clone().addScaledVector(axis, sgn),
+        flip === (sgn === 1) ? left : right,
+        t,
+        light * l,
+        fir ? 1.04 : 0.98,
+      );
+    }
+    idx.push(k, k + 1, k + 2, k + 2, k + 1, k + 3);
+  }
+  const count = fir ? (low ? 36 : 55) : low ? 30 : 46;
+  for (let i = 0; i < count; i++) {
+    const t = (i + rand() * 0.77) / count;
+    const angle = i * 2.39996 + rand() * 0.52;
+    const h = fir
+      ? (kind === 0 ? 0.135 : 0.265) + t * (kind === 0 ? 0.82 : 0.69)
+      : 0.23 + t * 0.55;
+    const start = base.clone().lerp(tip, h / tip.y);
+    const extent =
+      (0.8 + 0.29 * rand()) *
+      (fir
+        ? 0.5 * (1 - 0.91 * t)
+        : 0.54 * Math.sqrt(1 - (t - 0.34) ** 2 * 1.7));
+    const rise = fir
+      ? 0.015 + 0.08 * rand() + 0.07 * t
+      : 0.055 + 0.2 * rand() + 0.064 * t;
+    const end = start
+      .clone()
+      .add(point(angle, extent, Math.min(1.014 - h, rise)));
+    const length = start.distanceTo(end);
+    // Break up repeated silhouettes without advancing the station seed.
+    const spread = 1 + 0.23 * Math.sin(i * 7.82 + kind);
+    const width = (fir ? 0.43 : 0.39) * length * (low ? 1.18 : 1) * spread;
+    const tile = fir ? 0 : birch ? 1 : 2;
+    const light =
+      (fir ? 1.52 : 1.12) * (0.58 + 0.6 * t) * (0.84 + rand() * 0.4);
+    if (i % (low ? 5 : 3) === 0)
+      stem(
+        start,
+        start.clone().lerp(end, 0.67),
+        fir ? 0.006 : 0.011,
+        0.002,
+        low ? 3 : 4,
+      );
+    const lean = (rand() - 0.5) * 1.45;
+    fan(start, end, width, angle, lean, tile, light);
+    if (!low || i % 3 !== 0)
+      fan(start, end, width * 0.9, angle, lean + 1.44, tile, light * 0.9);
+  }
+  const g = new T.BufferGeometry();
+  for (const [key, arr, size] of [
+    ["position", p, 3],
+    ["uv", uv, 2],
+    ["color", c, 3],
+  ])
+    g.setAttribute(key, new T.Float32BufferAttribute(arr, size));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  g.computeBoundingSphere();
+  return g;
+}
+export function crownMaterial(map, low) {
+  const mat = new T.MeshBasicMaterial({
+    map,
+    vertexColors: true,
+    side: T.DoubleSide,
+    alphaTest: 0.245,
+  });
+
+  // Use the radial direction in world space so rotating each instance
+  // keeps sunlit leaves facing the same way across the entire hillside.
+  mat.onBeforeCompile = (shader) => {
+    shader.vertexShader =
+      "uniform float weather;\n" +
+      shader.vertexShader.replace(
+        "#include <color_vertex>",
+        `
+      #include <color_vertex>
+      vec3 radial = mat3(instanceMatrix)*vec3(position.x,.06,position.z);
+      float sunlight = smoothstep(-.6,.93,dot(normalize(radial),normalize(vec3(-20.,15.,14.))));
+      float sky = smoothstep(.05,.95,position.y);
+      float direct = sunlight * (weather > .5 ? .42 : 1.);
+      vColor.rgb *= vec3(.32,.38,.48) + vec3(.23,.23,.26)*sky
+                      + vec3(1.26,1.11,.85)*direct;
+      if (weather < 1.5 && (uv.x < .5 || uv.y > .5))
+        vColor.rgb *= vec3(1.09 + sunlight*.27,1.,.84);
+    `,
+      );
+    // Vary each crown's spread and lean without moving the trunk base.
+    // The change is fixed in tree space across camera moves and detail modes.
+    shader.vertexShader = shader.vertexShader.replace(
+      "#include <begin_vertex>",
+      `#include <begin_vertex>
+      vec2 habit = fract(instanceMatrix[3].xz * vec2(.319,.237)) - .5;
+      float crownHeight = smoothstep(.18,.94,position.y);
+      transformed.xz *= 1. + habit*.37*crownHeight;
+      transformed.xz += habit*.145*crownHeight*crownHeight;`,
+    );
+    // Displace only the outer ends of foliage cards. The same clock as the
+    // flags stops with reduced motion. No extra texture reads or CPU updates.
+    if (!low) {
+      shader.uniforms.treeTime = flagClock;
+      shader.uniforms.crosswind = courseWind;
+      shader.vertexShader =
+        "uniform float treeTime,crosswind;\n" +
+        shader.vertexShader.replace(
+          "#include <begin_vertex>",
+          `
+          #include <begin_vertex>
+          if (uv.x < .5 || uv.y > .5) {
+            float tip = smoothstep(.1,.98,fract(uv.y*2.));
+            vec2 root = instanceMatrix[3].xz;
+            float phase = dot(root,vec2(.17,.073));
+            float gust = sin(treeTime*1.82+phase);
+            float ripple = sin(treeTime*4.24+phase+position.y*12.);
+            float bend = tip*(.6+position.y)*(.005*gust+.002*ripple+.006*crosswind);
+            // Project world wind onto the equally scaled horizontal tree axes.
+            transformed.xz += bend*normalize(vec2(instanceMatrix[0].x,instanceMatrix[2].x));
+          }
+        `,
+        );
+    }
+  };
+  mat.customProgramCacheKey = () => (low ? "staticCrown" : "windCrown");
+  return mat;
+}
+
+// Every grove quad has two vertices per row. Thin out the cropped sides
+// using the leaves' own contrast so the edge stays fixed to the tree.
+export function groveEdges(material) {
+  material.onBeforeCompile = (shader) => {
+    shader.vertexShader =
+      "varying float groveSide;\n" +
+      shader.vertexShader.replace(
+        "#include <begin_vertex>",
+        `#include <begin_vertex>
+      groveSide = float(gl_VertexID & 1)*2.-1.;`,
+      );
+    shader.fragmentShader =
+      "varying float groveSide;\n" +
+      shader.fragmentShader.replace(
+        "#include <alphatest_fragment>",
+        `float edge = min(1.-abs(groveSide), 1.8*(1.-vMapUv.y));
+      float leafLight = clamp(diffuseColor.g*4.,0.,1.);
+      diffuseColor.a *= smoothstep(.0,.18-.13*leafLight,edge);
+      #include <alphatest_fragment>`,
+      );
+  };
+}

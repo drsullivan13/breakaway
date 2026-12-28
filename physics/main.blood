@@ -1,0 +1,385 @@
+namespace physics
+
+// Body mass drives power budgets. Add bike and kit for gravity and a
+// further equivalent mass for rotating tyres, rims and drivetrain.
+fn roadForce(mass: f64, grade: f64, rolling: f64) -> f64 {
+    // Elevation change per metre along the stage. Approximate cos(theta)
+    // in the tyre normal force to second order in sin(theta).
+    (mass + 8.0) * 9.81 * (grade + rolling * (1.0 - 0.5 * grade * grade))
+}
+
+fn pedalForce(power: f64, v: f64) -> f64 {
+    let speed = if v < 1.3 { 1.3 } else { v }
+    let force = 0.97 * power / speed
+    if force > 255.0 { 255.0 } else { force }
+}
+
+// Midpoint integration. Wind correction is sampled at the start of
+// the step, while pedal force and still-air drag follow the midpoint.
+@export("velocity")
+pub fn velocity(v: f64, power: f64, mass: f64, grade: f64, cda: f64, density: f64, brake: f64, dt: f64, airDelta: f64) -> f64 {
+    velocityOnRoad(v, power, mass, grade, cda, density, brake, dt, airDelta, 0.004)
+}
+
+@export("velocityOnRoad")
+pub fn velocityOnRoad(v: f64, power: f64, mass: f64, grade: f64, cda: f64, density: f64, brake: f64, dt: f64, airDelta: f64, rolling: f64) -> f64 {
+    let inertia = mass + 9.4
+    let aero = 0.5 * density * cda
+    let load = roadForce(mass, grade, rolling) + aero * airDelta + brake * inertia
+    let first = (pedalForce(power, v) - load - aero * v * v) / inertia
+    let half = v + first * dt * 0.5
+    let mid = if half < 0.0 { 0.0 } else { half }
+    let next = v + (pedalForce(power, mid) - load - aero * mid * mid) * dt / inertia
+    if next < 0.0 { 0.0 } else { next }
+}
+
+test "climbing costs speed" {
+    assert velocity(10.0, 300.0, 77.0, 0.1, 0.3, 1.2, 0.0, 0.1, 0.0) < 10.0
+}
+
+@export("shelter")
+pub fn shelter(gap: f64, lateral: f64) -> f64 {
+    // A compact core just behind a wheel and a progressively weaker wake.
+    let x = if gap <= 2.7 { 0.0 } else { (gap - 2.7) / 10.3 }
+    let proximity = (1.0 - x) / (1.0 + 0.5 * x * (x - 0.55))
+    let y = lateral / 1.1
+    if gap >= 13.0 || lateral >= 1.1 { 0.0 } else {
+        0.47 * (1.0 - y) * (1.0 + 0.3 * y) * proximity
+    }
+}
+
+@export("reserve")
+pub fn reserve(fraction: f64, power: f64, critical: f64, dt: f64) -> f64 {
+    // Debit work above critical power. Below it, restore a fraction
+    // of the missing energy, slowing as the rider approaches full.
+    if power >= critical {
+        let next = fraction - dt * (power - critical) / 24500.0
+        if next < 0.0 { 0.0 } else { next }
+    } else if fraction >= 1.0 {
+        1.0
+    } else {
+        // Recovery time constant in seconds. The 120 s offset prevents
+        // an unrealistically quick refill during a short freewheel.
+        let tau = 120.0 + 24500.0 / (critical - power)
+        // Approximate 1 - exp(-x) without subtracting nearby numbers.
+        // Split long projections into short intervals and compose them.
+        let x = dt / tau
+        let gain = if x <= 0.01 {
+            x / (1.0 + 0.5 * x + x * x / 12.0)
+        } else if x >= 40.0 {
+            1.0
+        } else {
+            let h = x / 4096.0
+            let step = h / (1.0 + 0.5 * h + h * h / 12.0)
+            loop (i: u64 = 0, g: f64 = step) {
+                if i == 12 { break g }
+                continue(i + 1, g * (2.0 - g))
+            }
+        }
+        fraction + (1.0 - fraction) * gain
+    }
+}
+
+test "following a wheel reduces drag" {
+    assert shelter(2.5, 0.0) > shelter(4.0, 0.5)
+    assert shelter(2.5, 1.2) == 0.0
+}
+
+test "recovery saturates and a sprint drains reserve" {
+    assert reserve(1.0, 0.0, 337.0, 10.0) == 1.0
+    assert reserve(1.0, 600.0, 337.0, 10.0) < 0.9
+}
+
+// Required wheel power at the current speed, with a damped response to an
+// opening gap. The rider may spend reserve to bridge, or let the group go.
+@export("follow")
+pub fn follow(speed: f64, mass: f64, grade: f64, drag: f64, gap: f64, relative: f64, budget: f64, airDelta: f64) -> f64 {
+    followOnRoad(speed, mass, grade, drag, gap, relative, budget, airDelta, 0.004)
+}
+
+@export("followOnRoad")
+pub fn followOnRoad(speed: f64, mass: f64, grade: f64, drag: f64, gap: f64, relative: f64, budget: f64, airDelta: f64, rolling: f64) -> f64 {
+    let hold = (roadForce(mass, grade, rolling) + drag * speed * speed + drag * airDelta) * speed / 0.97
+    let extra = (gap - 2.8) * 14.0 + relative * (54.0 + 4.0 * speed)
+    let demand = hold + extra
+    if demand < 0.0 { 0.0 } else if demand > budget { budget } else { demand }
+}
+
+test "close gaps within budget and ease off when approaching" {
+    let steady = follow(6.0, 75.0, 0.05, 0.12, 2.8, 0.0, 400.0, 0.0)
+    assert follow(6.0, 75.0, 0.05, 0.12, 5.0, 0.2, 400.0, 0.0) > steady
+    assert follow(6.0, 75.0, 0.05, 0.12, 2.8, -0.3, 400.0, 0.0) < steady
+    assert follow(6.0, 75.0, 0.05, 0.12, 24.0, 1.0, 400.0, 0.0) == 400.0
+    assert follow(12.0, 75.0, -0.09, 0.12, 3.0, 0.0, 400.0, 0.0) == 0.0
+}
+
+// Closing a gap costs real power. Aim for a diminishing speed advantage
+// on approach, with a short acceleration term and a finite effort ceiling.
+@export("bridge")
+pub fn bridge(speed: f64, mass: f64, grade: f64, drag: f64, gap: f64, target: f64, budget: f64, airDelta: f64) -> f64 {
+    bridgeOnRoad(speed, mass, grade, drag, gap, target, budget, airDelta, 0.004)
+}
+
+@export("bridgeOnRoad")
+pub fn bridgeOnRoad(speed: f64, mass: f64, grade: f64, drag: f64, gap: f64, target: f64, budget: f64, airDelta: f64, rolling: f64) -> f64 {
+    let extra = (gap - 2.8) * 0.22
+    let gain = if extra > 1.85 { 1.85 } else { extra }
+    let wanted = target + gain
+    let load = roadForce(mass, grade, rolling) + drag * speed * speed + drag * airDelta
+    let change = (mass + 9.4) * (wanted - speed) / 2.1
+    let demand = (load + change) * speed / 0.97
+    if demand < 0.0 { 0.0 } else if demand > budget { budget } else { demand }
+}
+
+test "bridge follows the target speed and respects the power ceiling" {
+    assert bridge(6.0, 75.0, 0.08, 0.14, 27.0, 7.0, 510.0, 0.0) == 510.0
+    assert bridge(8.0, 75.0, 0.05, 0.14, 3.0, 5.0, 560.0, 0.0) < 30.0
+    assert bridge(7.0, 75.0, 0.04, 0.14, 4.0, 7.0, 560.0, 0.0) < bridge(7.0, 75.0, 0.04, 0.14, 9.0, 7.0, 560.0, 0.0)
+}
+
+// Approximate the sheltered line behind a rider. The rear of the rider
+// is the origin of the wake. Cap drift to avoid steering across the road.
+@export("wake")
+pub fn wake(gap: f64, slope: f64) -> f64 {
+    let distance = if gap < 1.0 { 0.0 } else { gap - 1.0 }
+    let offset = slope * distance
+    if offset < -1.15 { -1.15 } else if offset > 1.15 { 1.15 } else { offset }
+}
+
+test "wind displaces the wake to either side and respects its bound" {
+    assert wake(3.0, 0.25) == 0.5
+    assert wake(3.0, -0.25) == -0.5
+    assert wake(0.9, 0.4) == 0.0
+    assert wake(12.0, -0.36) == -1.15
+}
+
+test "wind changes the power needed to hold speed on a wheel" {
+    let steady = follow(10.0, 75.0, 0.0, 0.19, 2.8, 0.0, 600.0, 125.0)
+    assert steady > 460.0
+    assert steady < 480.0
+    assert velocity(10.0, steady, 75.0, 0.0, 0.38, 1.0, 0.0, 0.1, 125.0) == 10.0
+    assert bridge(10.0, 75.0, 0.0, 0.19, 2.8, 10.0, 600.0, -75.0) < 100.0
+    assert velocity(0.0, 0.0, 75.0, 0.0, 0.38, 1.0, 0.0, 0.1, 25.0) == 0.0
+}
+
+// Lateral acceleration is speed squared divided by radius. An offset
+// toward the inside shortens the radius. Use the same 18% bound as the
+// race distance integrator near particularly sharp survey points.
+@export("bendSpeedSquared")
+pub fn bendSpeedSquared(curvature: f64, lateral: f64, grip: f64) -> f64 {
+    let magnitude = if curvature < 0.0 { -curvature } else { curvature }
+    let scale = 1.0 + lateral * curvature
+    let arc = if scale < 0.82 { 0.82 } else if scale > 1.18 { 1.18 } else { scale }
+    if magnitude < 0.001 { 10000.0 } else { grip * arc / magnitude }
+}
+
+test "tighter lines slow the rider in either direction" {
+    assert bendSpeedSquared(0.125, 0.0, 4.5) == 36.0
+    assert bendSpeedSquared(0.125, -1.0, 4.5) == 31.5
+    assert bendSpeedSquared(-0.125, 1.0, 4.5) == 31.5
+    assert bendSpeedSquared(0.125, 1.0, 4.5) == 40.5
+    assert bendSpeedSquared(0.0, 1.0, 4.5) > 1200.0
+    assert bendSpeedSquared(0.25, -2.0, 4.0) == 13.12
+}
+
+// Budget the same 24.5 kJ used by reserve(). Hold back the cost of a
+// short finishing effort while pacing. Once committed, spend it over
+// the estimated remaining seconds, bounded by individual peak power.
+@export("finishPower")
+pub fn finishPower(fraction: f64, seconds: f64, peak: f64, kickSeconds: f64, critical: f64) -> f64 {
+    let energy = fraction * 24500.0
+    let time = if seconds < 1.0 { 1.0 } else { seconds }
+    let hold = if kickSeconds < time { kickSeconds } else { time }
+    let spare = energy - (peak - critical) * hold
+    let available = if spare < 0.0 { 0.0 } else { spare }
+    let pacing = if time - hold < 1.0 { 1.0 } else { time - hold }
+    let watts = critical + available / pacing
+    if watts > peak { peak } else { watts }
+}
+
+test "a protected sprint leaves less energy for pacing" {
+    let set = finishPower(0.4, 80.0, 620.0, 20.0, 370.0)
+    assert set == 450.0
+    assert finishPower(0.4, 80.0, 620.0, 0.0, 370.0) > set
+    assert finishPower(0.1, 10.0, 620.0, 0.0, 370.0) == 615.0
+    assert finishPower(0.1, 0.0, 620.0, 0.0, 370.0) == 620.0
+    assert finishPower(0.0, 14.0, 620.0, 0.0, 370.0) == 370.0
+}
+
+test "low gear force is bounded and rotational mass resists acceleration" {
+    let light = velocity(0.0, 720.0, 70.0, 0.0, 0.32, 1.2, 0.0, 0.1, 0.0)
+    assert light < 0.325
+    assert light > velocity(0.0, 720.0, 90.0, 0.0, 0.32, 1.2, 0.0, 0.1, 0.0)
+    assert velocity(0.2, 0.0, 70.0, 0.0, 0.32, 1.2, 5.0, 0.1, 0.0) == 0.0
+}
+
+// Power = crank torque times angular velocity. Bound the increase in
+// torque to about 190 Nm/s. The cadence floor allows the first push
+// from rest. Cap the rate at sprint cadence even when spinning out.
+@export("strokeRise")
+pub fn strokeRise(rpm: f64, dt: f64) -> f64 {
+    let cadence = if rpm < 55.0 { 55.0 } else if rpm > 110.0 { 110.0 } else { rpm }
+    19.9 * cadence * dt
+}
+
+test "building pedal pressure takes longer in a slow gear cadence" {
+    assert strokeRise(0.0, 0.1) > 100.0
+    assert strokeRise(0.0, 0.1) < strokeRise(95.0, 0.1)
+    assert strokeRise(150.0, 0.1) == strokeRise(110.0, 0.1)
+    assert strokeRise(90.0, 0.0) == 0.0
+}
+
+// Hard braking in a line. Match the wheel ahead at close range and
+// spend extra space on a gentler slowdown. When closing on a slower
+// wheel, remove the relative kinetic energy before running out of room.
+@export("wheelBrake")
+pub fn wheelBrake(speed: f64, leader: f64, spacing: f64, applied: f64) -> f64 {
+    let closing = speed - leader
+    let room = if spacing < 2.2 { 0.15 } else { spacing - 2.05 }
+    let follow = applied + 1.6 * closing - 0.55 * (spacing - 2.85)
+    let catch = if closing > 0.0 { closing * closing / (2.0 * room) } else { 0.0 }
+    if applied > 0.0 && follow > catch { follow } else { catch }
+}
+
+test "brake before running out of room behind a slower wheel" {
+    assert wheelBrake(12.0, 12.0, 2.85, 4.0) == 4.0
+    assert wheelBrake(12.0, 12.0, 6.0, 4.0) < 3.0
+    assert wheelBrake(8.0, 0.0, 10.05, 0.0) == 4.0
+    assert wheelBrake(5.0, 6.0, 3.0, 0.0) == 0.0
+}
+
+// Approximate interacting wakes in the existing 13 m traffic window.
+// Extra wheels in single file have diminishing returns. Riders on
+// both sides of the local airflow add lateral shelter in a dense bunch.
+// A detached rider with no direct wake cannot collect the group bonus.
+@export("bunchShelter")
+pub fn bunchShelter(best: f64, total: f64, left: f64, right: f64) -> f64 {
+    let extra = total - best
+    let flanks = if left < right { left } else { right }
+    let depth = extra / (extra + 0.42)
+    let width = flanks / (flanks + 1.25)
+    let core = best / 0.47
+    best + (0.13 * depth + 0.32 * width) * core
+}
+
+test "extra shelter saturates and falls away at the edge of a bunch" {
+    let one = bunchShelter(0.47, 0.47, 0.0, 0.0)
+    let line = bunchShelter(0.47, 1.1, 0.0, 0.0)
+    let edge = bunchShelter(0.47, 1.1, 4.0, 0.0)
+    let middle = bunchShelter(0.47, 1.1, 4.0, 4.0)
+    assert one == 0.47
+    assert line > one
+    assert line == edge
+    assert middle > line
+    assert middle < 0.92
+    assert bunchShelter(0.0, 0.0, 3.0, 3.0) == 0.0
+}
+
+// Redistribute mean power between dead centres and downstrokes. Wave
+// is the angular average over this tick. Use the global power setting
+// for fatigue so crank position cannot alter a rider's energy budget.
+@export("crankPower")
+pub fn crankPower(watts: f64, rpm: f64, standing: f64, wave: f64) -> f64 {
+    let slow = if rpm < 55.0 { 1.0 } else if rpm > 100.0 { 0.0 } else { (100.0 - rpm) / 45.0 }
+    let amplitude = 0.14 + 0.07 * slow + 0.16 * standing
+    watts * (1.0 + amplitude * wave)
+}
+
+test "downstrokes and dead centres balance over a revolution" {
+    let high = crankPower(500.0, 75.0, 1.0, 1.0)
+    let low = crankPower(500.0, 75.0, 1.0, -1.0)
+    assert high > crankPower(500.0, 75.0, 0.0, 1.0)
+    assert high > crankPower(500.0, 110.0, 1.0, 1.0)
+    assert low > 0.0
+    assert high + low == 1000.0
+    assert crankPower(0.0, 85.0, 0.0, 1.0) == 0.0
+}
+
+// Rightward wind requires a leftward tyre reaction. Return the load
+// divided by moving mass, excluding rotational inertia. Side area is
+// an estimate for rider plus wheels, scaled by the local shelter.
+@export("windLoad")
+pub fn windLoad(mass: f64, density: f64, area: f64, draft: f64, airSpeed: f64, across: f64) -> f64 {
+    let exposed = (area + 0.19) * (1.0 - draft)
+    0.5 * density * exposed * airSpeed * across / (mass + 8.0)
+}
+
+test "wind load changes sign, falls with shelter and depends on mass" {
+    let open = windLoad(72.0, 1.2, 0.31, 0.0, 10.0, 5.0)
+    assert open == 0.1875
+    assert windLoad(72.0, 1.2, 0.31, 0.0, 10.0, -5.0) == -open
+    assert windLoad(72.0, 1.2, 0.31, 0.5, 10.0, 5.0) == open * 0.5
+    assert windLoad(80.0, 1.2, 0.31, 0.0, 10.0, 5.0) < open
+    assert windLoad(72.0, 1.2, 0.31, 0.0, 10.0, 0.0) == 0.0
+}
+
+// Integral of 4u(1-u), the temporary dip in chain engagement.
+// Clamp the integration window so long steps include the recovery.
+fn shiftIntegral(progress: f64) -> f64 {
+    let u = if progress < 0.0 { 0.0 } else if progress > 1.0 { 1.0 } else { progress }
+    u * u * (2.0 - u * (4.0 / 3.0))
+}
+
+@export("shiftTransfer")
+pub fn shiftTransfer(duration: f64, remaining: f64, depth: f64, dt: f64) -> f64 {
+    if duration <= 0.0 || remaining <= 0.0 || dt <= 0.0 { 1.0 } else {
+        let start = 1.0 - remaining / duration
+        let span = dt / duration
+        let loss = shiftIntegral(start + span) - shiftIntegral(start)
+        1.0 - depth * loss / span
+    }
+}
+
+test "shift transfer recovers within a long step" {
+    let whole = shiftTransfer(0.2, 0.2, 0.3, 0.2)
+    assert whole > 0.79999
+    assert whole < 0.80001
+    assert shiftTransfer(0.2, 0.15, 0.3, 0.1) < whole
+    assert shiftTransfer(0.2, 0.2, 0.3, 0.4) > whole
+    assert shiftTransfer(0.2, 0.0, 0.3, 0.1) == 1.0
+}
+
+
+test "reserve recovery depends on both effort and depletion" {
+    let low = reserve(0.2, 200.0, 337.0, 1.0)
+    let high = reserve(0.8, 200.0, 337.0, 1.0)
+    assert reserve(0.0, 0.0, 337.0, 1800.0) > 0.999
+    assert low > 0.2
+    assert high > 0.8
+    assert low - 0.2 > high - 0.8
+    assert reserve(0.2, 0.0, 337.0, 1.0) > low
+    assert reserve(0.2, 337.0, 337.0, 1.0) == 0.2
+    assert reserve(0.5, 582.0, 337.0, 10.0) == 0.4
+    assert reserve(0.01, 582.0, 337.0, 10.0) == 0.0
+}
+
+
+// The road material places the broad vehicle tracks 1.41 m from the
+// centreline. Average away texture noise smaller than the contact path.
+fn ramp(x: f64) -> f64 {
+    if x <= 0.0 { 0.0 } else if x >= 1.0 { 1.0 } else { x * x * (3.0 - 2.0 * x) }
+}
+
+@export("rollingResistance")
+pub fn rollingResistance(weather: f64, offset: f64) -> f64 {
+    if weather < 0.5 { 0.004 } else if weather < 1.5 { 0.0046 } else {
+        let x = if offset < 0.0 { -offset } else { offset }
+        let distance = if x > 1.41 { x - 1.41 } else { 1.41 - x }
+        let snow = ramp((distance - 0.05) / 0.47)
+        0.0065 + 0.0035 * snow + 0.0015 * ramp(x - 2.0)
+    }
+}
+
+test "rolling loads match the trailing rider and the wheel" {
+    let dry = rollingResistance(0.0, 0.0)
+    let wet = rollingResistance(1.0, 0.0)
+    let packed = rollingResistance(2.0, -1.41)
+    let loose = rollingResistance(2.0, 0.0)
+    assert dry < wet
+    assert wet < packed
+    assert packed < loose
+    assert rollingResistance(2.0, 1.41) == packed
+    let watts = followOnRoad(10.0, 75.0, 0.0, 0.19, 2.8, 0.0, 600.0, 0.0, loose)
+    assert velocityOnRoad(10.0, watts, 75.0, 0.0, 0.38, 1.0, 0.0, 0.1, 0.0, loose) == 10.0
+    assert bridgeOnRoad(10.0, 75.0, 0.0, 0.19, 2.8, 10.0, 600.0, 0.0, loose) == watts
+}

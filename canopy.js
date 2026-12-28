@@ -1,0 +1,131 @@
+import { chalk, paintShader } from "./chalk.js";
+import * as T from "three";
+import { cols, rows, sections, span } from "./woodland.js";
+
+// Four consecutive 160 m sections occupy a circular texture. Scale the
+// vertical coordinates in the vertex shader, before fragment interpolation.
+export const canopyVertex = `
+attribute vec2 roadPlace; attribute vec3 chalkPlace; varying vec3 vChalk;
+varying vec2 canopyUV;
+`;
+export const canopyCoordinates = `
+vChalk=chalkPlace;
+canopyUV=roadPlace*vec2(1./${span}.,1./640.)+vec2(.5,0.);
+`;
+export const canopyFragment =
+  paintShader +
+  `
+varying vec2 canopyUV;
+uniform sampler2D forestShade;
+float canopyCover(){
+  float trees=texture2D(forestShade,canopyUV,.32).r;
+  #ifdef RIDER_MASK
+    return max(trees,riderCover());
+  #else
+    return trees;
+  #endif
+}
+`;
+
+export async function loadCanopy() {
+  try {
+    const res = await fetch("canopy.bin");
+    if (!res.ok) throw Error("Missing shade data");
+    const decompressed = res.body.pipeThrough(new DecompressionStream("gzip"));
+    const bits = new Uint8Array(await new Response(decompressed).arrayBuffer());
+    const roadSize = (cols * rows * sections) / 8;
+    if (bits.length <= roadSize || (bits.length - roadSize) % 2403 !== 0)
+      throw Error("Incomplete shade data");
+    return {
+      bits: bits.subarray(0, roadSize),
+      ground: bits.subarray(roadSize),
+    };
+  } catch (e) {
+    console.warn("Roadside shade unavailable", e);
+    return null;
+  }
+}
+export function canopyWindow(bits, maxSize) {
+  const step = maxSize >= 4 * rows ? 1 : 2;
+  const size = (cols * rows) / step;
+  const pixels = new Uint8Array(size * 4);
+  const map = new T.DataTexture(pixels, cols, (rows * 4) / step, T.RedFormat);
+  map.wrapT = T.RepeatWrapping;
+  map.generateMipmaps = true;
+  map.magFilter = T.LinearFilter;
+  map.minFilter = T.LinearMipmapLinearFilter;
+  map.needsUpdate = true;
+  const owners = [-2, -2, -2, -2];
+  let previous;
+  return {
+    map,
+    // A coarser average for the sloped road shoulder, sampled once on build.
+    verge(s, x) {
+      if (!bits || Math.abs(x) >= span / 2 || s < 1 || s >= 65000) return 0;
+      const centre = Math.floor((x / span + 0.5) * cols);
+      const start = Math.floor((s * rows) / 160);
+      let sum = 0;
+      for (let i = -4; i <= 4; i += 2) {
+        const bit = (start + i) * cols + centre;
+        sum += (bits[bit >> 3] >> (bit & 7)) & 1;
+      }
+      return sum * 0.2 * Math.min(1, span / 2 - Math.abs(x));
+    },
+    update(n) {
+      if (!bits || n === previous) return;
+      previous = n;
+      for (let key = n - 1; key <= n + 2; key++) {
+        const slot = key & 3;
+        if (owners[slot] === key) continue;
+        owners[slot] = key;
+        let dst = slot * size;
+        if (key < 0 || key >= sections) pixels.fill(0, dst, dst + size);
+        else {
+          for (let row = 0; row < rows; row += step) {
+            let index = ((key * rows + row) * cols) / 8;
+            for (let k = 0; k < cols / 8; k++) {
+              const byte = bits[index++];
+              for (let j = 0; j < 8; j++)
+                pixels[dst++] = ((byte >> j) & 1) * 255;
+            }
+          }
+        }
+        map.needsUpdate = true;
+      }
+    },
+  };
+}
+
+export const canopyLighting = T.ShaderChunk.lights_fragment_begin
+  .replace(
+    /directLight\.color \*= (.*getShadow\( directionalShadowMap.*);/,
+    "directLight.color *= min(treeLight, ($1));",
+  )
+  .replace(
+    "getDirectionalLightInfo( directionalLight, directLight );",
+    `
+ getDirectionalLightInfo( directionalLight, directLight );
+ #if !defined(USE_SHADOWMAP) || NUM_DIR_LIGHT_SHADOWS == 0
+   directLight.color *= treeLight;
+ #endif`,
+  );
+
+// Sun occlusion from overlapping leaves and the real-time shadow map
+// is combined once. Keep the sky contribution on shaded asphalt.
+export function lightAsphalt(shader, texture) {
+  shader.uniforms.chalkMap = chalk;
+  shader.uniforms.forestShade = { value: texture };
+  shader.vertexShader =
+    canopyVertex +
+    shader.vertexShader.replace(
+      "#include <begin_vertex>",
+      "#include <begin_vertex>\n" + canopyCoordinates,
+    );
+  shader.fragmentShader =
+    canopyFragment +
+    shader.fragmentShader.replace(
+      "#include <lights_fragment_begin>",
+      "float treeLight=1.-canopyCover()*(weather>.5 ? .32 : .89);\n" +
+        canopyLighting,
+    );
+}

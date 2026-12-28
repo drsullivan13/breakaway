@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,viewport-fit=cover"
+    />
+    <link rel="icon" href="data:," />
+    <title>Breakaway · Col du Portet</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <div id="cover"></div>
+    <header>
+      <strong
+        ><svg viewBox="0 0 54 32" width="48">
+          <path
+            fill="#ffdb19"
+            d="M0 29 21 3h10L10 29zm15 0L36 3h7l10 26H41l-5-14-11 14z"
+          /></svg
+        >BREAKAWAY</strong
+      >
+      <nav>
+        <button disabled id="sound" aria-label="Toggle sound"></button
+        ><button disabled id="help" aria-label="Controls">
+          <svg viewBox="0 0 24 24">
+            <path
+              d="M3 8q1-3 5-2 4 1 8 0 4-1 5 2l2 9q-1 4-4 1l-3-3H8l-3 3q-3 3-4-1zM6 10.5h4M8 8.5v4m7-2h.2m2.5-1.5h.2"
+            /></svg
+          ><span>Controls</span></button
+        ><button disabled id="full" aria-label="Fullscreen">
+          <svg viewBox="0 0 24 24">
+            <path d="M3 9V3h6m6 0h6v6m0 6v6h-6M9 21H3v-6" />
+          </svg>
+        </button>
+      </nav>
+    </header>
+    <main>
+      <div class="kicker"><i></i> STAGE 17 <em></em> PYRENEES</div>
+      <h1>COL DU PORTET</h1>
+      <div class="route">Bagnères-de-Luchon <b>→</b> Saint-Lary-Soulan</div>
+      <div class="stats">
+        <div><small>Distance</small>65.0 <sub>km</sub></div>
+        <div><small>Elevation gain</small>3,108 <sub>m</sub></div>
+        <div><small>Riders</small>176</div>
+      </div>
+      <div id="profile"></div>
+      <button class="primary" id="start" disabled aria-live="polite">
+        Start race
+        <svg viewBox="0 0 24 24"><path d="M2 12h19m-8-8 8 8-8 8" /></svg>
+      </button>
+    </main>
+    <footer><div><a href="?practice=descent">Descent</a> · <a href="?practice=wind">Wind</a> · <a href="?practice=finish">Sprint</a></div>
+      <span>© IGN · OpenStreetMap contributors</span>
+    </footer>
+    <section hidden id="hud">
+      <div id="top">
+        <div id="numbers"></div>
+        <button id="rear" data-code="KeyL" title="Hold to look back (L)" aria-label="Hold to look back" aria-pressed="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10c4-7 14-7 18 0-4 7-14 7-18 0Z"/><circle cx="12" cy="10" r="2.6"/><path d="m8 18 4 3 4-3"/></svg>
+        </button>
+        <button id="rate">1×</button
+        ><button id="pause" aria-label="Pause">
+          <svg viewBox="0 0 24 24">
+            <path d="M8 5v14M16 5v14" style="stroke-width: 4" />
+          </svg>
+        </button>
+      </div>
+      <div id="track"><div id="progress"></div></div>
+      <aside id="navigation"></aside>
+      <aside id="raceboard"></aside>
+      <div id="notice"></div>
+      <button id="mark" hidden disabled><b></b><span></span></button>
+      <button id="bridge" data-code="KeyA" hidden></button>
+      <div id="start-signal" hidden role="status" aria-live="polite">
+        <strong>3</strong><div><span>GRID START</span><small>Set effort</small></div>
+      </div>
+      <div id="line-guide" aria-hidden="true" hidden><em hidden></em><b></b><i></i></div>
+      <div id="bottom">
+        <div class="panel">
+          <div id="speed"></div>
+          <div id="meters"></div>
+        </div>
+        <div id="actions">
+          <button data-code="KeyW" aria-label="Follow or release a wheel">
+            Wheel</button
+          ><button data-code="KeyT">Tuck</button
+          ><button data-code="KeyD">Drink</button
+          ><button data-code="KeyF">Gel</button
+          ><button data-code="KeyR">Pace</button
+          ><button data-code="KeyB">Supply</button>
+        </div>
+        <div id="drive">
+          <button data-code="ArrowLeft" aria-label="Steer left">‹</button
+          ><button data-code="ArrowRight" aria-label="Steer right">›</button
+          ><button data-code="Space">Brake</button
+          ><button data-code="ArrowDown" aria-label="Decrease effort">−</button
+          ><button data-code="ArrowUp" aria-label="Increase effort">+</button>
+        </div>
+      </div>
+    </section>
+    <dialog>
+      <h2></h2>
+      <div id="save-warning" role="alert" hidden></div>
+      <label id="departure">Start<select id="start-mode">
+          <option value="grid">Standing grid</option>
+          <option value="rolling">Rolling</option>
+        </select></label>
+      <label id="conditions"
+        >Weather<select id="weather">
+          <option value="0">Summer sun</option>
+          <option value="1">Wet roads</option>
+          <option value="2">Snow</option>
+        </select></label
+      >
+      <label id="air"
+        >Wind<select id="wind">
+          <option value="0">Calm</option>
+          <option value="1">From west</option>
+          <option value="-1">From east</option>
+        </select></label
+      >
+      <label id="display"
+        >Graphics<select id="quality">
+          <option value="auto">Automatic</option>
+          <option value="high">High detail</option>
+          <option value="performance">Performance</option>
+        </select></label
+      >
+      <label id="viewmode"
+        >Camera<select id="camera">
+          <option value="chase">Chase</option>
+          <option value="shoulder">Over shoulder</option>
+          <option value="pack">Wide</option>
+          <option value="track">Side tracking</option>
+        </select></label
+      >
+      <label id="touchmode" hidden>Touch controls<select id="touch-layout">
+          <option value="both">Buttons + drag</option>
+          <option value="thumb">One thumb</option>
+        </select></label>
+      <label id="soundmode"
+        >Race sound<select id="mix">
+          <option value="off">Off</option>
+          <option value="on">On</option>
+        </select></label
+      >
+      <div id="info"></div>
+      <button class="primary" id="resume">Resume</button
+      ><button id="quit">Exit race</button>
+      <button id="discard" hidden>Exit without saving</button>
+    </dialog>
+    <dialog id="radio" aria-labelledby="radio-title">
+      <div class="radio-head">
+        <h2 id="radio-title">Team radio</h2>
+        <span>Paused</span>
+        <button id="back-to-race" aria-label="Resume race" autofocus>×</button>
+      </div>
+      <div id="radio-content"></div>
+    </dialog>
+    <script type="module">
+      // Keep a recovery action available even if the route module fails.
+      import("./app.js").catch((error) => {
+        console.error(error);
+        const start = document.querySelector("#start");
+        start.textContent = "Stage unavailable · Reload";
+        start.disabled = false;
+        start.onclick = () => location.reload();
+      });
+    </script>
+  </body>
+</html>

@@ -1,0 +1,243 @@
+import { pinSummits } from "./skyline.js";
+import Martini from "@mapbox/martini";
+const grids = new Map();
+export function contour(heights, size) {
+  if (!grids.has(size)) grids.set(size, new Martini(size));
+  const tile = grids.get(size).createTile(heights);
+  // Force subdivision at every boundary sample. Adjacent tiles can choose
+  // different error tolerances while preserving exactly the same edge.
+  for (let i = 0; i < size; i++) {
+    tile.errors[i] =
+      tile.errors[size * (size - 1) + i] =
+      tile.errors[size * i] =
+      tile.errors[size * i + size - 1] =
+        Infinity;
+  }
+  pinSummits(tile);
+  tile.update();
+  return (tolerance) => {
+    const { vertices, triangles } = tile.getMesh(tolerance);
+    const indices = new Uint16Array(triangles.length);
+    for (let j = 0; j < indices.length; j++) {
+      const k = triangles[j] * 2;
+      indices[j] = vertices[k] + vertices[k + 1] * size;
+    }
+    return indices;
+  };
+}
+
+// Align the baked shadow grid with the IGN orthophoto's north-west corner.
+export const reliefShader = `
+uniform sampler2D reliefMap,cragMap,pastureMap,woodMap,cloudMap;
+uniform float cloudTime;
+// Shared across the road cuts, nearby terrain and the mountain mesh.
+// Use survey metres so the drift pattern stays fixed through tile changes.
+vec4 snowLayer(vec2 uv,float height,vec3 slope,float weatherValue){
+  if(weatherValue<1.5)return vec4(0.);
+  vec2 m=uv*vec2(57466.88,28733.44);
+  vec2 bed=mat2(.8,.6,-.6,.8)*m;
+  vec2 drift=texture2D(pastureMap,(bed+height*vec2(.19,-.14))/vec2(49.,19.)).rg-.502;
+  float crust=texture2D(cragMap,(m+height*vec2(-.27,.39))/8.4).r-.502;
+  vec3 n=normalize(slope);
+  // Wind scours exposed slopes. The moving camera never changes coverage.
+  float up=abs(n.y);
+  float ledge=up+.31*drift.r+.19*drift.g+.14*crust+.055*n.x;
+  float cover=smoothstep(.44,.82,ledge);
+  float light=clamp(.93+.29*drift.r+.12*drift.g+.105*crust,.74,1.07);
+  return vec4(vec3(.71,.79,.91)*light,cover);
+}
+// Intersect the sun ray with a cloud deck at 3450 m. Photo v runs north.
+// Ease in beyond the roadside so nearby riders keep their own lighting.
+vec3 mountainAir(vec3 colour, vec2 m, float h, float depth, float storm){
+  if(storm>.5)return colour;
+  vec2 q=m+(3450.-h)*vec2(-20.,-14.)/15.-vec2(5.,1.5)*cloudTime;
+  float cover=texture2D(cloudMap,mat2(.8,.6,-.6,.8)*q/3760.).r;
+  float shade=smoothstep(.43,.66,cover)*smoothstep(58.,265.,depth);
+  colour*=mix(vec3(1.),vec3(.42,.52,.70),shade);
+  float path=max(0.,depth-45.);
+  // Aerosols concentrate on the valley floor. Average the elevations
+  // along the sight line so the effect follows the rider uphill.
+  float clearAir=smoothstep(900.,2090.,.5*(cameraPosition.y+h));
+  float mist=mix(.235,.092,clearAir)*path/(path+1150.);
+  return mix(colour,vec3(.32,.46,.65),mist);
+}
+// Forest crowns retain roughly their physical size. Mix a rotated second
+// stand with the first to avoid visible rows from the plantation survey.
+vec3 woodLight(vec2 m,float h,float up,float depth,float storm,vec3 aerial){
+  float mask=smoothstep(125.,380.,depth)*(1.-smoothstep(2800.,4900.,depth))
+    *(1.-smoothstep(1550.,1930.,h))*smoothstep(.46,.77,up);
+  if(mask<=0. || storm>1.5)return vec3(1.);
+  float light=dot(aerial,vec3(.213,.715,.072));
+  float trees=(1.-smoothstep(.063,.179,light))*smoothstep(-.006,.013,aerial.g-aerial.r);
+  vec2 p=vec2(m.x,-m.y)+h*vec2(-.35,.42);
+  float tops=texture2D(woodMap,p/285.,-.62).r-.502;
+  float group=texture2D(woodMap,mat2(.6,-.8,.8,.6)*p/493.,-.48).r-.502;
+  float detail=clamp(tops*1.87+group*1.48,-.64,1.12);
+  vec3 crowns=vec3(1.04,1.18,.84)+detail*vec3(1.1,1.31,.62);
+  return mix(vec3(1.),crowns,mask*trees*(storm>.5?.52:1.));
+}
+vec3 pastureLight(vec2 m,float h,float up,float warp,float depth,float storm,vec3 aerial){
+  float mask=smoothstep(1320.,1610.,h)*smoothstep(17.,85.,depth)*(1.-smoothstep(2050.,3550.,depth));
+  if(mask<=0. || storm>1.5)return vec3(1.);
+  vec2 p=m+vec2(.09,-.08)*h;
+  vec2 broad=texture2D(pastureMap,p/226.,-.5).rg-.502;
+  vec2 fine=texture2D(pastureMap,(mat2(.8,-.6,.6,.8)*p+vec2(14.,-18.)*warp)/61.,-.42).rg-.502;
+  float green=(aerial.g-aerial.b)/max(.04,aerial.g);
+  float turf=smoothstep(.04,.4,green+.14*broad.r+.13*fine.r)
+            *smoothstep(.58,.91,up+.08*broad.g);
+  // Exposed bedding breaks through the grass in bands. Sample the
+  // existing fracture scan in a vertical plane so grazing views retain
+  // detail even when the overhead survey covers only a few pixels.
+  vec2 strata=mat2(.83,.56,-.56,.83)*m+vec2(.12,-.18)*h;
+  float fracture=texture2D(cragMap,strata/vec2(169.,105.),-.42).r-.502;
+  float exposure=smoothstep(.035,.34,1.-up+.42*broad.g-.25*broad.r+.32*fracture);
+  float rock=exposure*smoothstep(-.17,.15,fracture+.43*fine.g);
+  float dry=smoothstep(-.12,.21,broad.r+.42*fine.r-.31*broad.g);
+  vec3 grass=mix(vec3(.65,.92,.58),vec3(1.16,1.12,.49),dry);
+  float light=mix(1.32*broad.g+1.14*fine.g,.91*broad.r+1.15*fine.r,turf);
+  vec3 tint=mix(vec3(.85,.86,.89),grass,turf);
+  tint=mix(tint,vec3(1.22,1.05,1.31),.78*rock);
+  light+=exposure*clamp(1.52*fracture+.66*fine.g,-.58,.65);
+  return mix(vec3(1.),tint*clamp(1.+light,.27,2.05),mask*(storm>.5?.56:1.));
+}
+// Rotate both the survey normal and the texture axes into the same
+// east/north frame. A projection loses weight as it turns edge-on.
+float cliffLight(vec2 m,float h,vec3 normal,float warp,float storm){
+  mat2 basis=mat2(.8,.6,-.6,.8);
+  vec2 u=basis*m;
+  vec2 n=basis*vec2(normal.x,-normal.z);
+  vec3 w=vec3(n.y,n.x,normal.y);
+  w*=w;
+  w*=w;
+  w/=max(.0001,w.x+w.y+w.z);
+  // Keep the two vertical strata at different scales. A small offset
+  // breaks up repeats without folding seams back across themselves.
+  vec2 a=vec2(u.x,-h+.17*u.x)/vec2(214.,177.);
+  vec2 b=vec2(u.y,-h-.12*u.y)/vec2(273.,199.);
+  vec2 c=mat2(.6,-.8,.8,.6)*m/237.;
+  vec2 d=vec2(.38,-.25)*warp;
+  float wallA=texture2D(cragMap,a+d,-.32).r;
+  float wallB=texture2D(cragMap,b-d,-.32).r;
+  float shelf=texture2D(cragMap,c+.5*d,-.32).r;
+  float cracks=dot(w,vec3(wallA,wallB,shelf))-.502;
+  float rock=1.-smoothstep(.57,.95,normal.y+warp*.42);
+  float exposed=smoothstep(1450.,2050.,h)*(1.-step(.5,storm));
+  float strength=mix(.24,1.65,rock)*mix(1.,.48,step(.5,storm))*(1.+.38*exposed);
+  return clamp(1.+strength*cracks,.38,1.68);
+}
+
+vec3 alpineLight(vec2 uv,float storm){
+ float energy=texture2D(reliefMap,vec2(uv.x,1.-uv.y)).r*1.6;
+ float sky=1.-smoothstep(.48,.97,energy);
+ vec3 irradiance=vec3(energy)*mix(vec3(1.11,1.025,.89),vec3(.79,.94,1.22),sky);
+ return mix(irradiance,vec3(.7)+.28*irradiance,step(.5,storm));
+}`;
+
+import * as T from "three";
+// Decimate distant tiles, retaining every edge vertex so adjacent LODs meet.
+const sparseIndices = new Map();
+export function coarse(cols, stride) {
+  const key = cols * 100 + stride;
+  if (sparseIndices.has(key)) return sparseIndices.get(key);
+  const list = [];
+  for (let y = 0; y < cols - 1; y += stride)
+    for (let x = 0; x < cols - 1; x += stride) {
+      const i = y * cols + x,
+        mid = i + (stride / 2) * (cols + 1);
+      const ring = [];
+      for (let j = 0; j < stride; j += x === 0 ? 1 : stride)
+        ring.push(i + j * cols);
+      for (let j = 0; j < stride; j += y + stride === cols - 1 ? 1 : stride)
+        ring.push(i + stride * cols + j);
+      for (let j = stride; j > 0; j -= x + stride === cols - 1 ? 1 : stride)
+        ring.push(i + j * cols + stride);
+      for (let j = stride; j > 0; j -= y === 0 ? 1 : stride) ring.push(i + j);
+      for (let j = 0; j < ring.length; j++)
+        list.push(mid, ring[j], ring[(j + 1) % ring.length]);
+    }
+  const result = new T.Uint16BufferAttribute(list, 1);
+  sparseIndices.set(key, result);
+  return result;
+}
+
+// The crag scan uses one channel. Turf and scree share a second texture
+// and mip chain. Neutral fallback values leave the survey intact.
+export const woodMap = () => detailMap("woodlight", 1, T.RedFormat);
+export const cragMap = () => detailMap("crags", 1, T.RedFormat);
+export const pastureMap = () => detailMap("pasture", 2, T.RGFormat);
+
+async function detailMap(name, channels, format) {
+  const levels = [];
+  try {
+    const res = await fetch(name + ".mip");
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    // Sum of squares from 512 down to 1. All levels share the download buffer.
+    if (!res.ok || bytes.length !== (channels * (1024 * 1024 - 1)) / 3)
+      throw Error("Invalid " + name + " map");
+    let offset = 0;
+    for (let width = 512; width >= 1; width /= 2) {
+      const end = offset + width * width * channels;
+      levels.push({ data: bytes.subarray(offset, end), width, height: width });
+      offset = end;
+    }
+  } catch (err) {
+    console.warn("Using neutral lighting for " + name, err);
+    levels.push({
+      data: new Uint8Array(channels).fill(128),
+      width: 1,
+      height: 1,
+    });
+  }
+  const { data, width, height } = levels[0];
+  const map = new T.DataTexture(data, width, height, format);
+  map.unpackAlignment = 1;
+  map.wrapS = map.wrapT = T.RepeatWrapping;
+  map.magFilter = T.LinearFilter;
+  map.minFilter = T.LinearMipmapLinearFilter;
+  map.mipmaps = levels;
+  map.generateMipmaps = false;
+  map.needsUpdate = true;
+  return map;
+}
+
+// One periodic field shared by all terrain levels. No texture download.
+// Interpolate on a torus so a moving patch crosses the edge continuously.
+export function cloudField() {
+  const n = 128,
+    field = new Float32Array(n * n);
+  let seed = 45173;
+  const ease = (x) => x * x * (3 - 2 * x);
+  for (let size = 8, amp = 0.63; size <= 64; size *= 2, amp *= 0.56) {
+    const values = Float32Array.from({ length: size * size }, () => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return seed / 4294967296 - 0.5;
+    });
+    for (let y = 0; y < n; y++) {
+      const fy = (y * size) / n,
+        row = Math.floor(fy),
+        t = ease(fy - row);
+      const a = row * size,
+        b = ((row + 1) % size) * size;
+      for (let x = 0; x < n; x++) {
+        const fx = (x * size) / n,
+          i = Math.floor(fx),
+          j = (i + 1) % size,
+          u = ease(fx - i);
+        const p = values[a + i] * (1 - u) + values[a + j] * u;
+        const q = values[b + i] * (1 - u) + values[b + j] * u;
+        field[y * n + x] += amp * (p * (1 - t) + q * t);
+      }
+    }
+  }
+  const pixels = Uint8ClampedArray.from(field, (v) => (v + 0.5) * 255);
+  const map = new T.DataTexture(
+    new Uint8Array(pixels.buffer),
+    n,
+    n,
+    T.RedFormat,
+  );
+  map.wrapS = map.wrapT = T.RepeatWrapping;
+  map.minFilter = map.magFilter = T.LinearFilter;
+  map.needsUpdate = true;
+  return map;
+}
