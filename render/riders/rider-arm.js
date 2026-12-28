@@ -17,16 +17,18 @@ const profile = [
   [2.14, 45, 43, 1],
   [2.3, 44, 42, 0.97],
   [2.5, 39, 37, 0.98],
-  [2.73, 31, 29, 0.98],
-  [2.86, 30, 26, 0.93],
-  [2.94, 31, 26, 0.76],
-  [3, 17, 16, 0.55],
+  // Keep the glove opening perpendicular to the forearm as the wrist
+  // bends. The final ring tucks inside the separately posed palm.
+  [2.82, 30, 27, 0.89],
+  [2.835, 32, 29, 1],
+  [2.94, 32, 28, 1],
+  [3, 24, 22, 0.86],
 ];
 
 export function armSurface(low, capacity) {
   const sides = low ? 7 : 12;
   const rows = low
-    ? profile.filter((_, i) => ![2, 4, 6, 9, 12].includes(i))
+    ? profile.filter((_, i) => ![2, 4, 6, 9, 10].includes(i))
     : profile;
   const { geometry, position: pos, normal, next, reset, finish } =
     limbBuffers(rows.length, sides, capacity, paint);
@@ -64,10 +66,12 @@ export function armSurface(low, capacity) {
     n = new T.Vector3(),
     tangent = new T.Vector3(),
     around = new T.Vector3();
+  const cuff = riderColor(0x101521);
   function paint(color, base, skin) {
-    const ink = riderColor(skin);
+    const tone = riderColor(skin);
     let k = 0;
     for (const [f, , , light] of rows) {
+      const ink = f >= 2.835 ? cuff : tone;
       const fold = Math.max(0, 1 - Math.abs(f - 1.5) * 1.6);
       for (const [, z] of ring) {
         const crease = Math.max(0, -z) * fold;

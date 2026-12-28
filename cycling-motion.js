@@ -546,6 +546,13 @@ export function topGrip(side, tops) {
   return v * v * (3 - 2 * v);
 }
 
+// Roll the fingers onto the lever around a planted palm. Blend out the
+// hood rotation as the hand moves to the tops, drops or a bottle.
+export function gripPitch(top, drop, holding, load = 0) {
+  const hood = Math.max(0, 1 - holding - top - drop);
+  return -0.32 * drop - 0.28 * top - 0.07 * load * hood;
+}
+
 // Negative posture moves from the hoods to the tops. Positive moves down
 // to the drops. Both movements keep at least one hand on the handlebars.
 export function grip(hand, side, posture) {
