@@ -36,3 +36,37 @@ export function fitWheels(base, s, chunks, surface) {
   // final pitch, retaining the last valid fit at a streamed road edge.
   if (pitch !== base.rotation.x) base.rotation.x = pitch;
 }
+
+// The shadow quad lies in XZ. Keep its steering direction and
+// project both axes onto the triangle under this wheel. Rivals and
+// missing road tiles use the common wheelbase plane.
+export function tyreShadow(out, frame, x, z, yaw, hubZ, hit) {
+  const m = frame.elements;
+  const c = yaw ? Math.cos(yaw) : 1, s = yaw ? Math.sin(yaw) : 0;
+  out.set(
+    0.084 * c, 0, 0.235 * s, x,
+    0, 1, 0, 0.005,
+    -0.084 * s, 0, 0.235 * c, z,
+    0, 0, 0, 1,
+  );
+  out.premultiply(frame);
+  if (hit && Number.isFinite(hit.metres)) {
+    const a = out.elements, { slopeX, slopeZ } = hit;
+    const dx = a[12] - m[12] - hubZ * m[8];
+    const dz = a[14] - m[14] - hubZ * m[10];
+    const along = a[8] * slopeX + a[10] * slopeZ;
+    const delta = Math.abs(along - a[9]);
+    a[13] = m[13] + hubZ * m[9] + 0.005 + dx * slopeX + dz * slopeZ;
+    a[1] = a[0] * slopeX + a[2] * slopeZ;
+    a[9] = along;
+    // Where the local pitch diverges from the wheelbase, shorten
+    // the soft ends before they can cut across the next triangle.
+    if (delta > 0.005) {
+      const length = Math.max(0.35, 0.005 / delta);
+      a[8] *= length;
+      a[9] *= length;
+      a[10] *= length;
+    }
+  }
+  return out;
+}

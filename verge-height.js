@@ -21,6 +21,10 @@ export function vergeHeight(pos, columns, begin, uv) {
       t = (u * dz - v * dx) / det;
     if (r >= -1e-6 && t >= -1e-6 && r + t <= 1.000001) {
       if (contact && uv) {
+        // Reuse the tyre hit for the contact shadow's tangent plane.
+        const dh = pos[b + 1] - pos[a + 1], dv = pos[c + 1] - pos[a + 1];
+        contact.slopeX = (dh * q - dv * v) / det;
+        contact.slopeZ = (dv * u - dh * p) / det;
         const i = a / 3 * 2, j = b / 3 * 2, k = c / 3 * 2;
         contact.x = 5 * ((1 - r - t) * uv[i] + r * uv[j] + t * uv[k]);
         contact.metres = 5 * ((1 - r - t) * uv[i + 1] + r * uv[j + 1] + t * uv[k + 1]);

@@ -18,7 +18,7 @@ function height(data, k, repairs) {
 }
 
 function tyre() {
-  return { x: 0, metres: 0, lastX: 0, lastMetres: 0, lastHeight: 0 };
+  return { x: 0, metres: 0, slopeX: 0, slopeZ: 0, lastX: 0, lastMetres: 0, lastHeight: 0 };
 }
 
 // An edge gives a short pulse. A long flat repair should ride quietly.

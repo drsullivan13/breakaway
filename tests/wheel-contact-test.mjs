@@ -57,6 +57,24 @@ const before = [],
   after = [];
 let worst,
   missing = 0;
+function heightAt(n, t, x, v) {
+  return (
+    chunks.get(n).roadY(t, x, v) ??
+    chunks.get(n - 1)?.roadY(t, x, v) ??
+    chunks.get(n + 1)?.roadY(t, x, v) ??
+    chunks.get(n)?.roadY(t - 8, x, v) ??
+    chunks.get(n)?.roadY(t + 8, x, v)
+  );
+}
+
+function shadowGap(m, n, row, u, v) {
+  const x = m[12] + u * m[0] + v * m[8];
+  const z = m[14] + u * m[2] + v * m[10];
+  const h = heightAt(n, row, x, z);
+  assert(Number.isFinite(h));
+  return m[13] + u * m[1] + v * m[9] - h;
+}
+
 function error(s) {
   const n = Math.max(0, Math.floor(s / 160)),
     t = Math.floor(s / 2) * 2;
@@ -66,12 +84,7 @@ function error(s) {
     const x = a[12] + a[8] * z,
       y = a[13] + a[9] * z,
       v = a[14] + a[10] * z;
-    const h =
-      chunks.get(n).roadY(t, x, v) ??
-      chunks.get(n - 1)?.roadY(t, x, v) ??
-      chunks.get(n + 1)?.roadY(t, x, v) ??
-      chunks.get(n)?.roadY(t - 8, x, v) ??
-      chunks.get(n)?.roadY(t + 8, x, v);
+    const h = heightAt(n, t, x, v);
     if (h == null) {
       console.log("missing", s, x, v);
       missing++;
@@ -130,6 +143,50 @@ assert.equal(before.length, 195003);
 if (fit) {
   assert.equal(after.length, before.length);
   assert(after.at(-1) < 0.1);
+  // Compare the visible interior of the decals with the rendered road.
+  // Probe the inside and outside lines of every downhill hairpin.
+  const { corners } = await import("../turn-guide.js");
+  const { tyreShadow } = await import("../render/bikes/wheel-contact.js");
+  const { steeringRig } = await import("../render/bikes/steering.js");
+  const { carbonTyre } = await import("../bike-fit.js");
+  const bars = steeringRig(), shadow = bike.matrix.clone(), previousShadow = bike.matrix.clone();
+  const hits = { front: {}, rear: {} };
+  let samplesTaken = 0, oldClips = 0, clips = 0, worstGap = 0, oldGap = 0;
+  for (const bend of corners) {
+    if (!bend.hairpin) continue;
+    const turn = bend.side === "left" ? 1 : -1;
+    bars.turn(turn * 0.15);
+    const patch = bars.contact(Math.sin(turn * 0.45), Math.cos(0.45), carbonTyre);
+    for (let s = bend.start; s < bend.end; s += 0.5) {
+      const d = direction(s), row = 2 * Math.floor(s / 2), n = Math.floor(s / 160);
+      for (const side of [-1, 1]) {
+        const lane = side * (shoulder(s) - 0.82);
+        bike.position.set(at(s, 0) + lane * Math.cos(d), at(s), at(s, 1) - lane * Math.sin(d));
+        bike.rotation.set(Math.atan(roadSlope(s)), d + 0.09 * turn, 0, "YXZ");
+        fit(bike, s, chunks, hits);
+        bike.updateMatrix();
+        for (const front of [true, false]) {
+          const hit = front ? hits.front : hits.rear;
+          const x = front ? patch.x : patch.rearX, z = front ? patch.z : patch.rearZ;
+          const yaw = front ? patch.yaw : 0, hub = front ? -0.51 : 0.51;
+          const m = tyreShadow(shadow, bike.matrix, x, z, yaw, hub, hit).elements;
+          const prev = tyreShadow(previousShadow, bike.matrix, x, z, yaw, hub).elements;
+          for (const [u, v] of [[0,0], [-0.6,0], [0.6,0], [0,-0.6], [0,0.6]]) {
+            const y = shadowGap(m, n, row, u, v);
+            const old = shadowGap(prev, n, row, u, v);
+            worstGap = Math.max(worstGap, Math.abs(y - 0.005));
+            oldGap = Math.max(oldGap, Math.abs(old - 0.005));
+            if (y <= 0) clips++;
+            if (old <= 0) oldClips++;
+            samplesTaken++;
+          }
+        }
+      }
+    }
+  }
+  console.log({ samplesTaken, oldClips, clips, oldGap, worstGap });
+  assert(samplesTaken > 35000 && clips < oldClips / 4);
+  assert(worstGap < 0.018 && worstGap < oldGap);
   // When the rider is outside streamed geometry the centreline transform
   // remains usable, including for a helper arriving from behind.
   const previous = bike.matrix.clone();

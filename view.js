@@ -33,7 +33,7 @@ import { fabricFinish, limbFinish } from "./render/riders/racewear.js";
 import { armSurface } from "./render/riders/rider-arm.js";
 import { closeGrass, vergeSeeds } from "./verge-grass.js";
 import { surfaceContact } from "./render/bikes/surface-contact.js";
-import { fitWheels } from "./render/bikes/wheel-contact.js";
+import { fitWheels, tyreShadow } from "./render/bikes/wheel-contact.js";
 import { roadStrip, vergeHeight } from "./verge-height.js";
 import { road as stageRoad } from "./race.js";
 import {
@@ -434,8 +434,12 @@ function rider(batch, r, race, legs, arms, exchange, detailed, cast, playerCurve
     const tube = !r.id || closeBike ? carbonTyre : raceTyre;
     const patch = bars.contact(across, Math.cos(bikeRoll), tube);
     if (race.weather) batch.spray.add(r, base.matrix, patch);
-    batch.shape("shadow", white, patch.x, 0.005, patch.z, 0.084, 1, 0.235, 0, patch.yaw);
-    batch.shape("shadow", white, patch.rearX, 0.005, patch.rearZ, 0.084, 1, 0.235);
+    batch.addPart("shadow", white, tyreShadow(
+      matrix, base.matrix, patch.x, patch.z, patch.yaw, -0.51, surface?.front,
+    ));
+    batch.addPart("shadow", white, tyreShadow(
+      matrix, base.matrix, patch.rearX, patch.rearZ, 0, 0.51, surface?.rear,
+    ));
     // Translate along the road normal. Keep the unbanked matrix for the foot.
     const m = base.matrix.elements;
     base.position.x += m[4] * patch.lift;
