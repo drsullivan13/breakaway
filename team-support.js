@@ -39,6 +39,56 @@ export function helperSide(
   return leftCost <= rightCost ? -1 : 1;
 }
 
+// Before the field moves, its sorted stations and fastest speed bound
+// every wheel that could enter either lane during the exit. A climb
+// pacer only anticipates closing riders from behind. The player's pacer
+// also accounts for slower wheels ahead during the elbow signal.
+export function clearExit(
+  group,
+  pacer,
+  captain,
+  fastest,
+  first,
+  second = null,
+  climb = false,
+) {
+  if (first === null && second === null) return null;
+  const { s, v, x } = pacer;
+  const front = climb ? 3.1 : 2.6 + 1.7 * v;
+  // A standalone planner may receive an unordered field without a speed bound.
+  const reach = fastest == null ? Infinity : Math.max(0, fastest - v);
+  const back = s - (climb ? 3.8 + 1.5 * reach : 3.2 + 1.7 * reach) - 0.001;
+  const start = fastest == null ? 0 : firstAtOrBehind(group, s + front + 0.001);
+  const lo = Math.min(x, first ?? x) - 0.72,
+    hi = Math.max(x, first ?? x) + 0.72;
+  const altLo = Math.min(x, second ?? x) - 0.72,
+    altHi = Math.max(x, second ?? x) + 0.72;
+  for (let i = start; i < group.length; i++) {
+    const other = group[i];
+    const station = other.s;
+    if (station < back) break;
+    const d = station - s;
+    if (other === pacer || other === captain || other.finish) continue;
+    if (climb) {
+      if (d >= 3.1 || d <= -3.8 - Math.max(0, other.v - v) * 1.5) continue;
+    } else {
+      const future = d + 1.7 * (other.v - v);
+      if (Math.min(d, future) >= 2.6 || Math.max(d, future) <= -3.2) continue;
+    }
+    const lateral = other.x;
+    if (climb ? lateral >= lo && lateral <= hi : lateral > lo && lateral < hi)
+      first = null;
+    if (
+      climb
+        ? lateral >= altLo && lateral <= altHi
+        : lateral > altLo && lateral < altHi
+    )
+      second = null;
+    if (first === null && second === null) return null;
+  }
+  return first ?? second;
+}
+
 // Format only when the HUD reads the status. A routine pacing update
 // must never hide a drink, gel or resupply cue during a long pull.
 export function raceNotice(r, team, nutrition = "") {

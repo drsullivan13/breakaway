@@ -1,4 +1,4 @@
-import { helperSide, raceNotice } from "./team-support.js";
+import { clearExit, helperSide, raceNotice } from "./team-support.js";
 import { bib } from "./teams.js";
 import { orderField, riderWindow } from "./field-order.js";
 import { roadProfiles, tracks, spacing } from "./road-profiles.js";
@@ -764,21 +764,7 @@ export function race(saved, start = "rolling") {
     };
   }
 
-  function exitBlocked(q, lane) {
-    return group.some((other) => {
-      if (other === q || other === p || other.finish) return false;
-      const d = other.s - q.s,
-        future = d + 1.7 * (other.v - q.v);
-      return (
-        Math.min(d, future) < 2.6 &&
-        Math.max(d, future) > -3.2 &&
-        other.x > Math.min(q.x, lane) - 0.72 &&
-        other.x < Math.max(q.x, lane) + 0.72
-      );
-    });
-  }
-
-  function planExit() {
+  function planExit(fastest) {
     const exit = state.pacerExit;
     if (!exit) return;
     const q = byId[exit.id];
@@ -801,7 +787,7 @@ export function race(saved, start = "rolling") {
     if (exit.side) {
       // A rider can enter the channel during the two elbow flicks.
       // Hold the current line until it clears, without changing sides.
-      exit.waiting = exitBlocked(q, exit.lane);
+      exit.waiting = clearExit(group, q, p, fastest, exit.lane) === null;
       return;
     }
     const slope = state.wind ? airflow(q.s, q.v, state.wind).slope : 0;
@@ -814,18 +800,24 @@ export function race(saved, start = "rolling") {
             ? -1
             : 1;
     const width = Math.min(lineLimit(q.s), lineLimit(q.s + q.v * 2));
-    for (const side of [preferred, -preferred]) {
-      const lane = p.x + side * 1.06;
-      if (Math.abs(lane) > width || side * (q.x - p.x) < -0.38) continue;
-      // Check the whole sweep and a closing wheel, not just the destination.
-      if (exitBlocked(q, lane)) continue;
-      exit.lane = lane;
-      exit.side = side;
-      exit.signal = state.time;
-      q.glanceAt = state.time;
-      q.glanceYaw = -side * 0.75;
-      return;
-    }
+    const offset = preferred * 1.06;
+    const first = p.x + offset,
+      second = p.x - offset;
+    const shift = preferred * (q.x - p.x);
+    const lane = clearExit(
+      group,
+      q,
+      p,
+      fastest,
+      Math.abs(first) <= width && shift >= -0.38 ? first : null,
+      Math.abs(second) <= width && shift <= 0.38 ? second : null,
+    );
+    if (lane === null) return;
+    exit.lane = lane;
+    exit.side = lane === first ? preferred : -preferred;
+    exit.signal = state.time;
+    q.glanceAt = state.time;
+    q.glanceYaw = -exit.side * 0.75;
   }
 
   function paceReady() {
@@ -1236,7 +1228,7 @@ export function race(saved, start = "rolling") {
     const fastest = organize();
     firstAttack = attackCount = 0;
     const priorTurn = state.climbTurn;
-    planClimb(state, byId, pilots);
+    planClimb(state, byId, pilots, fastest);
     const turn = state.climbTurn;
     // Assign once before anyone moves. A helper behind the captain cannot
     // shield them, and a distant helper may already be ahead of the attack.
@@ -1277,7 +1269,7 @@ export function race(saved, start = "rolling") {
         mission = null;
       } else if (mission) supplyTick(dt);
     }
-    planExit();
+    planExit(fastest);
     if (mission?.elapsed > 0) {
       state.alert = "";
       msgTime = 0;

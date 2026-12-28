@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { helperSide, raceNotice } from "../team-support.js";
+import { clearExit, helperSide, raceNotice } from "../team-support.js";
 import { nutritionCue } from "../nutrition.js";
 import { fetchAsset } from "./assets.mjs";
 
@@ -47,6 +47,71 @@ for (const player of group) {
     assert(reads < 24, "Only search the local field");
   }
 }
+
+// Compare the combined search with a separate full scan for each lane.
+function blocked(field, q, captain, lane, climb) {
+  if (lane === null) return true;
+  const lo = Math.min(q.x, lane) - 0.72,
+    hi = Math.max(q.x, lane) + 0.72;
+  return field.some((other) => {
+    if (other === q || other === captain || other.finish) return false;
+    const d = other.s - q.s;
+    if (climb)
+      return (
+        other.x >= lo &&
+        other.x <= hi &&
+        d < 3.1 &&
+        d > -3.8 - Math.max(0, other.v - q.v) * 1.5
+      );
+    const future = d + 1.7 * (other.v - q.v);
+    return (
+      other.x > lo &&
+      other.x < hi &&
+      Math.min(d, future) < 2.6 &&
+      Math.max(d, future) > -3.2
+    );
+  });
+}
+const field = Array.from({ length: 176 }, (_, i) => ({
+  s: 1000 - 2 * i,
+  previous: 1000 - 2 * i,
+  x: (((i * 37) % 29) - 14) * 0.18,
+  v: (i * 17) % 23,
+  finish: i < 3,
+}));
+let probes = 0;
+const observed = new Proxy(field, {
+  get(target, key) {
+    if (typeof key === "string" && /^\d+$/.test(key)) probes++;
+    return target[key];
+  },
+});
+let worst = 0;
+for (const climb of [false, true]) {
+  for (let i = 3; i < field.length - 1; i++) {
+    const q = field[i],
+      captain = field[i + 1];
+    for (const [first, second] of [
+      [1, -1],
+      [-1, 1],
+      [null, 0],
+      [0, null],
+    ]) {
+      const expected =
+        [first, second].find(
+          (lane) => !blocked(field, q, captain, lane, climb),
+        ) ?? null;
+      probes = 0;
+      assert.equal(
+        clearExit(observed, q, captain, 22, first, second, climb),
+        expected,
+      );
+      worst = Math.max(worst, probes);
+    }
+  }
+}
+assert(worst < 36);
+console.log("Maximum field entries read for both exit lanes", worst);
 
 const centre = { s: 10, x: 0 };
 assert.equal(helperSide([], centre, centre, 0, 2), -1);

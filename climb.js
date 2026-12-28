@@ -1,3 +1,5 @@
+import { clearExit } from "./team-support.js";
+
 // A protected rider can ask for one last turn before attacking the Portet.
 // All positions here are sampled before the bunch moves for this tick.
 export const attackStation = (team) => 49800 + ((team * 2771) % 11000);
@@ -8,33 +10,30 @@ export function climbPlanner({ grade, roadBend, shoulder }) {
     q.s < 63950 &&
     grade(q.s) > 0.023 &&
     Math.abs(roadBend(q.s)) * q.v * q.v < 2.7;
-  function exitLane(group, q, captain) {
+  function exitLane(group, q, captain, fastest) {
     const width = Math.min(
       2.68,
       shoulder(q.s) - 0.65,
       shoulder(q.s + q.v * 2) - 0.65,
     );
-    const preferred = q.x > 0 ? -1 : 1;
-    for (const sign of [preferred, -preferred]) {
-      const x = q.x + sign * 1.15;
-      if (Math.abs(x) > width || Math.abs(x - captain.x) < 0.9) continue;
-      const lo = Math.min(x, q.x) - 0.72,
-        hi = Math.max(x, q.x) + 0.72;
-      let clear = true;
-      for (const r of group) {
-        if (r === q || r === captain || r.finish || r.x < lo || r.x > hi)
-          continue;
-        const d = r.s - q.s;
-        if (d > -3.8 - Math.max(0, r.v - q.v) * 1.5 && d < 3.1) {
-          clear = false;
-          break;
-        }
-      }
-      if (clear) return x;
-    }
-    return null;
+    const offset = q.x > 0 ? -1.15 : 1.15;
+    const first = q.x + offset,
+      second = q.x - offset;
+    return clearExit(
+      group,
+      q,
+      captain,
+      fastest,
+      Math.abs(first) <= width && Math.abs(first - captain.x) >= 0.9
+        ? first
+        : null,
+      Math.abs(second) <= width && Math.abs(second - captain.x) >= 0.9
+        ? second
+        : null,
+      true,
+    );
   }
-  return function plan(state, byId, pilots) {
+  return function plan(state, byId, pilots, fastest) {
     const { time, group } = state;
     if (state.climbTurn) {
       const move = state.climbTurn,
@@ -69,7 +68,7 @@ export function climbPlanner({ grade, roadBend, shoulder }) {
         c.s >= attackStation(c.team) &&
         move.exit === null
       ) {
-        const lane = exitLane(group, q, c);
+        const lane = exitLane(group, q, c, fastest);
         if (lane !== null) {
           move.exit = lane;
           move.line = c.x;
