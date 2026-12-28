@@ -87,9 +87,10 @@ function edgeCost(q, slope, limit) {
   return 8 * Math.max(0, Math.abs(q.x + wake(2.7, slope)) - limit);
 }
 export function at(s, k = 2) {
-  let t = clamp(s / 5, 0, 12999.99999),
-    i = Math.floor(t) * 3 + k;
-  return road[i] + (road[i + 3] - road[i]) * (t % 1);
+  const t = clamp(s / 5, 0, 12999.99999),
+    station = Math.floor(t),
+    i = station * 3 + k;
+  return road[i] + (road[i + 3] - road[i]) * (t - station);
 }
 export const grade = (s) => (at(s + 15) - at(s - 15)) / 30;
 export function direction(s) {
@@ -639,11 +640,18 @@ export function race(saved, start = "rolling") {
         Math.abs(q.s - p.s) +
         0.7 * Math.abs(q.x - p.x) +
         Math.max(0, 0.2 - q.reserve) * 25;
-      const nextHelper =
-        chosen ??
-        group
-          .filter((r) => r !== p && !r.team && r.reserve > 0.08 && !r.finish)
-          .sort((a, b) => cost(a) - cost(b))[0];
+      let nextHelper = chosen;
+      if (!chosen) {
+        let best = Infinity;
+        for (const q of group) {
+          if (q === p || q.team || q.reserve <= 0.08 || q.finish) continue;
+          const score = cost(q);
+          if (score < best) {
+            best = score;
+            nextHelper = q;
+          }
+        }
+      }
       if (helper !== nextHelper) endPull();
       helper = nextHelper;
       if (helper && state.pacerExit?.id === helper.id) state.pacerExit = null;
@@ -859,7 +867,11 @@ export function race(saved, start = "rolling") {
     pilots.fill(null);
     breakRiders.fill(null);
     scores.fill(-Infinity);
-    for (const q of group) {
+    // Snapshot positions and rank in the same pass as team selection.
+    for (let i = 0; i < group.length; i++) {
+      const q = group[i];
+      q.previous = q.s;
+      if (q === p) state.rank = i + 1;
       if (!q.team || q.finish) continue;
       const leader = leaders[q.team];
       // The group is sorted front to back. Remember the furthest teammate
@@ -922,6 +934,7 @@ export function race(saved, start = "rolling") {
   const entrySpeed = new Float64Array(176);
   function scanRoad(i, r, airState, cornering, traction, lateral) {
     const v = r.v,
+      margin = 0.5 * (1 - traction),
       slope = airState?.slope ?? 0;
     let emergency = 0,
       draft = 0,
@@ -1009,7 +1022,6 @@ export function race(saved, start = "rolling") {
         obstacle = q;
       // Allow a longer braking margin when the tyres have less grip,
       // including while peeling out of a slowing line to pass.
-      const margin = 0.5 * (1 - traction);
       if (w < 0.66 && d < 2.25 + margin + Math.max(0, v - q.v) * 0.45) {
         blocking = true;
         limit = Math.min(limit, Math.max(0, q.v + (d - 2.16 - margin) * 2));
@@ -1065,7 +1077,6 @@ export function race(saved, start = "rolling") {
     group.sort((a, b) =>
       a.finish && b.finish ? a.finish - b.finish : b.s - a.s,
     );
-    state.rank = group.indexOf(p) + 1;
     organize();
     const priorTurn = state.climbTurn;
     planClimb(state, byId, pilots);
@@ -1095,8 +1106,6 @@ export function race(saved, start = "rolling") {
           (turn.captain === 16 ? 1 : turn.captain + 1),
       );
     planTurns(state, byId, pilots);
-    // Measure all gaps at the same instant, including at accelerated game speeds.
-    for (const q of group) q.previous = q.s;
     // Once the captain is home, domestiques race for their own places.
     if (p.finish && helper) {
       helper = mission = null;
@@ -1241,7 +1250,7 @@ export function race(saved, start = "rolling") {
         const upRoad = breakRiders[r.team];
         // Let another team close the gap if our rider is already in the
         // move. A rival riding clear of that teammate warrants a fresh chase.
-        const marked = byId[r.markId];
+        const marked = r.markId >= 0 ? byId[r.markId] : null;
         if (
           marked &&
           !marked.finish &&
@@ -1757,7 +1766,7 @@ export function race(saved, start = "rolling") {
         r.passId = -1;
       } else if (!me || state.bridgeId !== null) {
         // Check both sides, then commit to a clear channel past the handlebars.
-        let passing = byId[r.passId];
+        let passing = r.passId >= 0 ? byId[r.passId] : null;
         if (
           passing &&
           (passing.finish ||
@@ -1940,18 +1949,14 @@ export function race(saved, start = "rolling") {
           : lateral;
       const launchTraffic = state.grid && state.time < 30;
       const merging = cornering || launchTraffic ? 3.25 : 2.05;
-      for (let j = i - 1; j >= 0 && group[j].previous - r.s < 7; j--) {
+      for (let j = i - 1; j >= 0; j--) {
         const q = group[j];
-        if (q.finish) continue;
         const gap = q.previous - r.s;
-        if (gap >= merging && !converging(gap, Math.abs(q.x - r.x), v - q.v))
-          continue;
-        if (
-          (cornering || launchTraffic) &&
-          Math.abs(q.x - r.x) < 0.66 &&
-          Math.abs(q.previous - r.s) > 2.05
-        )
-          continue;
+        if (gap >= 7) break;
+        if (q.finish) continue;
+        const side = Math.abs(q.x - r.x);
+        if (gap >= merging && !converging(gap, side, v - q.v)) continue;
+        if ((cornering || launchTraffic) && side < 0.66 && gap > 2.05) continue;
         // If the road is about to lose a lane, stagger the two
         // wheels before the verge pushes them into the same line.
         if (
@@ -1959,12 +1964,9 @@ export function race(saved, start = "rolling") {
           Math.max(Math.abs(q.x), Math.abs(r.x)) > ahead &&
           Math.min(Math.abs(q.x), Math.abs(r.x)) + 0.69 > ahead &&
           q.x * r.x > 0 &&
-          Math.abs(q.x - r.x) >= 0.64
+          side >= 0.64
         ) {
-          limit = Math.min(
-            limit,
-            Math.max(0, q.v + (q.previous - r.s - 2.25) * 0.72),
-          );
+          limit = Math.min(limit, Math.max(0, q.v + (gap - 2.25) * 0.72));
         }
         if (ahead < lateral && Math.abs(q.x) > ahead) {
           if (q.x > r.x && r.x > 0) target = Math.min(target, ahead - 0.7);
@@ -1973,16 +1975,13 @@ export function race(saved, start = "rolling") {
         if (q.x < r.x) low = Math.max(low, q.x + 0.66);
         else high = Math.min(high, q.x - 0.66);
       }
-      for (
-        let j = i + 1;
-        j < group.length && r.s - group[j].previous < 7;
-        j++
-      ) {
+      for (let j = i + 1; j < group.length; j++) {
         const q = group[j];
         // Keep the passing lane open when another rider has already
         // pulled alongside and is closing from just over a bike length.
-        const gap = r.s - q.previous,
-          side = Math.abs(q.x - r.x);
+        const gap = r.s - q.previous;
+        if (gap >= 7) break;
+        const side = Math.abs(q.x - r.x);
         const passing =
           gap < 3.25 && q.passId === r.id && q.v > v && side >= 0.64;
         if (gap >= merging && !passing && !converging(gap, side, q.v - v))
@@ -1995,9 +1994,9 @@ export function race(saved, start = "rolling") {
           v > 2 &&
           q.v > v + 0.55 &&
           state.time - r.glanceAt > 3 &&
-          r.s - q.previous < 0.65 &&
-          Math.abs(q.x - r.x) > 0.6 &&
-          Math.abs(q.x - r.x) < 1.55
+          gap < 0.65 &&
+          side > 0.6 &&
+          side < 1.55
         ) {
           r.glanceAt = state.time;
           r.glanceYaw = Math.sign(r.x - q.x) * 0.86;
@@ -2328,7 +2327,7 @@ export function race(saved, start = "rolling") {
     p.watts = 310;
     p.draft = 0;
   }
-  return Object.assign(state, { action, tick, checkpoint });
+  return Object.assign(state, { action, tick, checkpoint, riderById: (id) => byId[id] });
 }
 
 // Stage metres are calibrated to the official distance. The actual horizontal

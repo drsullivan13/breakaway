@@ -76,7 +76,7 @@ export function streets({
   function build(start, face) {
     const blocks = [];
     for (let i = start / 160 - 1; i <= start / 160 + 1; i++) {
-      for (const [s, x, z, h, w, d, yaw] of homes[i] ?? []) {
+      for (const [s, x, z, , w, d, yaw] of homes[i] ?? []) {
         if (s < start - 44 || s > start + 204) continue;
         blocks.push({
           x,

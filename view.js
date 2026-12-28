@@ -341,7 +341,7 @@ const strokeLeft = legBuffer(),
   armRoot = new V(),
   armBend = new V(),
   wrist = new V();
-function rider(batch, r, race, legs, arms, exchange, detailed, cast) {
+function rider(batch, r, race, legs, arms, exchange, detailed, cast, playerCurve) {
   batch.riderId = r.id;
   batch.speed = r.v;
   const s = r.s,
@@ -349,7 +349,7 @@ function rider(batch, r, race, legs, arms, exchange, detailed, cast) {
     c = kits[r.team % kits.length],
     skin = [0xc38359, 0xf1ae81, 0x945533, 0xd99567][r.id % 4],
     bike = teams[r.team][r.id % 2 ? 1 : 2];
-  const curvature = rollBend(s, r.x, r.v, r.id);
+  const curvature = r === race.p ? playerCurve : rollBend(s, r.x, r.v, r.id);
   // Align the wheels with actual travel while a rider changes line.
   const heading = clamp(
     -Math.atan2(r.crossSpeed || 0, Math.max(3, r.v)),
@@ -1981,7 +1981,8 @@ function* segment(n) {
         (s >= 49000 && s < 64000))
     ) {
       const summit = s < 15000 ? 15000 : s < 37000 ? 37000 : 65000;
-      const key = climbBoard(geo, s, summit, at(s), at(s + 1000) - at(s));
+      const elevation = at(s);
+      const key = climbBoard(geo, s, summit, elevation, at(s + 1000) - elevation);
       const x = shoulder(s) + 0.18;
       shape("bar", 0xbdbfb9, x, 1.13, 0, 0.048, 2.38, 0.048);
       shape("box", black, x, 2.31, 0, 0.8, 1.06, 0.085);
@@ -2304,12 +2305,13 @@ export async function create(mode = "auto", initial = 0, progress) {
       ((rear ? checkSide : 0) - checkTurn) * (1 - Math.exp(-dt * 11));
     shadeWindow.update(n);
     bikes.lighting?.update(s, race.weather);
-    ground(at(s, 0), at(s, 1));
+    const roadX = at(s, 0), roadZ = at(s, 1), slope = roadSlope(s);
+    ground(roadX, roadZ);
     // The regional survey and street panorama already cover the grid.
     // Start detailed imagery during the countdown, after the first frame.
     if (!(race.countdown > 2.4 && s < 20 && !race.weather && !rear)) {
-      ridges.update(at(s, 0), dt);
-      ridges.valley.update(at(s, 0), at(s, 1), dt);
+      ridges.update(roadX, dt);
+      ridges.valley.update(roadX, roadZ, dt);
     }
     for (let [k, g] of chunks)
       if (k < n - 1 || k > n + 2) {
@@ -2370,10 +2372,11 @@ export async function create(mode = "auto", initial = 0, progress) {
     const forward = direction(s + 1.4),
       sin = Math.sin(forward),
       cos = Math.cos(forward);
-    const px = at(s, 0) + p.x * cos,
-      pz = at(s, 1) - p.x * sin;
+    const px = roadX + p.x * cos,
+      pz = roadZ - p.x * sin;
     const wanted = direction(s);
-    const lean = Math.atan(rollBend(s, p.x, p.v, p.id) * p.v * p.v / 9.81);
+    const playerCurve = rollBend(s, p.x, p.v, p.id);
+    const lean = Math.atan(playerCurve * p.v * p.v / 9.81);
     // Stronger near-road parallax at normal climbing and bunch speeds.
     const speed = clamp(p.v / (10 + p.v) * 1.4, 0, 1);
     bank +=
@@ -2390,6 +2393,7 @@ export async function create(mode = "auto", initial = 0, progress) {
       cam.updateProjectionMatrix();
     }
     yaw = chaseHeading(yaw, wanted, dt);
+    const yawSin = Math.sin(yaw), yawCos = Math.cos(yaw);
     place(s, p.x);
     const portrait = cam.aspect < 1;
     const back =
@@ -2408,17 +2412,17 @@ export async function create(mode = "auto", initial = 0, progress) {
     cam.position
       .copy(base.position)
       .add(
-        new V(
-          Math.sin(yaw) * back + Math.cos(yaw) * offset,
+        tmp.set(
+          yawSin * back + yawCos * offset,
           height -
-            roadSlope(s) * back -
+            slope * back -
             (0.32 - 0.09 * close + 0.22 * (1 - close - wide)) * speed +
             0.004 * (p.drive ?? 1) * Math.sin(p.phase * 2),
-          Math.cos(yaw) * back - Math.sin(yaw) * offset,
+          yawCos * back - yawSin * offset,
         ),
       );
     cam.rotation.set(
-      Math.atan(roadSlope(s)) -
+      Math.atan(slope) -
         (cam.aspect < 1 ? 0.284 : 0.156) +
         0.069 * speed -
         wide * 0.089 -
@@ -2438,13 +2442,13 @@ export async function create(mode = "auto", initial = 0, progress) {
         .copy(base.position)
         .add(
           tmp.set(
-            -Math.sin(yaw) * front + Math.cos(yaw) * lateral,
-            1.69 + roadSlope(s) * front,
-            -Math.cos(yaw) * front - Math.sin(yaw) * lateral,
+            -yawSin * front + yawCos * lateral,
+            1.69 + slope * front,
+            -yawCos * front - yawSin * lateral,
           ),
         );
       cam.rotation.set(
-        -Math.atan(roadSlope(s)) - (portrait ? 0.187 : 0.132),
+        -Math.atan(slope) - (portrait ? 0.187 : 0.132),
         yaw + PI - Math.atan2(lateral, front) * 0.62,
         -bank,
         "YXZ",
@@ -2494,9 +2498,10 @@ export async function create(mode = "auto", initial = 0, progress) {
         r.s >= (rear ? -29 : 0) &&
         (!r.finish || r === p)
       ) {
+        const rx = at(r.s, 0), rz = at(r.s, 1);
         if (r !== p && (!trackSide || gap > 12)) {
-          const dx = at(r.s, 0) + r.x * cos - px,
-            dz = at(r.s, 1) - r.x * sin - pz;
+          const dx = rx + r.x * cos - px,
+            dz = rz - r.x * sin - pz;
           const depth = 4 - sense * (dx * sin + dz * cos);
           if (
             depth < -1 ||
@@ -2506,9 +2511,9 @@ export async function create(mode = "auto", initial = 0, progress) {
         }
         const d = direction(r.s);
         riderBounds.center.set(
-          at(r.s, 0) + r.x * Math.cos(d),
+          rx + r.x * Math.cos(d),
           at(r.s) + 0.8,
-          at(r.s, 1) - r.x * Math.sin(d),
+          rz - r.x * Math.sin(d),
         );
         lightHits[r.id] = lightVolume?.intersectsSphere(riderBounds) ? 1 : 0;
         if (
@@ -2530,11 +2535,12 @@ export async function create(mode = "auto", initial = 0, progress) {
     }
     nearest(visibleRiders, p, sense, exchange?.helper);
     if (marked && !visibleRiders.includes(marked)) marked = null;
+    const cameraSide = rear ? -checkSide : trackSide || (race.camera === "shoulder" ? 1 : 0);
     const selected = selectDetail(
       visibleRiders,
       p,
       exchange?.helper,
-      rear ? -checkSide : trackSide || (race.camera === "shoulder" ? 1 : 0),
+      cameraSide,
       cam.aspect,
       sense,
       projected,
@@ -2543,7 +2549,7 @@ export async function create(mode = "auto", initial = 0, progress) {
       visibleRiders,
       p,
       sense,
-      rear ? -checkSide : trackSide || (race.camera === "shoulder" ? 1 : 0),
+      cameraSide,
       selected,
       projected,
     );
@@ -2553,7 +2559,7 @@ export async function create(mode = "auto", initial = 0, progress) {
     for (const r of visibleRiders) {
       bikes.inSun = lightHits[r.id];
       const cast = shadows && Math.abs(r.s - s) < 16 ? shadows.batch : null;
-      rider(bikes, r, race, legs, arms, exchange, selected[r.id], cast);
+      rider(bikes, r, race, legs, arms, exchange, selected[r.id], cast, playerCurve);
     }
     if (shadows) shadows.render(renderer);
     if (bikes.mirror) wet.render(renderer, cam);
@@ -2592,7 +2598,7 @@ export async function create(mode = "auto", initial = 0, progress) {
     const next = adaptive && budget.sample(dt);
     if (next) renderer.setDrawingBufferSize(innerWidth, innerHeight, next);
     renderer.render(scene, cam);
-    finishFrame(speed, trackSide ? cam : null, sin, cos, roadSlope(s));
+    finishFrame(speed, trackSide ? cam : null, sin, cos, slope);
     // Use the final banked camera so the pursuit marker follows the same
     // rider through camera changes and adaptive render resolution.
     if (marked) {

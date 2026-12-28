@@ -10,7 +10,7 @@ function gapWarning() {
       q =
         owner === r.p && wheel?.id === r.followId
           ? wheel
-          : r.group.find((b) => b.id === r.followId);
+          : r.riderById(r.followId);
     }
     const gap = q?.s - r.p.s;
     if (
@@ -110,7 +110,7 @@ export function pursuitTracker() {
       caughtUntil = 0;
       const exit = r.pacerExit;
       if (exit && !r.p.finish && !active) {
-        const pacer = r.group.find((b) => b.id === exit.id);
+        const pacer = r.riderById(exit.id);
         const distance = pacer?.s - r.p.s;
         if (distance > 1.5 && distance < 10 && !pacer.finish) {
           cue.id = pacer.id;
@@ -128,7 +128,7 @@ export function pursuitTracker() {
       }
       const turn = r.climbTurn;
       if (turn && !turn.launched && !r.p.finish && !active) {
-        const pacer = r.group.find((b) => b.id === turn.pacer);
+        const pacer = r.riderById(turn.pacer);
         const distance = pacer?.s - r.p.s;
         if (distance > 2 && distance < 32 && !pacer.finish) {
           cue.id = pacer.id;
