@@ -200,6 +200,7 @@ export function balance(
   time,
   glance = 0,
   lean = 0,
+  impact = 0,
 ) {
   // Travel, rather than race time, keeps late starters planted through
   // the countdown and preserves the push-off when a checkpoint resumes.
@@ -280,7 +281,8 @@ export function balance(
     shift = advance * (0.121 + 0.012 * climb) + 0.158 * free - 0.013 * brace;
   const breath = Math.sin(time * (2.8 + 0.01 * (r.id % 17)) + r.id) * 0.006;
   const pitch =
-    -0.976 +
+    // Flex the elbows over a seam while both gloves stay on the bars.
+    -0.976 - 0.025 * impact * (1 - reach) * (1 - free) +
     rise +
     0.114 * (r.tops || 0) * (1 - reach) +
     0.23 * plant -

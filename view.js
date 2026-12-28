@@ -26,6 +26,7 @@ import { sleeveRotation } from "./render/riders/tailoring.js";
 import { fabricFinish, limbFinish } from "./render/riders/racewear.js";
 import { armSurface } from "./render/riders/rider-arm.js";
 import { closeGrass, vergeSeeds } from "./verge-grass.js";
+import { surfaceContact } from "./render/bikes/surface-contact.js";
 import { fitWheels } from "./render/bikes/wheel-contact.js";
 import { vergeHeight } from "./verge-height.js";
 import { road as stageRoad } from "./race.js";
@@ -381,6 +382,12 @@ function rider(batch, r, race, legs, arms, exchange, detailed, cast, playerCurve
       ? 0
       : passGlance(r, race.time, lean, tuck)
     : checkTurn * (1 - reach) * (1 - glance) * (1 - 0.55 * tuck);
+  const slot = r.id * 4;
+  alignRoadPose(base, poses, slot, s, heading);
+  // Reuse the same fitted transform for the decals, frame and spray.
+  const surface = r === race.p ? batch.surface : null;
+  fitWheels(base, s, batch.roadSections, surface);
+  if (surface) batch.impact = surface.update(race, pavementField.value?.image.data);
   const body = balance(
     r,
     tuck,
@@ -389,6 +396,7 @@ function rider(batch, r, race, legs, arms, exchange, detailed, cast, playerCurve
     race.time,
     check,
     lean,
+    surface && animate.value ? batch.impact : 0,
   );
   const {
     sway,
@@ -405,10 +413,6 @@ function rider(batch, r, race, legs, arms, exchange, detailed, cast, playerCurve
   const bikeRoll = lean + body.rock + (r.bank || 0) + (r.windLean || 0);
   const across = Math.sin(bikeRoll);
   const distant = Math.abs(s - focus) > (soft ? 5 : 23);
-  const slot = r.id * 4;
-  alignRoadPose(base, poses, slot, s, heading);
-  // Reuse the same fitted transform for the decals, frame and spray.
-  fitWheels(base, s, batch.roadSections);
   base.updateMatrix();
   if (race.weather) batch.spray.add(r, base.matrix, poses[slot + 3]);
   // Project torso and frame separately. The tyres stay on the contact line.
@@ -1558,6 +1562,7 @@ function* segment(n) {
         ribbonMesh.geometry.attributes.position.array,
         2,
         begin,
+        ribbonMesh.geometry.attributes.uv.array,
       );
     batch.add(ribbonMesh);
   }
@@ -2077,6 +2082,7 @@ export async function create(mode = "auto", initial = 0, progress) {
     }
   }
   bikes.roadSections = chunks;
+  bikes.surface = surfaceContact();
   bikes.spray = spray(scene);
   const ahead = roadAhead(segment, release);
   const blades = closeGrass(soft);
@@ -2132,6 +2138,7 @@ export async function create(mode = "auto", initial = 0, progress) {
   const initialFov = cam.fov;
   let track, yaw, bank, close, pressure, wide, checkSide, fov;
   function resetRide() {
+    bikes.surface.reset();
     track = trackingCamera();
     yaw = null;
     bank = close = pressure = wide = checkTurn = steerLean = 0;
@@ -2412,12 +2419,14 @@ export async function create(mode = "auto", initial = 0, progress) {
     bikes.mirror = race.weather === 1 ? wet.batch : null;
     bikes.mirror?.reset(cam);
     if (shadows) shadows.batch.reset(px, poses[playerSlot + 1], pz);
+    bikes.impact = 0;
     for (const r of visibleRiders) {
       if (r.id === targetId && r !== exchange?.helper) marked = r;
       bikes.inSun = lightHits[r.id];
       const cast = shadows && Math.abs(r.s - s) < 16 ? shadows.batch : null;
       rider(bikes, r, race, legs, arms, exchange, selected[r.id], cast, playerCurve, playerHeading, poses);
     }
+    draw.impact = bikes.impact;
     if (shadows) shadows.render(renderer);
     if (bikes.mirror) wet.render(renderer, cam);
     bikes.finish();

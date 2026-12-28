@@ -61,7 +61,7 @@ try {
         r.weather = settings.weather || 0;
         r.braking = settings.braking || 0;
         const mix = bikeSound(ctx);
-        mix.update(r, 0);
+        mix.update(r, 0, settings.impact);
         if (settings.restart) {
           mix.quiet(0.15);
           mix.quiet(0.17);
@@ -92,6 +92,8 @@ try {
         park: { ...coast, v: 0 },
         easy: { v: 4 },
         pedal: {},
+        seam: { impact: 1 },
+        stopped: { ...coast, v: 0, impact: 1 },
         resumed: { restart: true },
         shelter: { draft: 0.72 },
         coast,
@@ -112,6 +114,8 @@ try {
       assert(val.peak < 0.95 && val.tail < 1e-5);
     }
     assert.equal(data.park.peak, 0);
+    assert.equal(data.stopped.peak, 0);
+    assert(data.seam.rms > data.pedal.rms);
     assert(data.pedal.rms > data.easy.rms);
     assert(Math.abs(data.resumed.rms / data.pedal.rms - 1) < 0.02);
     assert(data.pedal.rms > data.shelter.rms);

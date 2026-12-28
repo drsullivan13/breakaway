@@ -49,10 +49,10 @@ export function raceSound(button, mix, playing) {
   mix.onchange = () => select(mix.value === "on");
   select(false);
 
-  function update(r) {
+  function update(r, impact) {
     if (!enabled) return;
     const now = context.currentTime;
-    bike.update(r, now);
+    bike.update(r, now, impact);
     if (station !== r.p.s) {
       station = r.p.s;
       cheer(crowdLevel(station), now);

@@ -99,7 +99,7 @@ export function bikeSound(ctx) {
     next = 0,
     running = false;
   const state = {};
-  function update(r, now = ctx.currentTime) {
+  function update(r, now = ctx.currentTime, impact = 0) {
     if (now < next) return;
     next = now + 1 / 40;
     const p = r.p,
@@ -132,8 +132,8 @@ export function bikeSound(ctx) {
     previous = shifts;
     wind.level(0.012 * Math.min(relative, 32) * exposure, now, 0.09);
     wind.tone(340 + 335 * fast, now, 0.1);
-    tyres.tone((snow ? 320 : 520) + 500 * fast, now, 0.06);
-    tyres.level(moving * (0.045 + 0.075 * fast + 0.055 * powder), now, 0.045);
+    tyres.tone((snow ? 320 : 520) + 500 * fast - 280 * impact, now, 0.035);
+    tyres.level(moving * (0.045 + 0.075 * fast + 0.055 * powder + 0.16 * impact), now, 0.024);
     spray.level(wet ? moving * (0.005 + 0.019 * fast) : 0, now, 0.06);
     pads.tone(1180 + 950 * fast, now, 0.06);
     pads.level(moving * 0.14 * unit(r.braking / 5), now, 0.032);
