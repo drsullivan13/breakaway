@@ -1,4 +1,5 @@
-import { steeringRig } from "../render/bikes/steering.js";
+import { steerBike } from "../handling.js";
+import { forkYaw, steeringRig } from "../render/bikes/steering.js";
 import { grip, balance } from "../cycling-motion.js";
 import { Vector3, Quaternion } from "three";
 import assert from "node:assert/strict";
@@ -93,3 +94,27 @@ for (const yaw of [0, 0.085, 0.15, 0.23, 0.36]) {
   if (yaw > 0) assert(travel > 0.02);
   console.log({ yaw, max, where, travel });
 }
+
+// The fork changes direction while the frame is still rolling back.
+// The neutral position must also be independent of the road underneath.
+for (const hz of [12, 24, 60, 120]) {
+  const dt = 1 / hz;
+  for (const sign of [-1, 1]) {
+    const r = { v: 8, bank: 0, x: 0, crossSpeed: 0 };
+    const contact = {};
+    const step = (input) => {
+      r.x = steerBike(r, input, dt, -3, 3, 1, 0, 0, 0, dt, contact);
+      return forkYaw(r, 0);
+    };
+    for (let i = 0; i < hz / 2; i++) assert(step(sign) * sign < 0);
+    const reverse = step(-sign);
+    assert(reverse * sign > 0);
+    assert(r.bank * sign < 0);
+    assert.equal(forkYaw(r, 0.07), reverse);
+    for (let i = 0; i < hz; i++) step(0);
+    assert.equal(Math.abs(forkYaw(r, 0.07)), 0);
+  }
+}
+assert.equal(forkYaw({ v: 1, bank: 0, steerLoad: 7.8 }, 0), 0.36);
+assert.equal(forkYaw({ v: 8, bank: 0 }, -0.08), Math.atan(-0.08 * 1.02));
+console.log("Fork reversal, release, steering stops and assisted cornering passed");

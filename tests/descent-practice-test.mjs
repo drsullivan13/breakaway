@@ -14,6 +14,19 @@ for (const control of ["steer", "brake", "lineTarget"]) {
   r.tick(0.05);
   assert.equal(r.followId, null);
 }
+// Save the hand position mid-correction. Selecting Wheel must switch
+// the fork back to the assisted line even if the prior load was nonzero.
+const correction = descentPractice(race());
+correction.steer = -1;
+correction.tick(1 / 48);
+assert(correction.p.steerLoad > 0);
+const restored = race(JSON.parse(correction.checkpoint()));
+assert.equal(restored.p.steerLoad, correction.p.steerLoad);
+restored.action("KeyW");
+restored.tick(1 / 48);
+assert.equal(restored.followId, 13);
+assert.equal(restored.p.steerLoad, undefined);
+
 for (const hz of [10, 30]) {
   let last = 0;
   for (const weather of [0, 1, 2]) {

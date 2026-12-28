@@ -215,6 +215,7 @@ export function race(saved, start = "rolling") {
       // Every rider follows the same object layout, even after a pass,
       // attack, handoff or restore. Leave optional values unset until used
       // so checkpoints and first-tick defaults retain their semantics.
+      steerLoad: undefined,
       previous: undefined,
       pulling: undefined,
       attacking: undefined,
@@ -2231,7 +2232,10 @@ export function race(saved, start = "rolling") {
         );
         rollToward(r, targetBank, dt, frequency, decay);
       }
-      if (me && !freeSteer) state.vergeSide = 0;
+      if (me && !freeSteer) {
+        state.vergeSide = 0;
+        r.steerLoad = undefined;
+      }
       // Use the actual displacement after traffic and shoulder limits.
       sideways = (x - r.x) / Math.max(dt, 0.0001);
       const scale = travelScale(r.s + 0.5 * dt * v, (r.x + x) * 0.5);

@@ -152,6 +152,7 @@ export function steerBike(r, steer, held, low, high, grip, curve, wind, brake, d
   const drive = force * magnitude;
   const limit = room * magnitude;
   const max = speed * 0.38;
+  let steerLoad = r.steerLoad ?? 0;
   let across = r.crossSpeed;
   let x = r.x;
   for (let t = 0; t < dt;) {
@@ -173,9 +174,14 @@ export function steerBike(r, steer, held, low, high, grip, curve, wind, brake, d
       x = high;
       across = Math.min(0, across);
     }
-    rollToward(r, -Math.atan(command / 9.81), h, 10, Math.exp(-10 * h));
+    // The fork responds before the rider has finished rolling over.
+    // Reuse the roll decay for a 1/30 s time constant at the bars.
+    const decay = Math.exp(-10 * h);
+    steerLoad = (steerLoad + command) * decay * decay * decay - command;
+    rollToward(r, -Math.atan(command / 9.81), h, 10, decay);
     t += h;
   }
+  r.steerLoad = Math.abs(steerLoad) < 1e-6 ? 0 : steerLoad;
   r.crossSpeed = across;
   contact.sideLoad = wind - impulse / Math.max(dt, 0.0001);
   return x;

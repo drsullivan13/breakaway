@@ -1,5 +1,14 @@
 import { Quaternion, Vector3 } from "three";
 
+// Wheelbase times curvature gives the tangent of the steering angle.
+// Manual force already includes the turn. Other riders follow the road
+// with a smaller correction for their lean during lane changes.
+export function forkYaw(r, curvature) {
+  const load = r.steerLoad ?? r.bank * 9.81;
+  const path = (r.steerLoad == null ? curvature : 0) + load / Math.max(12, r.v * r.v);
+  return Math.max(-0.36, Math.min(0.36, Math.atan(path * 1.02)));
+}
+
 // Pass through the headset and the front hub. This approximates fork
 // offset while retaining the axle positions used by road contact fitting.
 const hub = new Vector3(0, 0.344, -0.51);

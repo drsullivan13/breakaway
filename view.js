@@ -2,7 +2,7 @@ import { armKit } from "./render/riders/arm-kit.js";
 import { clearMeadow } from "./road-clearance.js";
 import { regularGrid, mountainGrid } from "./terrain-grid.js";
 import { terrainRange } from "./terrain-range.js";
-import { steeringRig } from "./render/bikes/steering.js";
+import { forkYaw, steeringRig } from "./render/bikes/steering.js";
 import { frameFinish } from "./render/bikes/frame-finish.js";
 import { stageTexture } from "./stage-texture.js";
 import { kitDepth } from "./render/riders/rider-depth.js";
@@ -441,8 +441,7 @@ function rider(batch, r, race, legs, arms, exchange, detailed, cast, playerCurve
     );
     cast = batch.mirror;
   }
-  if (cast || !distant)
-    bars.turn(Math.atan((curvature + (bank * 9.81) / Math.max(12, r.v * r.v)) * 1.02));
+  if (cast || !distant) bars.turn(forkYaw(r, curvature));
   if (cast) cast.bike(base.matrix, bars, body);
 
   const closeBike = r.id === batch.closeBike;
