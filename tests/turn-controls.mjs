@@ -73,6 +73,28 @@ try {
     );
   }
   await page.setViewportSize({width:390,height:844});
+  const labels = await page.evaluate(async () => {
+    const { navigatorFor } = await import("../navigation.js");
+    const { race, stationAfter } = await import("../race.js");
+    const state = race();
+    state.direct = true;
+    state.group.splice(1);
+    const node = document.createElement("aside");
+    const update = navigatorFor(node);
+    const card = node.querySelector("#turn-guide");
+    return [85, 70, 55, 40, 35, 30].map((distance, i) => {
+      state.braking = i >= 4 ? 2 : 0;
+      Object.assign(state.p, {
+        s: stationAfter(16730, -distance), x: 0, v: i === 5 ? 6 : 15,
+      });
+      update(state, i * 200);
+      return [card.querySelector("b").textContent, !!card.querySelector("em").style.color];
+    });
+  });
+  assert.deepEqual(labels, [
+    ["Brake in 3 s", false], ["Brake in 2 s", false], ["Brake in 1 s", false],
+    ["Brake now", false], ["Braking · 35 m", false], ["Braking · 30 m", true],
+  ]);
   const turns = await page.evaluate(async () => {
     const { navigatorFor } = await import("../navigation.js");
     const { race } = await import("../race.js");

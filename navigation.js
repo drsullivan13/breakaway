@@ -36,12 +36,14 @@ export function navigatorFor(host) {
       previous = null;
       return;
     }
-    const { bend, phase, metres } = cue;
+    const { bend, phase, metres, countdown } = cue;
     const changed = previous?.bend !== bend;
     if (
       !changed &&
+      countdown === previous.countdown &&
       phase === previous.phase &&
       metres === previous.metres &&
+      cue.atTarget === previous.atTarget &&
       cue.speed === previous.speed
     )
       return;
@@ -58,22 +60,31 @@ export function navigatorFor(host) {
         bend.side === "right" ? "translate(36 0) scale(-1 1)" : "",
       );
     }
-    if (phase !== previous?.phase) {
+    if (phase !== previous?.phase || !!countdown !== !!previous?.countdown) {
       const tone =
         phase === "Braking" || phase === "Brake"
           ? "#ff875f"
-          : phase === "Ease off"
+          : countdown || phase === "Ease off"
             ? "#ffc44d"
             : "#ffda16";
       card.style.setProperty("--cue", tone);
       host.style.setProperty("--cue", tone);
     }
-    if (phase !== previous?.phase || metres !== previous?.metres)
-      caption.textContent = metres ? phase + " · " + metres + " m" : phase;
+    const label = countdown
+      ? "Brake in " + countdown + " s"
+      : phase === "Brake"
+        ? "Brake now"
+        : metres ? phase + " · " + metres + " m" : phase;
+    if (caption.textContent !== label) caption.textContent = label;
+    if (cue.atTarget !== previous?.atTarget)
+      speed.style.color = cue.atTarget ? "#52e8c6" : "";
     if (cue.speed !== previous?.speed) speed.textContent = cue.speed;
+    const advice = countdown
+      ? "brake in " + countdown + (countdown === 1 ? " second" : " seconds")
+      : phase;
     card.setAttribute(
       "aria-label",
-      `${bend.side} ${bend.hairpin ? "hairpin" : "bend"}, ${metres} metres to apex, target ${cue.speed} kilometres per hour, ${phase}`,
+      `${bend.side} ${bend.hairpin ? "hairpin" : "bend"}, ${metres} metres to apex, target ${cue.speed} kilometres per hour, ${advice}${cue.atTarget ? ", at or below target" : ""}`,
     );
     previous = cue;
   }
