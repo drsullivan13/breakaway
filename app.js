@@ -1,3 +1,4 @@
+import { raceNotice } from "./team-support.js";
 import { frameRiders } from "./field-order.js";
 import { stageSave, periodicSave } from "./stage-save.js";
 import { frameHistory, raceClock } from "./race-clock.js";
@@ -472,7 +473,7 @@ function frame(now) {
     updateNavigation(r, now, riders);
     telemetry(r, now, team, altitude);
     const nutrition = nutritionCue(r, team);
-    const message = r.msg || nutrition || (saveError ? "Unsaved ride · Pause for details" : "");
+    const message = raceNotice(r, team, nutrition) || (saveError ? "Unsaved ride · Pause for details" : "");
     refreshControls(r, keys, target, team, nutrition, message);
   }
   if (p.finish) {

@@ -1,3 +1,4 @@
+import { bib } from "./teams.js";
 import { nutritionPanel } from "./nutrition.js";
 import { gears } from "./gearing.js";
 // Use the same 13 m limit as the shelter model. A string of close wheels
@@ -21,7 +22,6 @@ export function raceGroups(r) {
 }
 const distance = (n) =>
   n < 1000 ? Math.round(n) + " m" : (n / 1000).toFixed(1) + " km";
-const bib = (q) => (q.id === 16 ? 1 : q.id === 0 ? 17 : q.id + 1);
 function groupRows(r) {
   const { groups, own, finished } = raceGroups(r);
   if (own < 0) return "";
@@ -40,7 +40,7 @@ function groupRows(r) {
         ? "You · solo"
         : "Your group"
       : g.count === 1
-        ? "Solo #" + bib(g.front)
+        ? "Solo #" + bib(g.front.id)
         : i === 0 && !finished
           ? "Lead group"
           : ahead
@@ -106,8 +106,8 @@ function surfaceLine(r) {
 }
 export function radioPanel(r) {
   const { helper, job, supply, mission } = r.support();
-  const team = r.group
-    .filter((q) => q !== r.p && !q.team)
+  const team = r.teammates
+    .slice()
     .sort(
       (a, b) =>
         Number(!!a.finish) - Number(!!b.finish) ||
@@ -117,7 +117,7 @@ export function radioPanel(r) {
   const full = r.bottles === 2 && r.gels === 3;
   const orders = team
     .map((q) => {
-      const n = bib(q),
+      const n = bib(q.id),
         active = q === helper;
       const d = q.s - r.p.s;
       const location = q.finish

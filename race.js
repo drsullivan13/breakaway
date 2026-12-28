@@ -1,3 +1,5 @@
+import { helperSide, raceNotice } from "./team-support.js";
+import { bib } from "./teams.js";
 import { orderField } from "./field-order.js";
 import { roadProfiles, tracks, spacing } from "./road-profiles.js";
 import { loadStage } from "./stage-route.js";
@@ -304,7 +306,10 @@ export function race(saved, start = "rolling") {
     gels: 3,
     tuck: false,
     rank: 29,
-    msg: "",
+    alert: "",
+    get msg() {
+      return helper ? raceNotice(state, state.support()) : state.alert;
+    },
     weather: 0,
     wind: 0,
     brake: false,
@@ -415,7 +420,7 @@ export function race(saved, start = "rolling") {
     });
   }
   function say(m) {
-    state.msg = m;
+    state.alert = m;
     msgTime = 4;
   }
   state.teammates = byId.filter((q) => q !== p && !q.team);
@@ -626,7 +631,7 @@ export function race(saved, start = "rolling") {
       state.bridgeUntil = state.time + 38;
       stats.efforts++;
       tapRemaining = 0;
-      return say("Chasing #" + (q.id === 16 ? 1 : q.id + 1) + " · up to 580 W");
+      return say("Chasing #" + bib(q.id) + " · up to 580 W");
     }
     if (
       state.bridgeId !== null &&
@@ -660,7 +665,7 @@ export function race(saved, start = "rolling") {
       tapRemaining = 0;
       if (state.followId !== null) {
         state.followId = null;
-        if (state.msg.startsWith("Following #")) say("Wheel released");
+        if (state.alert.startsWith("Following #")) say("Wheel released");
       }
       return;
     }
@@ -673,7 +678,7 @@ export function race(saved, start = "rolling") {
       const slope = state.wind ? airflow(p.s, p.v, state.wind).slope : 0;
       state.followId = chooseWheel(slope)?.id ?? null;
       if (state.followId === null) return say("No wheel within reach");
-      say("Following #" + (state.followId === 16 ? 1 : state.followId + 1));
+      say("Following #" + bib(state.followId));
     }
     if (c === "KeyT") state.tuck = !state.tuck;
     if (c === "KeyR" || c === "KeyB") {
@@ -826,28 +831,6 @@ export function race(saved, start = "rolling") {
       resumePace,
     };
   }
-  // Prefer the clear shoulder nearest the helper. Avoid oscillating between
-  // two gaps while a group passes. Never send the helper through the captain.
-  function chooseSide(previous) {
-    const bound = Math.min(2.68, shoulder(p.s) - 0.61);
-    let best = Infinity,
-      chosen = previous;
-    for (const side of [-1, 1]) {
-      const x = p.x + side * 0.91;
-      let cost = Math.abs(helper.x - x) + (side === previous ? 0 : 0.8);
-      if (Math.abs(x) > bound + 0.15) cost += 30;
-      for (const q of group) {
-        if (q === p || q === helper || q.finish || Math.abs(q.s - p.s) > 3.2)
-          continue;
-        if (Math.abs(q.x - x) < 0.69) cost += 6;
-      }
-      if (cost < best) {
-        best = cost;
-        chosen = side;
-      }
-    }
-    return chosen;
-  }
   function supplyTick(dt) {
     // When boxed in behind another domestique, let that teammate take
     // the delivery instead of burning reserve against a stationary gap.
@@ -884,7 +867,7 @@ export function race(saved, start = "rolling") {
       Math.abs(gap) < 0.45 && Math.abs(dx) >= 0.63 && Math.abs(dx) < 1.16;
     if (near) mission.side = Math.sign(dx);
     else if (!mission.side || state.time >= mission.nextCheck) {
-      mission.side = chooseSide(mission.side);
+      mission.side = helperSide(group, p, helper, mission.side, lineLimit(p.s));
       mission.nextCheck = state.time + 2;
     }
     const steady =
@@ -1223,7 +1206,7 @@ export function race(saved, start = "rolling") {
         p.nextFeed = null;
       }
     }
-    msgTime -= dt;
+    if (msgTime >= 0 && (msgTime -= dt) < 0) state.alert = "";
     orderField(group, firstActive);
     const fastest = organize();
     firstAttack = attackCount = 0;
@@ -1250,9 +1233,9 @@ export function race(saved, start = "rolling") {
     )
       say(
         "Pace rising · #" +
-          (turn.pacer + 1) +
+          bib(turn.pacer) +
           " for #" +
-          (turn.captain === 16 ? 1 : turn.captain + 1),
+          bib(turn.captain),
       );
     planTurns(state, byId, pilots);
     // Once the captain is home, domestiques race for their own places.
@@ -1271,25 +1254,9 @@ export function race(saved, start = "rolling") {
     }
     planExit();
     if (mission?.elapsed > 0) {
-      state.msg =
-        "Handing over · " +
-        Math.floor((100 * mission.elapsed) / mission.duration) +
-        "%";
+      state.alert = "";
       msgTime = 0;
-    } else if (msgTime < 0)
-      state.msg =
-        paceReady() && state.followId !== helper.id
-          ? "Pacer #" + (helper.id + 1) + " · use Wheel"
-          : helper
-            ? (job === "pace"
-                ? "Pace"
-                : mission.side > 0
-                  ? "Supply on right"
-                  : "Supply on left") +
-              " · " +
-              Math.round(Math.abs(helper.s - p.s)) +
-              " m"
-            : "";
+    }
     let maxAdvance = 0;
     for (let i = firstActive; i < group.length; i++) {
       let r = group[i];
@@ -1373,7 +1340,7 @@ export function race(saved, start = "rolling") {
             r.attackUntil = state.time + (final ? 27 : 42);
             state.nextMove = state.time + (final ? 20 : 35);
             if (!helper && msgTime < 0 && Math.abs(p.s - r.s) < 100)
-              say("Attack · #" + (r.id === 16 ? 1 : r.id + 1));
+              say("Attack · #" + bib(r.id));
           }
         }
       }
@@ -1691,7 +1658,7 @@ export function race(saved, start = "rolling") {
           ) {
             stats.catches++;
             state.followId = q.id;
-            releaseBridge("On wheel #" + (q.id === 16 ? 1 : q.id + 1));
+            releaseBridge("On wheel #" + bib(q.id));
           } else {
             const air = 0.5 * density * area * (1 - draft);
             const budget = Math.min(
@@ -2042,7 +2009,9 @@ export function race(saved, start = "rolling") {
           target = p.x + Math.sign(r.x - p.x) * 0.91;
         else {
           if (!(r.lineUntil > state.time)) {
-            r.lineSide = chooseSide(r.lineSide);
+            r.lineSide = helperSide(
+              group, p, helper, r.lineSide, lineLimit(p.s), maxAdvance,
+            );
             r.lineUntil = state.time + 2;
           }
           target = p.x + 0.91 * r.lineSide;

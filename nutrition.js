@@ -55,9 +55,7 @@ export function supplyAdvice(r, drink, { supply, mission } = r.support()) {
   const kind = drink ? "Water" : "Fuel";
   if (mission) return kind + " · delivery pending";
   if (!supply) return kind + " · no deliveries left";
-  const teammate = r.group.some(
-    (q) => q !== r.p && !q.team && !q.finish && q.reserve > 0.08,
-  );
+  const teammate = r.teammates.some((q) => !q.finish && q.reserve > 0.08);
   return kind + (teammate ? " · request supplies" : " · no helper available");
 }
 export function nutritionCue(r, team) {
