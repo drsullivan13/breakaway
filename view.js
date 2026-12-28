@@ -12,7 +12,7 @@ import { gardenTrees, loadGardens, gardenWindow } from "./gardens.js";
 import { loadCrests, refineCrests } from "./crests.js";
 import { wheelRadius } from "./gearing.js";
 import { spokeLayer } from "./render/bikes/wheel-spokes.js";
-import { trackingCamera, chaseHeading, chaseAim } from "./tracking-camera.js";
+import { trackingCamera, riderHeading, chaseHeading, chaseAim } from "./tracking-camera.js";
 import { sampleRoadPose, alignRoadPose, sectionFrames } from "./road-pose.js";
 import { finishRoad, joinTrack, roadEnd } from "./finish-road.js";
 import { bikeSelection } from "./render/bikes/rival-bike.js";
@@ -343,7 +343,7 @@ const strokeLeft = legBuffer(),
   armBend = new V(),
   wrist = new V(),
   handoffPoint = new V();
-function rider(batch, r, race, legs, arms, exchange, detailed, cast, playerCurve, poses) {
+function rider(batch, r, race, legs, arms, exchange, detailed, cast, playerCurve, playerHeading, poses) {
   batch.riderId = r.id;
   const s = r.s,
     t = r.phase,
@@ -352,11 +352,9 @@ function rider(batch, r, race, legs, arms, exchange, detailed, cast, playerCurve
     bike = teams[r.team][r.id % 2 ? 1 : 2];
   const curvature = r === race.p ? playerCurve : rollBend(s, r.x, r.v, r.id);
   // Align the wheels with actual travel while a rider changes line.
-  const heading = clamp(
-    -Math.atan2(r.crossSpeed || 0, Math.max(3, r.v)),
-    -0.26,
-    0.26,
-  );
+  const heading = r === race.p
+    ? playerHeading
+    : clamp(riderHeading(r), -0.26, 0.26);
 
   const giving = r === exchange?.helper;
   const handSide =
@@ -2212,8 +2210,9 @@ export async function create(mode = "auto", initial = 0, progress) {
     const direct = race.direct && race.followId === null &&
       race.bridgeId === null && race.lineTarget === null;
     // Follow the bike's heading into the corner, with limited lateral swing.
+    const playerHeading = riderHeading(p);
     const wanted = poses[playerSlot + 3] +
-      (direct ? clamp(-Math.atan2(p.crossSpeed, Math.max(3, p.v)), -0.16, 0.16) : 0);
+      (direct ? clamp(playerHeading, -0.16, 0.16) : 0);
     const playerCurve = direct ? 0 : rollBend(s, p.x, p.v, p.id);
     const lean = Math.atan(playerCurve * p.v * p.v / 9.81);
     // Stronger near-road parallax at normal climbing and bunch speeds.
@@ -2410,7 +2409,7 @@ export async function create(mode = "auto", initial = 0, progress) {
       if (r.id === targetId && r !== exchange?.helper) marked = r;
       bikes.inSun = lightHits[r.id];
       const cast = shadows && Math.abs(r.s - s) < 16 ? shadows.batch : null;
-      rider(bikes, r, race, legs, arms, exchange, selected[r.id], cast, playerCurve, poses);
+      rider(bikes, r, race, legs, arms, exchange, selected[r.id], cast, playerCurve, playerHeading, poses);
     }
     if (shadows) shadows.render(renderer);
     if (bikes.mirror) wet.render(renderer, cam);

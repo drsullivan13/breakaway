@@ -2178,7 +2178,7 @@ export function race(saved, start = "rolling") {
       }
       const curve = me ? ridingBend(r.s, r.x) : 0;
       const sideLoad = curve * v * v + crossLoad;
-      const prior = r.crossSpeed;
+      const startX = r.x, prior = r.crossSpeed;
       let x, sideways;
       const freeSteer = manual && state.direct && state.lineTarget === null;
       if (freeSteer) {
@@ -2237,10 +2237,12 @@ export function race(saved, start = "rolling") {
       const scale = travelScale(r.s + 0.5 * dt * v, (r.x + x) * 0.5);
       // Each line gains the same elevation between two route stations.
       // Project gravity onto the tyre path, including lateral travel.
-      const forward =
-        sideways && v > 0 ? Math.sqrt(Math.max(0, 1 - (sideways / v) ** 2)) : 1;
+      const lateralFraction = sideways && v > 0 ? sideways / v : 0;
+      const forward = lateralFraction
+        ? Math.sqrt(Math.max(0, 1 - lateralFraction * lateralFraction))
+        : 1;
       const lineGrade = (g * forward) / scale;
-      r.x = x;
+      if (!freeSteer) r.x = x;
       r.draft = draft;
       // A gap to the next wheel can open before this rider clears the
       // apex. Keep the inside pedal up even if the pacer asks for power.
@@ -2344,9 +2346,16 @@ export function race(saved, start = "rolling") {
         rolling,
       );
       if (me && state.vergeSide && r.v < 0.5) r.v = 0;
+      let travelSpeed = (v + r.v) * 0.5;
+      // The bars were integrated at entry speed. Keep their lateral
+      // fraction of travel as the brakes or pedals change wheel speed.
+      if (freeSteer && lateralFraction && r.crossSpeed) {
+        const wanted = startX + lateralFraction * travelSpeed * dt;
+        x = clamp(wanted, Math.max(-lateral, low), Math.min(lateral, high));
+        if (x !== wanted) r.crossSpeed = 0;
+      }
       // A wheel moving onto our path may be on a wider arc. Compare
       // actual station advances after steering, including both arc lengths.
-      let travelSpeed = (v + r.v) * 0.5;
       if ((extended || blocking || traffic.emergency) && dt > 0) {
         for (
           let j = i - 1;
@@ -2357,11 +2366,21 @@ export function race(saved, start = "rolling") {
           if (!q.finish && Math.abs(x - q.x) < 0.65) {
             const free = Math.max(0, ((q.s - r.s - 2.05) * scale) / dt);
             if (travelSpeed > free) {
+              // A blocked wheel also shortens the diagonal part of the step.
+              if (freeSteer && lateralFraction && r.crossSpeed)
+                x = startX + (x - startX) * (free / travelSpeed);
               travelSpeed = free;
               r.v = Math.min(r.v, free);
             }
           }
         }
+      }
+      // Longitudinal force changes speed along the current heading.
+      // Include the last-resort speed cap behind a stopped wheel.
+      if (freeSteer) {
+        r.x = x;
+        sideways = (x - startX) / Math.max(dt, 0.0001);
+        if (r.crossSpeed) r.crossSpeed = v > 0 ? r.crossSpeed * (r.v / v) : 0;
       }
       braking[r.id] = clamp((v - r.v) / Math.max(0.001, dt), 0, 4);
       // Tyre speed includes the transverse part of a line change.

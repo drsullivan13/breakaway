@@ -2,7 +2,8 @@ import { steerBike } from "../handling.js";
 import { fetchAsset } from "./assets.mjs";
 import assert from "node:assert/strict";
 global.fetch = fetchAsset;
-const { race } = await import("../race.js");
+const { race, roadDistance } = await import("../race.js");
+const { riderHeading } = await import("../tracking-camera.js");
 function solo(v = 7, s = 14400) {
   const sim = race();
   sim.group.splice(1);
@@ -106,3 +107,49 @@ for (const hz of [24, 60, 120]) {
   }
 }
 console.log("Progressive steering and reduced grip passed");
+
+// The survey is nearly straight for 50 m from station 14610. Begin a
+// diagonal move, release the bars, then change speed without steering.
+for (const hz of [12, 24, 48, 60, 120]) {
+  for (const side of [-1, 1]) {
+    for (const braking of [false, true]) {
+      const start = 14610;
+      const sim = solo(braking ? 12 : 4, start);
+      sim.direct = true;
+      sim.power = 720;
+      sim.brake = Number(braking);
+      const bike = sim.p;
+      const ratio = side * 0.1;
+      bike.crossSpeed = ratio * bike.v;
+      const heading = -Math.asin(ratio);
+      for (let i = 0; i < hz * 2.5 && bike.v; i++) {
+        sim.tick(1 / hz);
+        const along = roadDistance(bike.s) - roadDistance(start);
+        assert(Math.abs(bike.x + along * Math.tan(heading)) < 0.001);
+        if (bike.v >= 3)
+          assert(Math.abs(riderHeading(bike) - heading) < 0.0001);
+      }
+      if (braking) {
+        assert.equal(bike.v, 0);
+        assert.equal(Math.abs(bike.crossSpeed), 0);
+        assert(Math.abs(bike.x - side * 1.22) < 0.01);
+      } else assert(bike.v > 6);
+    }
+  }
+}
+console.log("Manual braking and acceleration preserve heading on the straight");
+
+// A rider starting just ahead leaves too little space to complete the
+// diagonal at full speed. Preserve its direction right up to the wheel.
+for (const side of [-1, 1]) {
+  const sim = race();
+  sim.direct = true;
+  const bike = sim.p, ahead = sim.group[1], start = 14610;
+  sim.group.splice(0, sim.group.length, ahead, bike);
+  Object.assign(bike, { s: start, x: 0, v: 12, crossSpeed: side * 1.2 });
+  Object.assign(ahead, { s: start + 2.1, x: 0, v: 0 });
+  sim.tick(0.05);
+  const along = roadDistance(bike.s) - roadDistance(start);
+  assert(ahead.s - bike.s >= 2.05 && bike.v < 2 && along > 0);
+  assert(Math.abs(bike.x / along - side * 0.1 / Math.sqrt(0.99)) < 0.001);
+}
