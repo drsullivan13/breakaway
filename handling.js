@@ -132,6 +132,28 @@ export function rideLine(r, target, held, low, high, grip, load, braking, dt, co
   return x;
 }
 
+// A graze sheds sideways velocity. A missed turn or sustained pressure
+// against the same edge still runs the rider off the road. Accumulate
+// rejected lateral speed (impulse per kg) instead of counting frames.
+export function vergeContact(state, x, limit, intent, speed, edgeSpeed) {
+  // A token inward drag cannot cancel a run-off while the road is
+  // still curving away faster than the rider can turn.
+  if (!edgeSpeed && intent * state.vergeSide < 0) state.vergeSide = 0;
+  if (state.vergeSide) return;
+  if (Math.abs(x) < limit - 0.06 || (!edgeSpeed && intent * x < 0)) {
+    state.vergeImpulse = 0;
+    return;
+  }
+  if (!edgeSpeed) return;
+  const prior = state.vergeImpulse;
+  const impulse = edgeSpeed + (edgeSpeed * prior > 0 ? prior : 0);
+  const threshold = Math.min(1.2, Math.max(0.48, 0.24 * speed));
+  if (Math.abs(impulse) >= threshold) {
+    state.vergeSide = Math.sign(impulse);
+    state.vergeImpulse = 0;
+  } else state.vergeImpulse = impulse;
+}
+
 // Positive steer points right. In road coordinates a straight-running bike
 // picks up outward velocity as the road turns underneath it. Only the bars
 // generate a cornering force. At the verge the rider must turn back in.
@@ -159,6 +181,7 @@ export function steerBike(r, steer, held, low, high, grip, curve, wind, brake, d
   const constrained = direction !== 0 && boundary < roadLimit;
   const max = speed * 0.38;
   let steerLoad = r.steerLoad ?? 0;
+  contact.edgeSpeed = contact.edgeLoss = 0;
   let across = r.crossSpeed;
   let x = r.x;
   for (let t = 0; t < dt;) {
@@ -181,13 +204,17 @@ export function steerBike(r, steer, held, low, high, grip, curve, wind, brake, d
     const next = Math.max(-max, Math.min(max, across + (outward + command) * h));
     x += (across + next) * h * 0.5;
     across = next;
-    if (x <= low) {
-      x = low;
-      across = Math.max(0, across);
-    }
-    if (x >= high) {
-      x = high;
-      across = Math.min(0, across);
+    if (x <= low || x >= high) {
+      const edge = x <= low ? low : high;
+      x = edge;
+      // Traffic bounds are separate from the road. Only the verge
+      // dissipates the lateral component of kinetic energy.
+      if (Math.abs(edge) === roadLimit && across * edge > 0) {
+        contact.edgeSpeed += across;
+        contact.edgeLoss += across * across;
+      }
+      if (x <= low) across = Math.max(0, across);
+      if (x >= high) across = Math.min(0, across);
     }
     // The fork responds before the rider has finished rolling over.
     // Reuse the roll decay for a 1/30 s time constant at the bars.

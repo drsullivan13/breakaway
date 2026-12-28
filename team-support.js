@@ -92,7 +92,8 @@ export function clearExit(
 // Format only when the HUD reads the status. A routine pacing update
 // must never hide a drink, gel or resupply cue during a long pull.
 export function raceNotice(r, team, nutrition = "") {
-  if (r.vergeSide) return r.vergeSide > 0 ? "Road edge · steer left" : "Road edge · steer right";
+  const edge = r.vergeSide || r.vergeImpulse;
+  if (edge) return edge > 0 ? "Road edge · steer left" : "Road edge · steer right";
   const { mission, helper, ready } = team;
   if (mission?.elapsed > 0)
     return (

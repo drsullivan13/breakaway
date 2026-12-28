@@ -6,6 +6,7 @@ import { loadStage } from "./stage-route.js";
 import {
   rideLine,
   steerBike,
+  vergeContact,
   rollToward,
   meanPressure,
   squeeze,
@@ -340,6 +341,7 @@ export function race(saved, start = "rolling") {
     pointerSteer: null,
     direct: false,
     vergeSide: 0,
+    vergeImpulse: 0,
     lineTarget: null,
     followId: null,
     climbTurn: null,
@@ -416,6 +418,7 @@ export function race(saved, start = "rolling") {
         grid: state.grid,
         direct: state.direct,
         vergeSide: state.vergeSide,
+        vergeImpulse: state.vergeImpulse,
         countdown: state.countdown,
         food,
         water,
@@ -1006,7 +1009,7 @@ export function race(saved, start = "rolling") {
   });
   const windSample = {};
   // Reuse the scan result. The caller consumes it before the next rider.
-  const contact = { sideLoad: 0 };
+  const contact = { sideLoad: 0, edgeSpeed: 0, edgeLoss: 0 };
   const traffic = {
     draft: 0,
     limit: 0,
@@ -2188,10 +2191,7 @@ export function race(saved, start = "rolling") {
           r, intent, held, Math.max(-lateral, low), Math.min(lateral, high),
           traction, curve, crossLoad, state.braking, dt, contact, lateral,
         );
-        // A widening shoulder must not restart a bike that hit the edge.
-        if (intent * state.vergeSide < 0) state.vergeSide = 0;
-        if (Math.abs(x) >= lateral - 0.001 && intent * x >= 0)
-          state.vergeSide = Math.sign(x);
+        vergeContact(state, x, lateral, intent, v, contact.edgeSpeed);
         if (state.vergeSide) {
           limit = 0;
           watts = 0;
@@ -2234,7 +2234,7 @@ export function race(saved, start = "rolling") {
         rollToward(r, targetBank, dt, frequency, decay);
       }
       if (me && !freeSteer) {
-        state.vergeSide = 0;
+        state.vergeSide = state.vergeImpulse = 0;
         r.steerLoad = undefined;
       }
       // Use the actual displacement after traffic and shoulder limits.
@@ -2351,6 +2351,8 @@ export function race(saved, start = "rolling") {
         airDelta,
         rolling,
       );
+      if (freeSteer && contact.edgeLoss && !state.vergeSide)
+        r.v = Math.sqrt(Math.max(0, r.v * r.v - contact.edgeLoss));
       if (me && state.vergeSide && r.v < 0.5) r.v = 0;
       let travelSpeed = (v + r.v) * 0.5;
       // The bars were integrated at entry speed. Keep their lateral
@@ -2358,7 +2360,10 @@ export function race(saved, start = "rolling") {
       if (freeSteer && lateralFraction && r.crossSpeed) {
         const wanted = startX + lateralFraction * travelSpeed * dt;
         x = clamp(wanted, Math.max(-lateral, low), Math.min(lateral, high));
-        if (x !== wanted) r.crossSpeed = 0;
+        // If acceleration just carried the wheel to the verge, let the
+        // next steering step resolve that impact. Only a traffic boundary
+        // should cancel the movement without a verge contact.
+        if (x !== wanted && Math.abs(x) < lateral) r.crossSpeed = 0;
       }
       // A wheel moving onto our path may be on a wider arc. Compare
       // actual station advances after steering, including both arc lengths.
