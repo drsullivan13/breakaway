@@ -121,7 +121,16 @@ try {
     const reused = scale === get(".draft-scale") && wind === get(".wind svg");
     r.wind = 0;
     refresh(r, 0);
-    const calm = !get(".wind") && !get(".draft-meter") && !r.shelterBand;
+    r.direct = true;
+    refresh(r, 0);
+    const calmBand = !get(".wind") && get(".draft-scale") === scale &&
+      r.shelterBand?.centre === r.group[0].x;
+    observer.takeRecords();
+    for (let i = 0; i < 1000; i++) refresh(r, 0);
+    const steady = observer.takeRecords().length === 0;
+    r.group[0].s = r.p.s + 8;
+    refresh(r, 0);
+    const calm = calmBand && steady && !get(".draft-meter") && !r.shelterBand;
     observer.disconnect();
     const board = dashboard(get("#raceboard"));
     r.practiceStart = 14400;
@@ -149,7 +158,7 @@ try {
       cue: nutritionCue(r, team, reading.stores),
       reads: { ...reads },
       distance: get("#raceboard span").textContent,
-      matching: get("#numbers").textContent.includes("150 m left"),
+      matching: get("#numbers").textContent.includes("153 m left"),
       progress: get("#progress").style.width,
       absorbing: get("#meters").textContent.includes("Water 10%↑"),
     };
@@ -173,7 +182,7 @@ try {
   assert.deepEqual(readouts.shared, {
     reads: { water: 1, food: 1, pendingWater: 1, pendingFood: 1 },
     cue: "Power limited · absorbing",
-    distance: "150 m",
+    distance: "153 m", // 150 station metres here cover 153 m of road, rounded up.
     matching: true,
     progress: "50%",
     absorbing: true,

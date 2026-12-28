@@ -579,7 +579,7 @@ export function race(saved, start = "rolling") {
     if (following) {
       guide.gap = q.s - p.s;
       if (guide.gap < 2 || guide.gap > 13) return null;
-      guide.centre = q.x + wake(guide.gap, air.slope);
+      guide.centre = q.x + (air.slope ? wake(guide.gap, air.slope) : 0);
     }
     const width = shelterWidth(guide.gap);
     const left = Math.max(-limit, guide.centre - width);
@@ -946,6 +946,9 @@ export function race(saved, start = "rolling") {
   // A crossing becomes final after the next sort resolves sub-step
   // finish times. Keep the whole field for results and rider lookups.
   let firstActive = 0;
+  // The front of the group moves first. Pair the longitudinal snapshot
+  // with the same instant across the road when sampling its wake.
+  const entryX = new Float64Array(176);
   // Pick one nearby teammate for each protected rider. A spent rider peels off.
   function organize() {
     pilots.fill(null);
@@ -963,6 +966,7 @@ export function race(saved, start = "rolling") {
     for (let i = firstActive; i < group.length; i++) {
       const q = group[i];
       q.previous = q.s;
+      entryX[q.id] = q.x;
       fastest = Math.max(fastest, q.v);
       if (q === p) state.rank = i + 1;
       if (!q.team || q.finish) continue;
@@ -1120,18 +1124,22 @@ export function race(saved, start = "rolling") {
         d - maxTowBonus < wheel &&
         w < Math.min(3.7, 0.8 + d * 0.25);
       const sheltering = canDraft && d > 1 && d < 13;
+      const wakeGap = sheltering ? r.x - entryX[q.id] : dx;
       if (!candidate && !sheltering && w >= 0.66) continue;
       // Gaps increase through this scan. Tied wheels share the same drift,
       // and after saturation every more distant wheel has that drift too.
       if (d > sampledGap && (sheltering || candidate)) {
-        // Outside these bounds the wheel is also clear of the 0.66 m
-        // braking corridor. A possible tow still needs its exact line.
-        if (!candidate && (dx < minOffset || dx > maxOffset)) continue;
+        // A wheel may have changed lanes since the wake snapshot.
+        // Always check live braking clearance and possible tows.
+        if (
+          !candidate && w >= 0.66 &&
+          (wakeGap < minOffset || wakeGap > maxOffset)
+        ) continue;
         drift = wake(d, slope);
         sampledGap = Math.abs(drift) === maxDrift ? Infinity : d;
       }
-      const line = q.x + drift;
-      const miss = slope ? Math.abs(r.x - line) : w;
+      const wakeOffset = wakeGap - drift;
+      const miss = Math.abs(wakeOffset);
       // Reuse the traffic scan. Count depth along the wind direction
       // and weight neighbouring files most strongly about a metre away.
       if (sheltering && miss < flankReach) {
@@ -1143,7 +1151,7 @@ export function race(saved, start = "rolling") {
         }
         const flank =
           (overlap * (1 - d / 13) * miss * (flankReach - miss)) / 1.21;
-        if (line < r.x) left += flank;
+        if (wakeOffset > 0) left += flank;
         else right += flank;
       }
       if (w < 0.66) {
@@ -1187,9 +1195,10 @@ export function race(saved, start = "rolling") {
       }
       if (candidate) {
         offset ??= slope ? wake(2.7, slope) : 0;
+        const line = q.x + drift;
         const cost =
           d +
-          3 * miss +
+          3 * (slope ? Math.abs(r.x - line) : w) +
           edgeCost(q, offset, lateral) -
           (r.team === q.team ? teamBonus : 0) -
           (r.wheelId === q.id ? wheelBonus : 0);

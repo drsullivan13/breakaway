@@ -1287,15 +1287,15 @@ dialog.finished {
   .draft-meter{font-size:9px;line-height:14px;gap:3px}
 }
 @media (max-height:540px) {
-  #bottom .panel:has(.wind) #speed {font-size:20px;}
-  #bottom .panel:has(.wind) #meters {font-size:10px;line-height:1.25;}
-  #bottom .panel:has(.wind) #speed small {font-size:9px;letter-spacing:.25px;}
+  #bottom .panel #speed {font-size:20px;}
+  #bottom .panel #meters {font-size:10px;line-height:1.25;}
+  #bottom .panel #speed small {font-size:9px;letter-spacing:.25px;}
 }
 /* Fit the turn cue above both control rows with crosswind drafting on. */
 @media (max-height:360px) {
-  #bottom .panel:has(.wind) {padding-block:4px;}
-  #bottom .panel:has(.wind) #speed {line-height:1;}
-  #bottom .panel:has(.wind) #speed small {margin-block:1px;}
+  #bottom .panel {padding-block:4px;}
+  #bottom .panel #speed {line-height:1;}
+  #bottom .panel #speed small {margin-block:1px;}
 }
 #save-warning {
   color: #ffde84;

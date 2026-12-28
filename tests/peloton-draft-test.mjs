@@ -1,3 +1,4 @@
+import { windLine } from "./wind-scenario.mjs";
 import { fetchAsset } from "./assets.mjs";
 import assert from "node:assert/strict";
 import { radioPanel } from "../radio.js";
@@ -84,3 +85,29 @@ for (const gap of [6.9, 7, 7.1]) {
   assert.equal(player.wheelId, gap < 7 ? mate.id : rival.id);
   assert(player.draft > 0.47);
 }
+
+// A moving rider's wake and longitudinal gap must refer to the same
+// instant. The front wheel will already have moved by the time the
+// following rider is stepped. Test both update roles and both winds.
+for (const wind of [-1, 0, 1]) {
+  const still = windLine(race, wind, 14610);
+  Object.assign(still.group[0], { x: 0.55, v: 14 });
+  still.p.v = 14;
+  still.tick(1 / 1000);
+  for (const playerAhead of [false, true]) {
+    for (const hz of [8, 12, 24, 60, 144]) {
+      const sim = windLine(race, wind, 14610);
+      const lead = playerAhead ? sim.p : sim.group[0];
+      const behind = playerAhead ? sim.group[0] : sim.p;
+      sim.direct = true;
+      Object.assign(lead, { s: 14612.85, x: 0.55, v: 14, crossSpeed: 0.98 });
+      Object.assign(behind, { s: 14610, x: 0, v: 14 });
+      sim.tick(1 / hz);
+      assert(lead.x > 0.55);
+      assert(Math.abs(behind.draft - still.p.draft) < 1e-9);
+      if (!playerAhead)
+        assert(Math.abs(behind.draftWatts - still.p.draftWatts) < 1e-7);
+    }
+  }
+}
+console.log("Moving-wheel shelter matches the starting formation at 8–144 Hz");

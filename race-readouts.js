@@ -82,7 +82,7 @@ export function raceReadouts(numbers, progress, speed, meters, clock) {
     }
     const altitude = at(p.s);
     terrain(
-      `${(grade(p.s) * 100).toFixed(1)}% · ${Math.round(altitude)} m · Draft ${Math.round(p.draft * 100)}%`,
+      `${(grade(p.s) * 100).toFixed(1)}% · ${Math.round(altitude)} m · Draft ${Math.round((p.draft ?? 0) * 100)}%`,
     );
     if (r.wind) {
       airflow(p.s, p.v, r.wind, air);
@@ -101,7 +101,12 @@ export function raceReadouts(numbers, progress, speed, meters, clock) {
       );
       if (!wind.parentNode) speed.append(wind);
     } else {
-      r.shelterBand = null;
+      // In calm air the wake is straight behind the wheel. Share one
+      // guide with the thumb indicator and leave solo riding uncluttered.
+      air.along = p.v;
+      air.slope = 0;
+      const zone = r.direct ? r.draftGuide(air, riders) : null;
+      r.shelterBand = zone && !zone.status ? zone : null;
       if (wind.parentNode) wind.remove();
     }
     const stores = forecast(r, reading.stores);
@@ -125,7 +130,8 @@ export function raceReadouts(numbers, progress, speed, meters, clock) {
     power(
       label + " " + Math.round(r.sprinting && !r.brake ? 720 : r.power) + " W",
     );
-    draft(r.wind && !r.rear && r.bridgeId == null, r.shelterBand, p.x);
+    const showDraft = !!r.shelterBand || (r.wind && !r.rear && r.bridgeId == null);
+    draft(showDraft, r.shelterBand, p.x);
     reading.altitude = altitude;
     return reading;
   };
