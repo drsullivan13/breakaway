@@ -2068,7 +2068,7 @@ export async function create(mode = "auto", initial = 0, progress) {
   geo.arm.setAttribute("color", new T.BufferAttribute(tones, 3));
   materials.arm = new T.MeshLambertMaterial({ vertexColors: true });
   sleeves(geo, soft);
-  raceKit(geo, materials, soft);
+  raceKit(geo, materials, soft, clouds, climate);
   gelPacket(geo, materials);
   bibPanel(geo, materials, soft, teams, atlas);
   packShoe(geo, materials, soft);

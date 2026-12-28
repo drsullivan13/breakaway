@@ -101,10 +101,9 @@ export function portraitPaint(geometry, parts) {
         );
     shader.fragmentShader =
       varyings +
-      shader.fragmentShader
-        .replace(
-          "#include <color_fragment>",
-          `
+      shader.fragmentShader.replace(
+        "#include <color_fragment>",
+        `
       #include <color_fragment>
       if(abs(facePoint.w-2.)<.25) diffuseColor.a=1.;
       if(abs(facePoint.w-1.)<.25){
@@ -127,27 +126,29 @@ export function portraitPaint(geometry, parts) {
         diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.018,.007,.009),width*front*(1.-smoothstep(opening*.45,opening*1.3,abs(dy))));
       }
     `,
-        )
-        .replace(
-          "#include <opaque_fragment>",
-          `
-      if(abs(facePoint.w-2.)<.25){
-        // A curved mirror reflects different parts of the sky as the
-        // rider looks through a turn. The horizon is an analytic gradient.
-        vec3 ray=reflect(-normalize(vViewPosition),normal);
-        vec3 world=transformDirectionByInverseViewMatrix(ray,viewMatrix);
-        float sky=smoothstep(-.03,.52,world.y);
-        vec3 coat=styleSeed.z<.33 ? vec3(.95,.23,.035) :
-                  styleSeed.z<.66 ? vec3(.04,.42,.83) : vec3(.13,.64,.56);
-        float rim=smoothstep(.071,.096,abs(facePoint.x));
-        float shine=1.-smoothstep(.0,.085,abs(world.y-.31));
-        float glint=pow(max(0.,dot(world,vec3(-.69,.52,.49))),80.);
-        vec3 mirror=coat*(.04+.42*sky)+vec3(.27,.35,.42)*shine+vec3(1.4)*glint;
-        outgoingLight=mix(mirror,outgoingLight,.1+.88*max(rim,1.-smoothstep(.38,.89,vColor.a)));
-      }
-      #include <opaque_fragment>
-    `,
-        );
+      );
   };
   return material;
 }
+
+// The wraparound lens reflects the horizon across its width. A dielectric
+// top layer shifts from the coloured coating toward white at grazing angles.
+export const lensReflection = `
+  if(abs(facePoint.w-2.)<.25){
+    vec3 eye=normalize(vViewPosition);
+    vec3 ray=transformDirectionByInverseViewMatrix(reflect(-eye,normal),viewMatrix);
+    vec3 cloud=reflectedSky(ray,2.5);
+    float horizon=smoothstep(-.08,.12,ray.y);
+    vec3 terrain=mix(vec3(.065,.063,.072),vec3(.017,.035,.026),smoothstep(-.52,-.08,ray.y));
+    vec3 coat=styleSeed.z<.33 ? vec3(1.,.28,.045) :
+              styleSeed.z<.66 ? vec3(.06,.48,1.) : vec3(.07,.81,.67);
+    float edge=1.-clamp(dot(normal,eye),0.,1.);
+    vec3 tint=mix(coat,vec3(1.),.065+.72*edge*edge);
+    vec3 mirror=tint*mix(terrain,cloud,horizon)*1.55;
+    float sun=max(0.,dot(ray,normalize(vec3(-20.,15.,14.))));
+    mirror+=vec3(1.5,1.35,1.12)*pow(sun,110.)*(1.-min(1.,stageWeather));
+    float rim=smoothstep(.071,.096,abs(facePoint.x));
+    float coverage=(1.-rim)*smoothstep(.38,.89,vColor.a);
+    outgoingLight=mix(outgoingLight,mirror,.95*coverage);
+  }
+`;

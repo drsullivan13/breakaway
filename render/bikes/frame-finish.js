@@ -1,3 +1,4 @@
+import { skyReflection } from "../sky-reflection.js";
 import * as T from "three";
 
 // One mask shared by the two close bikes. Keep the lettering on the tube
@@ -28,9 +29,7 @@ export function frameFinish(materials, sky, weather) {
     m.customProgramCacheKey = () => key + "-enamel";
     m.onBeforeCompile = function (shader, renderer) {
       prior.call(this, shader, renderer);
-      shader.uniforms.bikeSky = { value: sky };
       shader.uniforms.bikeInk = { value: logo };
-      shader.uniforms.bikeWeather = weather;
       const attr = shader.vertexShader.includes("attribute float teamPaint;")
         ? ""
         : "attribute float teamPaint;";
@@ -47,13 +46,11 @@ export function frameFinish(materials, sky, weather) {
       shader.fragmentShader =
         `
       varying vec4 bikeLocal;
-      uniform sampler2D bikeSky,bikeInk;
-      uniform float bikeWeather;
+      uniform sampler2D bikeInk;
     ` +
-        shader.fragmentShader
-          .replace(
-            "#include <color_fragment>",
-            `
+        shader.fragmentShader.replace(
+          "#include <color_fragment>",
+          `
       #include <color_fragment>
       vec2 tube=bikeLocal.yz-vec2(.32,.03);
       vec2 axis=normalize(vec2(.392,-.472));
@@ -75,22 +72,21 @@ export function frameFinish(materials, sky, weather) {
       vec3 printColor=mix(vec3(.94,.95,.99),vec3(.006,.01,.019),smoothstep(.08,.21,dot(diffuseColor.rgb,vec3(.21,.72,.07))));
       diffuseColor.rgb=mix(diffuseColor.rgb,printColor,base*ink);
     `,
-          )
-          .replace(
-            "#include <opaque_fragment>",
-            `
+        );
+    };
+    skyReflection(
+      m,
+      sky,
+      weather,
+      `
       vec3 eye=normalize(vViewPosition);
-      vec3 rayBike=inverseTransformDirection(reflect(-eye,normal),viewMatrix);
-      vec2 skyUV=vec2(.5+atan(rayBike.x,-rayBike.z)/6.283185,.5+asin(clamp(rayBike.y,0.,1.))*.31831);
-      vec3 cloud=textureLod(bikeSky,skyUV,3.5).rgb;
-      cloud=mix(cloud,vec3(.61,.68,.76),min(1.,bikeWeather)*.78);
+      vec3 rayBike=transformDirectionByInverseViewMatrix(reflect(-eye,normal),viewMatrix);
+      vec3 cloud=reflectedSky(rayBike,3.5);
       vec3 environment=mix(vec3(.045,.05,.055),cloud,smoothstep(.05,.24,rayBike.y));
       float rim=pow(1.-clamp(dot(normal,eye),0.,1.),4.);
       float gloss=.065+.48*rim;
       outgoingLight=mix(outgoingLight,environment*1.65,gloss*base);
-      #include <opaque_fragment>
     `,
-          );
-    };
+    );
   }
 }

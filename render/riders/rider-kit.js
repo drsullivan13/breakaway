@@ -1,12 +1,13 @@
+import { skyReflection } from "../sky-reflection.js";
 import { cyclingShoe, shoeFinish } from "./cycling-shoe.js";
 import { glove, glovePaint } from "./gloves.js";
-import { facialSurface, portraitPaint } from "./portrait.js";
+import { facialSurface, lensReflection, portraitPaint } from "./portrait.js";
 import { ventedShell, fieldHelmet, shellMask, helmetPaint } from "./helmet.js";
 import * as T from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 
 // Parts are built once, in the local space of the rider's head or pedal.
-export function raceKit(geo, materials, low) {
+export function raceKit(geo, materials, low, sky, weather) {
   geo.leftGlove = glove(-1, low);
   geo.rightGlove = glove(1, low);
   materials.leftGlove = materials.rightGlove = glovePaint();
@@ -171,6 +172,25 @@ export function raceKit(geo, materials, low) {
   const mask = shellMask();
   materials.helmet = helmetPaint(geo.helmet, mask, false, low);
   materials.shell = helmetPaint(geo.shell, mask, true, low);
+  if (sky) {
+    for (const face of [materials.head, materials.packHead])
+      skyReflection(face, sky, weather, lensReflection);
+    // Only the close physical shells need a second, smooth lacquer lobe.
+    if (!low)
+      skyReflection(
+        materials.shell,
+        sky,
+        weather,
+        `
+      vec3 eye=normalize(vViewPosition);
+      vec3 ray=transformDirectionByInverseViewMatrix(reflect(-eye,normal),viewMatrix);
+      vec3 reflected=reflectedSky(ray,3.5)*smoothstep(-.04,.15,ray.y);
+      float rim=1.-clamp(dot(normal,eye),0.,1.);
+      float varnish=(.045+.41*rim*rim*rim)*shellLight.r;
+      outgoingLight=mix(outgoingLight,reflected*1.6,varnish);
+    `,
+      );
+  }
   geo.shoe = cyclingShoe(low);
   materials.shoe = shoeFinish();
 }

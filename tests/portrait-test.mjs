@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { glove } from "../render/riders/gloves.js";
 import { facialSurface, portraitPaint } from "../render/riders/portrait.js";
-import { Vector3 } from "three";
+import { raceKit } from "../render/riders/rider-kit.js";
+import { ShaderLib, Texture, Vector3 } from "three";
 function check(g) {
   const p = g.attributes.position,
     n = g.attributes.normal,
@@ -54,3 +55,30 @@ for (const low of [true, false]) {
   }
 }
 console.log("Both glove meshes and all four facial surfaces passed");
+
+// Compile the same hooks Three uses. Weather changes must reach every
+// reflective material without rebuilding a shader or loading another sky.
+for (const low of [true, false]) {
+  const geometry = {},
+    materials = {},
+    sky = new Texture(),
+    weather = { value: 0 };
+  raceKit(geometry, materials, low, sky, weather);
+  for (const name of ["head", "packHead", "shell", "helmet"]) {
+    const m = materials[name];
+    const shader = {
+      ...(m.isMeshPhysicalMaterial ? ShaderLib.physical : ShaderLib.phong),
+      uniforms: {},
+    };
+    m.onBeforeCompile(shader);
+    const coated = name !== "helmet" && !(low && name === "shell");
+    assert.equal(shader.uniforms.stageSky?.value, coated ? sky : undefined);
+    assert.equal(shader.uniforms.stageWeather, coated ? weather : undefined);
+    assert.equal(shader.fragmentShader.includes("reflectedSky("), coated);
+    assert.equal(
+      shader.fragmentShader.split("#include <opaque_fragment>").length,
+      2,
+    );
+  }
+}
+console.log("Shared sky and weather bindings passed in both detail modes");
