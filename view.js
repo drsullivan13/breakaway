@@ -103,6 +103,7 @@ import {
   passHand,
   passGlance,
   stowPosture,
+  cageLean,
   feedPose,
   bendElbow,
   shoulderClearance,
@@ -193,7 +194,6 @@ const riderCopies = {
   ball: 6, // elbows, hands, head and glasses
   distantBall: 5, // saddle area, shoes, head and glasses
   shadow: 5, // body, frame, wheel contacts and supporting foot
-  box: 3, // pedals and food
   bidon: 4, // cages, drinking and handoff
 };
 class Batch extends T.Group {
@@ -327,19 +327,20 @@ class Batch extends T.Group {
     this.addPart(key, c);
   }
 }
+// Both riders use the same road-aligned transfer pose, even when their
+// bikes lean in opposite directions. No per-frame handoff allocations.
+const transfer = { point: new V(), orientation: new T.Quaternion() };
+const localTransfer = new T.Quaternion();
 function handoff(race, { mission, helper }) {
   if (!mission?.elapsed || !helper || race.p.feed) return null;
-  const { p } = race,
-    s = (helper.s + p.s) * 0.5,
-    x = (helper.x + p.x) * 0.5;
-  place(s, x);
-  const point = new V(0, 1.294, 0.018).applyMatrix4(base.matrix);
-  return {
-    point,
-    helper,
-    side: mission.side,
-    u: mission.elapsed / mission.duration,
-  };
+  const { p } = race;
+  place((helper.s + p.s) * 0.5, (helper.x + p.x) * 0.5);
+  transfer.point.set(0, 1.294, 0.018).applyMatrix4(base.matrix);
+  transfer.orientation.copy(base.quaternion);
+  transfer.helper = helper;
+  transfer.side = mission.side;
+  transfer.u = mission.elapsed / mission.duration;
+  return transfer;
 }
 // The limb meshes, shadow pass and instance batches copy coordinates
 // synchronously. Reuse the same joints for the next side and rider.
@@ -380,7 +381,7 @@ function rider(batch, r, race, legs, arms, exchange, detailed, cast, playerCurve
     handSide && !giving && race.bottles < 2 ? stowPosture(exchange.u) : 0;
   const tuck =
     (r.posture ?? (r.tuck ? 1 : 0)) * (1 - reach) * (1 - stowing) +
-    1.32 * stowing +
+    cageLean(race.bottles) * stowing +
     (pose?.lean ?? 0);
   // Keep both hands on the bars during the shoulder check. Feeding
   // and a handoff take priority over looking around.
@@ -658,7 +659,8 @@ function rider(batch, r, race, legs, arms, exchange, detailed, cast, playerCurve
       const point = handoffPoint
         .copy(exchange.point)
         .applyMatrix4(matrix.copy(base.matrix).invert());
-      passHand(hand, point, exchange.u, side, giving, race.bottles, shape);
+      localTransfer.copy(base.quaternion).invert().multiply(exchange.orientation);
+      passHand(hand, point, exchange.u, side, giving, race.bottles, shape, localTransfer);
     }
     const flick = elbowCue(
       race.pacerExit?.id === r.id ? race.pacerExit : race.relay,

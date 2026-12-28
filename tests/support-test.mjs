@@ -95,7 +95,7 @@ for (const bottles of [0, 1, 2])
     }
     assert(items.length <= 1);
     if (i >= 20 && i < 87)
-      assert.equal(items[0][0], bottles === 2 ? "box" : "bidon");
+      assert.equal(items[0][0], bottles === 2 ? "gelPacket" : "bidon");
   }
 console.log(
   "Full stock, cancellation, interrupted passes, resuming, pace, wheel choice and equipment passed",

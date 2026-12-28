@@ -8,10 +8,12 @@ const { race } = await import("../race.js");
 global.fetch = fetchOriginal;
 const raceState = race();
 for (const q of raceState.group) q.s += 3420;
-raceState.bottles = 0;
+const gel = process.argv.includes("--gel");
+if (gel) raceState.gels = 1;
+else raceState.bottles = 0;
 raceState.action("KeyB");
 const samples = [];
-for (let i = 0; i < 3000 && !raceState.bottles; i++) {
+for (let i = 0; i < 3000 && !raceState.stats.deliveries; i++) {
   raceState.tick(0.05);
   const elapsed = raceState.support().mission?.elapsed;
   if (elapsed >= [0.65, 1.2, 1.95][samples.length] - 0.001)
@@ -58,7 +60,7 @@ try {
         await display();
       }
       await page.screenshot({
-        path: "../scratch/delivery-" + mode + "-" + i + ".jpg",
+        path: (gel ? "../scratch/delivery-gel-" : "../scratch/delivery-") + mode + "-" + i + ".jpg",
         quality: 97,
       });
       assert.deepEqual(errors, []);

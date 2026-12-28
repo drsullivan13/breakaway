@@ -30,12 +30,13 @@ export function feedPose(player) {
   const down =
     Math.min(smooth(u, 0.0, 0.16), 1 - smooth(u, 0.2, 0.37)) +
     Math.min(smooth(u, 0.63, 0.8), 1 - smooth(u, 0.84, 1));
-  const lean = motion.drink ? down * (motion.slot ? 1.47 : 1.69) : 0;
+  const lean = motion.drink ? down * cageLean(motion.slot) : 0;
   return {
     u, reach, sip, down, lean, drink: motion.drink, slot: motion.slot,
     queuedBottle: player.nextFeed?.drink === true,
   };
 }
+export const cageLean = (slot) => slot ? 1.47 : 1.69;
 export const cages = [
   [0, 0.61, 0.042, 0.229],
   [0, 0.558, -0.128, -0.85],
@@ -220,50 +221,55 @@ export function shoulderClearance(player, group) {
   return pressure;
 }
 
-// In each rider's bicycle space, meet at the same world-space bottle.
-// The helper grips the base and the captain grips just below the cap.
-export function passHand(hand, contact, u, side, giving, bottles, shape) {
-  const pocket = new Vector3(side * 0.135, 1.19, 0.185);
-  const water = bottles < 2;
-  const grip = giving ? -0.046 : 0.052;
-  const point = contact.clone();
-  point.y += grip;
-  const holder = water ? cages[bottles] : null;
-  const stash = holder
-    ? new Vector3(side * 0.07, holder[1] + grip, holder[2] - 0.03)
-    : pocket;
-  // Route the wrist around the thigh when storing the refill.
-  const outside = new Vector3(side * 0.36, 1.01, 0.012);
-  const pickup = smooth(u, 0, 0.19);
+// Work in the current bike frame. Both hands reference the item's
+// centre, so ownership can change mid-pass without moving the item.
+const item = new Vector3(), aim = new Vector3(), grasp = new Vector3();
+const itemFrame = new Quaternion(), cageFrame = new Quaternion();
+const level = new Quaternion(), itemAngles = new Euler();
+export function passHand(hand, contact, u, side, giving, bottles, shape, shared = level) {
+  const holder = cages[bottles];
+  const pocketX = side * 0.135;
   const offer = smooth(u, 0.19, 0.45);
-  const receive = smooth(u, 0.16, 0.45);
   const pull = smooth(u, 0.55, 0.7);
   const stow = smooth(u, 0.7, 0.87);
-  const release = smooth(u, 0.87, 1);
+  let reach;
   if (giving) {
-    const rest = hand.clone();
-    hand
-      .lerp(pocket, pickup)
-      .lerp(point, offer)
-      .lerp(rest, smooth(u, 0.55, 0.86));
+    reach = smooth(u, 0, 0.19) * (1 - smooth(u, 0.55, 0.86));
+    item.set(pocketX, 1.19, 0.185).lerp(contact, offer);
+    itemFrame.identity().slerp(shared, offer);
   } else {
-    const rest = hand.clone();
-    hand
-      .lerp(point, receive)
-      .lerp(outside, pull)
-      .lerp(stash, stow)
-      .lerp(rest, release);
+    reach = smooth(u, 0.16, 0.45) * (1 - smooth(u, 0.87, 1));
+    // Clear the thigh before lowering the bottle along the cage axis.
+    item.copy(contact).lerp(aim.set(side * 0.36, 0.96, 0.012), pull);
+    itemFrame.copy(shared);
+    if (holder) {
+      const [x, y, z, tilt] = holder;
+      cageFrame.setFromEuler(itemAngles.set(tilt, 0, 0));
+      itemFrame.slerp(cageFrame, smooth(u, 0.55, 0.8));
+      const lift = 0.14 * (1 - smooth(u, 0.8, 0.87));
+      item.lerp(aim.set(x, y + lift * Math.cos(tilt), z + lift * Math.sin(tilt)),
+        smooth(u, 0.7, 0.8));
+    } else {
+      item.lerp(aim.set(pocketX, 1.19, 0.185), stow);
+      itemFrame.slerp(level, stow);
+    }
   }
+  // Roll the wrist around the neck on the way to the cage. The palm
+  // travels around the bottle instead of crossing through its centre.
+  const radius = holder ? 0.036 : 0.023;
+  const grip = holder ? (giving ? -0.046 : 0.052 + 0.013 * pull) : (giving ? -0.033 : 0.033);
+  const turn = giving ? 0 : Math.PI * pull;
+  grasp.set(-side * radius * Math.cos(turn), grip, radius * Math.sin(turn))
+    .applyQuaternion(itemFrame);
+  hand.lerp(grasp.add(item), reach);
   if (giving ? u < 0.19 || u >= 0.5 : u < 0.5) return;
-  const item = hand.clone();
-  item.y -= grip;
-  const tilt = giving ? 0 : (holder?.[3] ?? 0) * stow;
-  if (!giving && u >= 0.87) {
-    if (!water) return;
-    item.set(holder[0], holder[1], holder[2]);
-  }
-  if (water) shape("bidon", 0xffffff, item.x, item.y, item.z, 1, 1, 1, tilt);
-  else shape("box", 0xff593d, item.x, item.y, item.z, 0.072, 0.158, 0.032);
+  itemAngles.setFromQuaternion(itemFrame);
+  if (holder)
+    shape("bidon", 0xffffff, item.x, item.y, item.z, 1, 1, 1,
+      itemAngles.x, itemAngles.y, itemAngles.z);
+  else if (u < 0.87)
+    shape("gelPacket", 0xffffff, item.x, item.y, item.z, 1, 1 - smooth(u, 0.81, 0.87), 1,
+      itemAngles.x, itemAngles.y, itemAngles.z);
 }
 
 export function stowPosture(t) {
