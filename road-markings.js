@@ -4,11 +4,18 @@
 export const cycleMetres = 13;
 export const strokeMetres = 3;
 
+// Grain (.22), stone (1.73) and wet ripples (.21) repeat together
+// every 100 scan lengths. Shift a whole section by a common period so
+// interpolation never crosses a wrap and nearby texels retain precision.
+export function scanOrigin(roadV) {
+  return 100 * Math.round(roadV / 100);
+}
+
 // The scan and wheel contacts share metric UVs. Each triangle stays on
 // one side of the centre, so distance to that edge interpolates linearly.
-export function pavementVertex(uv, place, x, edge, roadV, station, style) {
+export function pavementVertex(uv, place, x, edge, roadV, station, style, origin) {
   uv.push(x / 5, roadV);
-  place.push(edge - Math.abs(x), station, style);
+  place.push(edge - Math.abs(x), station, style, roadV - origin);
 }
 
 // Illustrative passing restrictions derived from the road survey.

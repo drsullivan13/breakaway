@@ -1,16 +1,17 @@
-import { pavementVertex } from "../road-markings.js";
+import { pavementVertex, scanOrigin } from "../road-markings.js";
 import { fetchAsset } from "./assets.mjs";
 import assert from "node:assert/strict";
 import { roadStrip, vergeHeight } from "../verge-height.js";
 import { Object3D } from "three";
 const prev = global.fetch;
 global.fetch = fetchAsset;
-const { at, roadDistance, roadSlope, direction, shoulder } = await import("../race.js");
+const { at, courseMetres, roadDistance, roadSlope, direction, shoulder } = await import("../race.js");
 global.fetch = prev;
 const { edgeShift } = await import("../road-layout.js");
 const chunks = new Map();
 for (let n = 0; n <= 406; n++) {
   const begin = n * 160 || -32,
+    origin = scanOrigin(courseMetres(begin) / 5),
     points = [],
     place = [], uv = [];
   for (let s = begin; s <= Math.min(n * 160 + 160, 65068); s += 2) {
@@ -22,9 +23,9 @@ for (let n = 0; n <= 406; n++) {
       const shift = edgeShift.get(sign * s);
       const x = sign * shoulder(s),
         dist = extra / Math.hypot(1, slope);
-      pavementVertex(uv, place, x, shoulder(s), roadDistance(s) / 5, s, 0);
+      pavementVertex(uv, place, x, shoulder(s), courseMetres(s) / 5, s, 0, origin);
       assert(Math.abs(5 * uv.at(-2) - x) < 1e-6);
-      assert.equal(place.at(-3), sign ? 0 : shoulder(s));
+      assert.equal(place.at(-4), sign ? 0 : shoulder(s));
       points.push(
         at(s, 0) + x * Math.cos(d) - dist * Math.sin(d) + (shift?.x ?? 0),
         at(s) + dist * slope,

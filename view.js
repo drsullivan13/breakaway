@@ -1,5 +1,5 @@
 import { bendSigns, chevrons } from "./bend-signs.js";
-import { markingProfile, markingAt, pavementVertex } from "./road-markings.js";
+import { markingProfile, markingAt, pavementVertex, scanOrigin } from "./road-markings.js";
 import { carbonTyre, raceTyre } from "./bike-fit.js";
 import { edgeShift, urban } from "./road-layout.js";
 import { cutMountains } from "./mountain-cut.js";
@@ -1502,6 +1502,7 @@ function* segment(n) {
       shoulderColors = side ? [] : null,
       strip = side ? [3.65, 4.15, 4.82, 5.48, 6.05, 6.57] : roadStrip;
     const begin = start || -32;
+    let origin;
     for (let s = begin; s <= Math.min(start + 160, roadEnd); s += 2) {
       frame(s);
       const edge = edgeAt(s);
@@ -1509,6 +1510,7 @@ function* segment(n) {
       // in travelled metres across chunk boundaries and the finish runout.
       const metres = side ? 0 : courseMetres(s);
       const roadV = metres / 5;
+      if (!side && s === begin) origin = scanOrigin(roadV);
       const marking = side ? 0 : markingAt(markings, metres);
       const spread = side && 0.47 + 0.53 * clamp((s - 770) / 120, 0, 1);
       const dip = side && 0.065 * Math.cos(s / 41);
@@ -1555,7 +1557,7 @@ function* segment(n) {
         pos.push(tmp.x, tmp.y, tmp.z);
         // Match the nine-metre terrain projection across the verge seam.
         if (!side) {
-          pavementVertex(uv, coordinates, x, edge, roadV, s, marking);
+          pavementVertex(uv, coordinates, x, edge, roadV, s, marking, origin);
           paintCoordinates(writing, s, x);
         } else {
           uv.push(tmp.x / 9, tmp.z / 9);
@@ -1597,7 +1599,7 @@ function* segment(n) {
     if (!side)
       ribbonMesh.geometry.setAttribute(
         "roadPlace",
-        new T.Float32BufferAttribute(coordinates, 3),
+        new T.Float32BufferAttribute(coordinates, 4),
       );
     if (!side)
       ribbonMesh.geometry.setAttribute(

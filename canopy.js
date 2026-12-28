@@ -6,7 +6,7 @@ import { cols, rows, sections, span } from "./woodland.js";
 // Four consecutive 160 m sections occupy a circular texture. Scale the
 // vertical coordinates in the vertex shader, before fragment interpolation.
 export const canopyVertex = `
-attribute vec3 roadPlace; attribute vec3 chalkPlace; varying vec3 vChalk;
+attribute vec4 roadPlace; attribute vec3 chalkPlace; varying vec3 vChalk;
 varying vec2 canopyUV;
 varying float pavementMetres, markingStyle, edgeInset;
 `;
@@ -123,7 +123,8 @@ export function lightAsphalt(shader, texture) {
     canopyVertex +
     shader.vertexShader.replace(
       "#include <begin_vertex>",
-      "#include <begin_vertex>\n" + canopyCoordinates,
+      "#include <begin_vertex>\n" + canopyCoordinates +
+        "vMapUv=(mapTransform*vec3(uv.x,roadPlace.w,1.)).xy;\n",
     );
   shader.fragmentShader =
     canopyFragment +

@@ -40,7 +40,7 @@ export function ribbon(map, road, stone = null, shade = null) {
     void main(){
       vec4 eye=modelViewMatrix*vec4(position,1.);
       gl_Position=projectionMatrix*eye;
-      st=uv;
+      st=${road ? "vec2(uv.x,roadPlace.w)" : "uv"};
       ${road ? canopyCoordinates : ""}
       #ifdef INVERT_T
         st.y=1.-st.y;
