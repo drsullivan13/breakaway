@@ -1,0 +1,51 @@
+import assert from "node:assert/strict";
+import { raceInputs } from "../race-controls.js";
+
+const input = raceInputs();
+const rider = {
+  tick() {
+    this.sample = [this.steer, this.brake, this.sprinting];
+  },
+};
+function frame(lever = 0) {
+  input.firstStep(rider, 0.05, lever);
+  return rider.sample;
+}
+
+// Shared keyboard and pointer holds survive duplicate releases.
+assert(input.press("KeyA", "ArrowLeft"));
+assert(!input.press("KeyA", "ArrowLeft"));
+assert(!input.press(7, "ArrowLeft"));
+input.release("KeyA");
+input.release("KeyA");
+assert.deepEqual(frame(), [-1, 0, false]);
+input.press("KeyD", "ArrowRight");
+assert.deepEqual(frame(), [0, 0, false]);
+input.release(7);
+assert.deepEqual(frame(), [1, 0, false]);
+input.release("KeyD");
+assert.deepEqual(frame(), [0, 0, false]);
+
+// Between-frame taps yield to sustained pressure after the first step.
+input.press("KeyX", "KeyX");
+input.press(8, "Space");
+input.release(8);
+input.press("KeyA", "ArrowLeft");
+input.release("KeyA");
+assert.deepEqual(frame(0.6), [-1, 1, false]);
+assert.deepEqual([rider.steer, rider.brake], [0, 0.6]);
+assert.deepEqual(frame(), [0, 0.25, false]);
+input.release("KeyX");
+
+// Countdown consumes taps. Pause also forgets active holds.
+input.press("ShiftLeft", "Sprint");
+input.release("ShiftLeft");
+rider.sample = null;
+input.firstStep(rider, 0, 0);
+assert.equal(rider.sample, null);
+assert.deepEqual(frame(), [0, 0, false]);
+input.press("ShiftRight", "Sprint");
+input.press(9, "Space");
+input.clear();
+assert.deepEqual(frame(), [0, 0, false]);
+console.log("Shared holds, tap priority, countdown and pause passed.");

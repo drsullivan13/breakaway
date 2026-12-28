@@ -13,7 +13,7 @@ try {
       contentType: "text/javascript",
       body: `export function create(){
       document.body.prepend(document.createElement("canvas"));
-      return r=>{window.elapsed=r.time;return null;};
+      return r=>{window.race=r;window.elapsed=r.time;return null;};
     }`,
     }),
   );
@@ -64,6 +64,23 @@ try {
   const second = await rows();
   assert(second.includes("Last 4 frames2.0 FPS"));
   assert(second.includes("Race clock50.8% of target"));
+  await page.click("#resume");
+  await run([16]);
+  // A complete Shift tap between two slow frames should reach exactly
+  // one physics update. Count the commands received by the real race.
+  await page.keyboard.press("ShiftLeft");
+  const sprintSteps = await page.evaluate(() => {
+    const tick = window.race.tick;
+    const samples = [];
+    window.race.tick = (dt) => {
+      samples.push(window.race.sprinting);
+      tick(dt);
+    };
+    window.nextFrame((window.now += 250));
+    window.race.tick = tick;
+    return samples;
+  });
+  assert.deepEqual(sprintSteps, [true, ...Array(74).fill(false)]);
   assert.deepEqual(errors, []);
   console.log(
     "Live race clock passed slow frames, long stalls, resume and 30x.",

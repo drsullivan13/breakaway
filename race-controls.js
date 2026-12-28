@@ -1,5 +1,71 @@
 import { bib } from "./teams.js";
 
+// A physical key and a pointer can own the same action. Only the first
+// press fires it, and the last release ends the hold.
+export function raceInputs() {
+  const sources = new Map();
+  const holds = new Map();
+  const has = (code) => holds.has(code);
+  let leftTap = false,
+    rightTap = false,
+    brakeTap = 0,
+    sprintTap = false;
+
+  function press(source, code) {
+    if (sources.has(source)) return false;
+    sources.set(source, code);
+    const count = holds.get(code) ?? 0;
+    holds.set(code, count + 1);
+    if (count) return false;
+    if (code === "ArrowLeft") leftTap = true;
+    if (code === "ArrowRight") rightTap = true;
+    if (code === "Space") brakeTap = 1;
+    if (code === "KeyX") brakeTap = Math.max(brakeTap, 0.25);
+    if (code === "Sprint") sprintTap = true;
+    return true;
+  }
+
+  function release(source) {
+    const code = sources.get(source);
+    if (!sources.delete(source)) return;
+    const count = holds.get(code);
+    if (count === 1) holds.delete(code);
+    else holds.set(code, count - 1);
+  }
+
+  function clearTaps() {
+    leftTap = rightTap = sprintTap = false;
+    brakeTap = 0;
+  }
+
+  // A press and release between frames gets one step, even at 30×.
+  // A zero step during countdown consumes taps without moving the field.
+  function firstStep(r, step, lever) {
+    const left = has("ArrowLeft"),
+      right = has("ArrowRight");
+    const steer = +right - left;
+    const brake = Math.max(lever, has("Space") ? 1 : has("KeyX") ? 0.25 : 0);
+    const sprint = has("Sprint");
+    if (step > 0) {
+      r.steer = left || right ? steer : +rightTap - leftTap;
+      r.brake = Math.max(brake, brakeTap);
+      r.sprinting = sprint || sprintTap;
+      r.tick(step);
+    }
+    clearTaps();
+    r.steer = steer;
+    r.brake = brake;
+    r.sprinting = sprint;
+  }
+
+  function clear() {
+    sources.clear();
+    holds.clear();
+    clearTaps();
+  }
+  return { has, press, release, clear, firstStep };
+}
+
 // Only these controls have variable labels. Keep their last inputs so an
 // unchanged HUD refresh needs no string formatting or DOM writes.
 export function raceControls(buttons, noticeElement) {

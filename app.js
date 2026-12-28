@@ -1,7 +1,7 @@
 import { frameRiders } from "./field-order.js";
 import { stageSave, periodicSave } from "./stage-save.js";
 import { frameHistory, raceClock } from "./race-clock.js";
-import { raceControls } from "./race-controls.js";
+import { raceControls, raceInputs } from "./race-controls.js";
 import { windPractice, windResult } from "./wind-practice.js";
 import { raceReadouts } from "./race-readouts.js";
 import { sprintPractice, practiceMenu } from "./finish-practice.js";
@@ -41,10 +41,8 @@ let r,
   draw,
   last,
   playing = false,
-  rate = 1,
-  keys = new Set(),
-  owners = new Map(),
-  tapped = new Set();
+  rate = 1;
+const keys = raceInputs();
 const line = lineControl($("#hud"), $("#line-guide"), () =>
   playing && !keys.has("ArrowLeft") && !keys.has("ArrowRight") ? r : null,
 );
@@ -207,10 +205,8 @@ function suspend() {
   save();
   playing = false;
   line.reset();
-  owners.clear();
   keys.clear();
   if (r) r.sprinting = false;
-  tapped.clear();
   sound.pause();
 }
 const radio = $("#radio");
@@ -332,17 +328,8 @@ function setRate(value) {
 }
 $("#rate").onclick = () =>
   setRate(rate === 1 ? 4 : rate === 4 ? 12 : rate === 12 ? 30 : 1);
-// Each pointer and keyboard key releases only its own hold.
-function release(source) {
-  const code = owners.get(source);
-  if (!owners.delete(source)) return;
-  for (const held of owners.values()) if (held === code) return;
-  keys.delete(code);
-}
 function press(source, code, expected) {
-  if (!playing || owners.has(source)) return;
-  owners.set(source, code);
-  if (keys.has(code)) return;
+  if (!playing || !keys.press(source, code)) return;
   if (
     code === "ArrowLeft" ||
     code === "ArrowRight" ||
@@ -350,9 +337,6 @@ function press(source, code, expected) {
     code === "KeyA"
   )
     line.reset();
-  keys.add(code);
-  if (code === "ArrowLeft" || code === "ArrowRight" || code === "Space" || code === "KeyX")
-    tapped.add(code);
   if (code === "KeyC") {
     camera.selectedIndex = (camera.selectedIndex + 1) % camera.options.length;
     camera.onchange();
@@ -378,10 +362,10 @@ window.onkeydown = (e) => {
     stop();
   } else if (playing) {
     e.preventDefault();
-    press(e.code, desktop[e.code] ?? e.code);
+    if (!e.repeat) press(e.code, desktop[e.code] ?? e.code);
   }
 };
-window.onkeyup = (e) => release(e.code);
+window.onkeyup = (e) => keys.release(e.code);
 const buttons = [...document.querySelectorAll("[data-code]")];
 const refreshControls = raceControls(buttons, $("#notice"));
 for (let b of buttons) {
@@ -396,7 +380,7 @@ for (let b of buttons) {
   b.onlostpointercapture =
     b.onpointercancel =
     b.onpointerup =
-      (e) => release(e.pointerId);
+      (e) => keys.release(e.pointerId);
   b.oncontextmenu = (e) => e.preventDefault();
 }
 window.onblur = () => {
@@ -425,9 +409,6 @@ mark.onclick = (e) => {
 let next = 0,
   lastAction = -1,
   lastOfferGap = null;
-function brakeDemand(inputs) {
-  return inputs.has("Space") ? 1 : inputs.has("KeyX") ? 0.25 : 0;
-}
 function frame(now) {
   if (!playing) return;
   const elapsed = Math.max(0, (now - last) / 1000);
@@ -444,9 +425,6 @@ function frame(now) {
   else if (!before) historyWindow.record(elapsed, rate, simulated);
   firstFrame = false;
   last = now;
-  r.steer = +keys.has("ArrowRight") - keys.has("ArrowLeft");
-  r.brake = Math.max(brakeDemand(keys), line.braking);
-  r.sprinting = keys.has("Sprint");
   r.power = clamp(
     r.power + dt * 130 * clamp(+keys.has("ArrowUp") - keys.has("ArrowDown") + line.effort, -1, 1),
     0,
@@ -454,22 +432,12 @@ function frame(now) {
   );
   const steps = Math.max(1, Math.ceil(simulated / 0.1));
   const step = simulated / steps;
-  // Apply an otherwise missed tap for one physics step only, even at 30×.
-  const steer = r.steer,
-    brake = r.brake;
-  if (!steer) r.steer = +tapped.has("ArrowRight") - tapped.has("ArrowLeft");
-  r.brake = Math.max(brake, brakeDemand(tapped));
-  tapped.clear();
-  if (!waiting) r.tick(step);
-  r.steer = steer;
-  r.brake = brake;
-  if (!waiting) {
-    for (let i = 1; i < steps; i++) {
-      // Preserve the line through bends even at 30x. Only the final draw
-      // uploads the snow mask, regardless of the number of simulation steps.
-      if (r.weather === 2) draw.sampleSnow(r);
-      r.tick(step);
-    }
+  keys.firstStep(r, step, line.braking);
+  for (let i = 1; i < steps; i++) {
+    // Preserve the line through bends even at 30x. Only the final draw
+    // uploads the snow mask, regardless of the number of simulation steps.
+    if (r.weather === 2) draw.sampleSnow(r);
+    r.tick(step);
   }
   const rear = keys.has("KeyL");
   if (!!r.rear !== rear) {
