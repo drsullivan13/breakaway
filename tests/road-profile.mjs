@@ -11,7 +11,7 @@ const result = await build({
       source +
       `
 export function profile(){
-  const cases=[21,46,100,104,110,123,181,221,262,282,283,300,343,383,390,404,406];
+  const cases=[0,3,4,21,46,100,104,110,123,181,221,262,282,283,300,343,383,390,404,406];
   const sums=[], times=[], longest=[], costs={};
   function checksum(batch){
     let hash=1;
@@ -29,6 +29,7 @@ export function profile(){
         add(m.geometry.index);
       }
     }
+    for (const array of [batch.grassRows, batch.grassBounds]) if (array) add({array});
     return hash;
   }
   for(let pass=0;pass<4;pass++)for(const n of cases){

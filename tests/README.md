@@ -9,7 +9,8 @@ Run commands from the project root after `npm ci`. Node 22 or newer is recommend
 | `npm test -- --grid` | Full stage from the standing grid |
 | `npm run bench` | Four simulation scenarios, checkpoint digests and peak process memory |
 | `node tests/terrain-range-test.mjs` | Check terrain clipping against independent triangle bounds |
-| `node tests/road-pose-test.mjs` | Compare 3,168 rider transforms with independent placements across the grid, corners and finish |
+| `node tests/road-clearance-test.mjs` | Check tree and meadow clearance against exhaustive route scans on both sides of the entire stage |
+| `node tests/road-pose-test.mjs` | Compare 3,168 rider transforms with independent placements across the grid, corners and finish and check reuse of two-metre section samples |
 | `node tests/verge-grass-test.mjs` | Check wind bounds, section boundaries, camera reversal and buffer reuse |
 | `node tests/terrain-photos-test.mjs` | Check the shared terrain photo tracker in Chromium through cancellation, fetch and decode failures |
 | `node tests/bike-sound-test.mjs` | Count Web Audio events over ten seconds at steady speed and on a descent, then check levels, shifts and fades |
@@ -42,6 +43,12 @@ REVERSE=1 node tests/simulation-browser.mjs ../before-race.js
 ```
 
 The comparison checks 16 complete snapshots. Each timing is for the displayed number of simulation steps. Rendering and loading are excluded. Compare median and p95 across multiple runs on an idle machine. Peak RSS includes Node, assets and benchmark instrumentation.
+
+## Road section preparation
+
+Run `node tests/road-profile.mjs` with the local server running. The test overwrites the shared road matrix between scheduled callbacks, as the camera or a rider can do in a race. Each 160 m section keeps its own two-metre samples until assembly finishes. This costs 11,016 bytes of temporary storage per builder, or 13,192 bytes for the extended grid. Fractional positions still use the original interpolation.
+
+Tree and meadow checks share 26,000 bytes of route bounds. Each query checks at most 17 blocks of 40 m before sampling nearby bends. Run `node tests/road-clearance-test.mjs` to compare both placement rules against full scans.
 
 ## Rider rendering cost
 

@@ -1,3 +1,4 @@
+import { clearMeadow } from "./road-clearance.js";
 import { terrainRange } from "./terrain-range.js";
 import { steeringRig } from "./steering.js";
 import { frameFinish } from "./frame-finish.js";
@@ -9,7 +10,7 @@ import { gardenTrees, loadGardens, gardenWindow } from "./gardens.js";
 import { loadCrests, refineCrests } from "./crests.js";
 import { spokeLayer } from "./wheel-spokes.js";
 import { trackingCamera, chaseHeading, chaseAim } from "./tracking-camera.js";
-import { sampleRoadPose, alignRoadPose } from "./road-pose.js";
+import { sampleRoadPose, alignRoadPose, sectionFrames } from "./road-pose.js";
 import { finishRoad, joinTrack, roadEnd } from "./finish-road.js";
 import { bikeSelection } from "./rival-bike.js";
 import { riderLight } from "./rider-light.js";
@@ -140,6 +141,10 @@ function place(s, x = 0, lean = 0, heading = 0) {
   sampleRoadPose(sceneryPose, 0, s, x);
   alignRoadPose(base, sceneryPose, 0, s, heading, roadSlope(s), lean);
   base.updateMatrix();
+}
+function roadFrame(s) {
+  place(s);
+  return base.matrix;
 }
 const geo = {
   ball: new T.SphereGeometry(1, 10, 7),
@@ -1344,20 +1349,13 @@ async function mountains(scene, baseMaps, volume) {
 }
 // Bend both the barriers and the spectator strip around the exact asphalt edge.
 // Rigid eight-metre quads can cut across a hairpin.
-function roadside(batch, start) {
+function* roadside(batch, start, frame, edge) {
   const end = Math.min(start + 160, roadEnd);
   if (!spectatorZone(start) && !spectatorZone(end)) return;
-  flags(
-    batch,
-    start,
-    end,
-    (s) => {
-      place(s);
-      return base.matrix;
-    },
-    shoulder,
-  );
+  flags(batch, start, end, frame, edge);
   for (const layer of [0, 1, 2]) {
+    // Let the scheduler stop between barrier and spectator layers.
+    yield batch;
     const crowd = layer !== 0;
     const pos = [],
       uv = [],
@@ -1371,11 +1369,8 @@ function roadside(batch, start) {
         layer - 1,
         fabric,
         fabric.userData.cheerDepth,
-        (station) => {
-          place(station);
-          return base.matrix;
-        },
-        shoulder,
+        frame,
+        edge,
       );
     for (const side of [-1, 1])
       for (let offset = start || -16; offset < end; offset += length) {
@@ -1409,10 +1404,10 @@ function roadside(batch, start) {
           const brand = (Math.floor(s / 12) + 3) % 3;
           for (let j = 0; j <= length; j++) {
             const station = s + j;
-            place(station);
+            frame(station);
             const first = pos.length / 3;
             tmp
-              .set((shoulder(station) - 0.24) * side, 0, 0)
+              .set((edge(station) - 0.24) * side, 0, 0)
               .applyMatrix4(base.matrix);
             for (const top of [0, 1]) {
               pos.push(tmp.x, tmp.y + bottom + top * height, tmp.z);
@@ -1479,32 +1474,22 @@ function* segment(n) {
     start,
   );
   yield batch;
+  const { frame, edge: edgeAt } = sectionFrames(
+    start, base.matrix, roadFrame, shoulder,
+  );
   pavement(
     batch,
     start,
-    (s) => {
-      place(s);
-      return base.matrix;
-    },
-    shoulder,
+    frame,
+    edgeAt,
     urban,
     materials.paving,
     shadeWindow.verge,
     street,
   );
-  cutting(
-    batch,
-    start,
-    (s) => {
-      place(s);
-      return base.matrix;
-    },
-    shoulder,
-    materials,
-    soft,
-  );
+  cutting(batch, start, frame, edgeAt, materials, soft);
   yield batch;
-  roadside(batch, start);
+  yield* roadside(batch, start, frame, edgeAt);
   yield batch;
   const guard = rails();
   for (const side of [-1, 1]) {
@@ -1520,8 +1505,7 @@ function* segment(n) {
         continue;
       }
       for (let k = joined ? 2 : 0; k <= 4; k += 2) {
-        place(s + k);
-        guard.add(side, s + k, base.matrix, shoulder(s + k), k !== 0);
+        guard.add(side, s + k, frame(s + k), edgeAt(s + k), k !== 0);
       }
       joined = true;
     }
@@ -1534,10 +1518,11 @@ function* segment(n) {
     plants.mark();
     const id = section(s);
     if (spectatorZone(s) || roundabout(s)) continue;
-    place(s);
+    const transform = frame(s);
+    const edge = edgeAt(s);
+    const town = verge[id + 5] === 1 && (s < 512 || s >= 816);
     for (const side of [-1, 1]) {
       const j = id + (side > 0 ? 2 : 0);
-      const town = verge[id + 5] === 1 && (s < 512 || s >= 816);
       if (street?.width(s, side) > 1.76) continue;
       // Leave the footpath and drain clear, with occasional gaps at entrances.
       if (
@@ -1549,28 +1534,19 @@ function* segment(n) {
       let meadow = !town && s > 910 && verge[j] < 2;
       if (meadow) {
         // Leave both verges clear where two arms of a switchback meet.
-        tmp.set(side * (shoulder(s) + 6), 0, 0).applyMatrix4(base.matrix);
-        for (let offset = -320; offset <= 320; offset += 10) {
-          const station = s + offset;
-          if (Math.abs(offset) < 20 || station < 0 || station > 65000) continue;
-          const dx = at(station, 0) - tmp.x,
-            dz = at(station, 1) - tmp.z;
-          if (dx * dx + dz * dz < 121) {
-            meadow = false;
-            break;
-          }
-        }
+        tmp.set(side * (edge + 6), 0, 0).applyMatrix4(transform);
+        meadow = clearMeadow(s, tmp.x, tmp.z);
       }
       if (!town && s > 910) seeds.allow(s, side);
       plants.add(
-        base.matrix,
+        transform,
         s,
         side,
-        shoulder(s) + (town ? 1.83 : 0),
+        edge + (town ? 1.83 : 0),
         town ? Math.max(2, verge[j]) : verge[j],
         verge[j + 1] * 0.01,
         meadow ? groundAtBank : null,
-        meadow && base.position.y > 1350 ? clearSlope : null,
+        meadow && transform.elements[13] > 1350 ? clearSlope : null,
       );
     }
   }
@@ -1586,20 +1562,20 @@ function* segment(n) {
       strip = side ? [3.65, 4.15, 4.82, 5.48, 6.05, 6.57] : [-3.7, 3.7];
     const begin = start || -32;
     for (let s = begin; s <= Math.min(start + 160, roadEnd); s += 2) {
-      place(s);
+      frame(s);
+      const edge = edgeAt(s);
+      const spread = side && 0.47 + 0.53 * clamp((s - 770) / 120, 0, 1);
+      const dip = side && 0.065 * Math.cos(s / 41);
+      const ring = side && roundabout(s);
       for (let j = 0; j < strip.length; j++) {
-        let edge = shoulder(s),
-          x = side
-            ? (edge +
-                (strip[j] - 3.7) *
-                  (0.47 + 0.53 * clamp((s - 770) / 120, 0, 1))) *
-              side
+        const x = side
+            ? (edge + (strip[j] - 3.7) * spread) * side
             : edge * Math.sign(strip[j]),
           i = pos.length / 3;
         let offset = Math.max(0, Math.abs(x) - edge - 0.36);
         let y = side
           ? -0.035 +
-            offset * (0.065 * Math.cos(s / 41) + 0.04 * rand()) -
+            offset * (dip + 0.04 * rand()) -
             offset ** 2 * 0.053
           : 0;
         tmp.set(x, y, 0).applyMatrix4(base.matrix);
@@ -1617,8 +1593,7 @@ function* segment(n) {
         // Sink the grass verge under the paved ring, leaving the playable
         // asphalt and its markings at the surveyed elevation.
         if (
-          side &&
-          roundabout(s) &&
+          ring &&
           Math.hypot(tmp.x - island.x, tmp.z - island.z) < 20
         )
           tmp.y -= 0.36;
@@ -1712,17 +1687,16 @@ function* segment(n) {
   }
   for (let s = start; s < Math.min(start + 160, roadEnd); s += 4) {
     if ((s - start) % 32 === 0) yield batch;
-    place(s);
-
-    for (let side of [-1, 1]) {
-      const id = section(s),
-        index = id + (side > 0 ? 2 : 0);
+    frame(s);
+    const edge = edgeAt(s);
+    const id = section(s);
+    const town = verge[id + 5] === 1 && (s < 512 || s >= 816);
+    const fans = spectatorZone(s);
+    for (const side of [-1, 1]) {
+      const index = id + (side > 0 ? 2 : 0);
       const cover = verge[index],
         slope = verge[index + 1] * 0.01;
-      const town = verge[id + 5] === 1 && (s < 512 || s >= 816);
-      const edge = shoulder(s);
       const x = side * (edge - 0.24);
-      const fans = spectatorZone(s);
       if (fans) {
         shape("box", black, x, 0.51, 0, 0.08, 1.04, 0.065);
       } else if (
@@ -1855,7 +1829,7 @@ function* segment(n) {
               angle,
             );
           }
-        place(s);
+        frame(s);
       }
       if (!town && s >= 910) {
         if (slope > 0.19 && !fans && cover < 2 && rand() > 0.15) {
@@ -1910,7 +1884,7 @@ function* segment(n) {
     if ([15000, 37000, 64000, 65000].includes(s)) {
       const red = s === 64000,
         accent = red ? 0xd21c32 : yellow;
-      const w = 2 * shoulder(s) + 0.4;
+      const w = 2 * edge + 0.4;
       for (const side of [-1, 1]) {
         const x = (side * w) / 2;
         shape("box", black, x, 2.2, 0, 0.56, 4.5, 0.7);
@@ -1979,7 +1953,7 @@ function* segment(n) {
       const summit = s < 15000 ? 15000 : s < 37000 ? 37000 : 65000;
       const elevation = at(s);
       const key = climbBoard(geo, s, summit, elevation, at(s + 1000) - elevation);
-      const x = shoulder(s) + 0.18;
+      const x = edge + 0.18;
       shape("bar", 0xbdbfb9, x, 1.13, 0, 0.048, 2.38, 0.048);
       shape("box", black, x, 2.31, 0, 0.8, 1.06, 0.085);
       shape(key, white, x, 2.31, 0.05, 0.765, 1.02, 1);
@@ -1991,7 +1965,7 @@ function* segment(n) {
     ) {
       for (const side of [-1, 1]) {
         if (side === 1 && remaining >= 1000) continue;
-        const x = side * (shoulder(s) - 0.12);
+        const x = side * (edge - 0.12);
         shape("bar", black, x, 1.23, 0, 0.05, 2.5, 0.05);
         shape("box", black, x, 2.55, 0, 1.05, 0.79, 0.1);
         shape("sign" + remaining, white, x, 2.55, 0.062, 1, 0.75, 1);
@@ -2224,25 +2198,11 @@ export async function create(mode = "auto", initial = 0, progress) {
   const blades = closeGrass(soft);
   scene.add(blades.mesh);
   // One colour pass and one shadow pass across all four active sections.
-  const rails = barrier(
-    (s) => {
-      place(s);
-      return base.matrix;
-    },
-    shoulder,
-    roadEnd,
-  );
+  const rails = barrier(roadFrame, shoulder, roadEnd);
   scene.add(rails);
   let rail;
   if (materials.railfans) {
-    const fans = railGroup(
-      materials.railfans,
-      (s) => {
-        place(s);
-        return base.matrix;
-      },
-      shoulder,
-    );
+    const fans = railGroup(materials.railfans, roadFrame, shoulder);
     for (let s = -16; s < roadEnd; s += 8) {
       if (s >= 0 && !spectatorZone(s)) continue;
       const turn = angle(direction(s + 18) - direction(s - 10));

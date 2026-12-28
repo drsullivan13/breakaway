@@ -1,3 +1,4 @@
+import { clearTree } from "./road-clearance.js";
 import { at, direction, section, verge } from "./race.js";
 
 export const treeEdges = [0, 0.208, 0.472, 0.697, 1];
@@ -22,12 +23,7 @@ export function treeAt(s, side, surface) {
     offset = side * (6.65 + rand() * 7.5);
   const x = at(station, 0) + offset * Math.cos(course);
   const z = at(station, 1) - offset * Math.sin(course);
-  for (let k = -320; k <= 320; k += 5) {
-    if (Math.abs(k) <= 12) continue;
-    const dx = x - at(station + k, 0),
-      dz = z - at(station + k, 1);
-    if (dx * dx + dz * dz < 49) return;
-  }
+  if (!clearTree(station, x, z)) return;
   const kind =
     cover === 4
       ? Math.floor(rand() * 2)

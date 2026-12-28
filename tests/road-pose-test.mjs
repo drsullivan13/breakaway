@@ -4,7 +4,8 @@ import { fetchAsset } from "./assets.mjs";
 
 global.fetch = fetchAsset;
 const { at, direction, roadSlope } = await import("../race.js");
-const { sampleRoadPose, alignRoadPose } = await import("../road-pose.js");
+const { sampleRoadPose, alignRoadPose, sectionFrames } =
+  await import("../road-pose.js");
 const poses = new Float64Array(176 * 4);
 const actual = new Object3D();
 const expected = new Object3D();
@@ -46,3 +47,37 @@ for (const start of [-29, 0, 15948, 16600, 52100, 64900]) {
   }
 }
 console.log("Road transforms matched for 3,168 bike placements");
+
+// Reuse both sides of the grid and the final seam, even when the draw loop
+// overwrites the matrix and another section is being built between calls.
+for (const start of [0, 160, 64960]) {
+  const matrix = actual.matrix;
+  let frames = 0,
+    widths = 0;
+  const { frame, edge } = sectionFrames(
+    start,
+    matrix,
+    (s) => {
+      frames++;
+      return matrix.makeTranslation(s, 0, 1);
+    },
+    (s) => {
+      widths++;
+      return 3 + s / 100000;
+    },
+  );
+  const begin = start || -32;
+  for (let pass = 0; pass < 4; pass++) {
+    for (let s = begin; s <= start + 160; s += 2) {
+      matrix.makeTranslation(-999, 0, 0);
+      assert.equal(frame(s).elements[12], s);
+      assert.equal(edge(s), 3 + s / 100000);
+    }
+  }
+  assert.equal(frames, start ? 81 : 97);
+  assert.equal(widths, frames);
+  for (const s of [begin - 2, start + 1, start + 1.125, start + 162]) {
+    assert.equal(frame(s).elements[12], s);
+    assert.equal(edge(s), 3 + s / 100000);
+  }
+}

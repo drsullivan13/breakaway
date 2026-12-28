@@ -13,6 +13,7 @@ export function cutting(batch, start, frame, edge, materials, soft) {
   const steps = soft ? 6 : 12;
   for (let s = lo; s <= hi; s += soft ? 2 : 1) {
     const transform = frame(s);
+    const width = edge(s);
     const envelope =
       T.MathUtils.smoothstep(s, 512, 578) *
       (1 - T.MathUtils.smoothstep(s, 757, 816));
@@ -28,7 +29,7 @@ export function cutting(batch, start, frame, edge, materials, soft) {
         0.6 * Math.sin(stratum * 0.42) +
         0.13 * Math.cos(s * 6.72 + y * 3);
       const x =
-        edge(s) +
+        width +
         1.82 +
         u * u * 3.6 +
         fault * (0.6 + u * 0.3) +
