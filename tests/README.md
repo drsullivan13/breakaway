@@ -26,3 +26,17 @@ REVERSE=1 node tests/simulation-browser.mjs ../before-race.js
 ```
 
 The comparison checks 16 complete snapshots. Each timing is for the displayed number of simulation steps. Rendering and loading are excluded. Compare median and p95 across multiple runs on an idle machine. Peak RSS includes Node, assets and benchmark instrumentation.
+
+## Rider rendering cost
+
+Run `node tests/rider-bench.mjs` with the local server running. Add `--performance` to exercise the lower-detail renderer. The script instruments a temporary in-memory build, places the field at kilometre 3.42, and times CPU work for the visible riders. It includes the instance buffer resets and pose calculations. The timings exclude GPU drawing, simulation ticks and the rest of the frame.
+
+After ten warm-up batches, each sample averages five passes over the same riders. Compare the median and p95 of 31 samples in each mode. The checksum covers active instance matrices in the bicycle batch. Use `node tests/camera-test.mjs` to check the rendered views too.
+
+To compare an earlier view.js against the current implementation with the same assets and dependencies, run the following from the project root.
+
+```sh
+git show HEAD^:view.js > ../previous-view.js
+node tests/rider-bench.mjs ../previous-view.js
+node tests/rider-bench.mjs
+```

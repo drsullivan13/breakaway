@@ -121,12 +121,18 @@ const V = T.Vector3,
   yellow = 0xffcf00;
 const kits = teams.map((t) => t[1]);
 const base = new T.Object3D(),
-  part = new T.Object3D(),
+  // Instance parts only need a composed matrix. Independent transforms avoid
+  // Object3D synchronizing an unused Euler every time we orient a rod or fork.
+  partPosition = new V(),
+  partScale = new V(),
+  partRotation = new T.Quaternion(),
+  partEuler = new T.Euler(),
+  partMatrix = new T.Matrix4(),
   matrix = new T.Matrix4(),
   color = new T.Color(),
   up = new V(0, 1, 0),
   tmp = new V();
-function place(s, x = 0, lean = 0, heading = 0) {
+function place(s, x = 0, lean = 0, heading = 0, compose = true) {
   if (s > 65000) return finishRoad(base, s - 65000, x, lean, heading);
   const beyond = Math.min(0, s);
   s = clamp(s, 0, 65000);
@@ -138,7 +144,7 @@ function place(s, x = 0, lean = 0, heading = 0) {
   );
   base.rotation.set(Math.atan(roadSlope(s)), d + heading, lean, "YXZ");
   if (beyond) base.translateZ(-beyond);
-  base.updateMatrix();
+  if (compose) base.updateMatrix();
 }
 const geo = {
   ball: new T.SphereGeometry(1, 10, 7),
@@ -220,7 +226,7 @@ class Batch extends T.Group {
       }
     }
   }
-  addPart(k, c) {
+  addPart(k, c, prepared = false) {
     let m = this.parts[k];
     if (!m) {
       const capacity =
@@ -262,8 +268,8 @@ class Batch extends T.Group {
       m.frustumCulled = false;
       this.add(m);
     }
-    part.updateMatrix();
-    m.setMatrixAt(m.count, matrix.multiplyMatrices(base.matrix, part.matrix));
+    if (!prepared) partMatrix.compose(partPosition, partRotation, partScale);
+    m.setMatrixAt(m.count, matrix.multiplyMatrices(base.matrix, partMatrix));
     if (k === "carbonWheel" || k === "raceWheel")
       this.spokes.add(matrix, this.speed, k === "carbonWheel");
     const trim = m.geometry.attributes.trim;
@@ -279,39 +285,34 @@ class Batch extends T.Group {
     if (this.inSun && m.sunCount !== undefined) m.sunCount = m.count;
   }
   shape(k, c, x, y, z, w, h, d, a = 0, b = 0, l = 0, release = 0) {
-    part.position.set(x, y, z);
-    part.scale.set(w, h, d);
-    part.rotation.set(
-      a,
-      b,
-      l,
-      k === "carbonWheel" || k === "raceWheel"
-        ? "YXZ"
-        : k === "jersey" ||
-            k === "bunchJersey" ||
-            k === "number" ||
-            k === "numberLeft"
-          ? "ZXY"
-          : "XYZ",
-    );
+    partScale.set(w, h, d);
     if (k === "carbonFork" || k === "raceFork") {
-      part.position.copy(bars.offset);
-      part.quaternion.copy(bars.rotation);
-    } else if ((k === "carbonWheel" || k === "raceWheel") && z < 0) {
-      bars.orient(part.quaternion);
-    } else if (k === "leftGlove" || k === "rightGlove") {
-      bars.orient(part.quaternion, release);
+      partPosition.copy(bars.offset);
+      partRotation.copy(bars.rotation);
+    } else {
+      partPosition.set(x, y, z);
+      const wheel = k === "carbonWheel" || k === "raceWheel";
+      if (a === 0 && b === 0 && l === 0) partRotation.identity();
+      else {
+        const order = wheel ? "YXZ"
+          : k === "jersey" || k === "bunchJersey" || k === "number" || k === "numberLeft"
+            ? "ZXY" : "XYZ";
+        partRotation.setFromEuler(partEuler.set(a, b, l, order));
+      }
+      if (wheel && z < 0) bars.orient(partRotation);
+      else if (k === "leftGlove" || k === "rightGlove")
+        bars.orient(partRotation, release);
     }
     this.addPart(k, c);
   }
   rod(c, a, b, r, key = "bar") {
     tmp.subVectors(b, a);
     let h = tmp.length();
-    part.position.lerpVectors(a, b, 0.5);
-    part.scale.set(r, h, r);
-    tmp.normalize();
-    if (key === "sleeve") sleeveRotation(part.quaternion, tmp);
-    else part.quaternion.setFromUnitVectors(up, tmp);
+    partPosition.lerpVectors(a, b, 0.5);
+    partScale.set(r, h, r);
+    tmp.divideScalar(h || 1);
+    if (key === "sleeve") sleeveRotation(partRotation, tmp);
+    else partRotation.setFromUnitVectors(up, tmp);
     this.addPart(key, c);
   }
 }
@@ -339,7 +340,8 @@ const strokeLeft = legBuffer(),
   jointB = new V(),
   armRoot = new V(),
   armBend = new V(),
-  wrist = new V();
+  wrist = new V(),
+  handoffPoint = new V();
 function rider(batch, r, race, legs, arms, exchange, detailed, cast, playerCurve) {
   batch.riderId = r.id;
   batch.speed = r.v;
@@ -405,7 +407,7 @@ function rider(batch, r, race, legs, arms, exchange, detailed, cast, playerCurve
     (curvature + (bank * 9.81) / Math.max(12, r.v * r.v)) * 1.02,
   );
   const distant = Math.abs(s - focus) > (soft ? 5 : 23);
-  place(s, r.x, 0, heading);
+  place(s, r.x, 0, heading, false);
   // Reuse the same fitted transform for the decals, frame and spray.
   fitWheels(base, s, batch.roadSections);
   base.updateMatrix();
@@ -438,9 +440,7 @@ function rider(batch, r, race, legs, arms, exchange, detailed, cast, playerCurve
   }
   base.rotation.z = lean + body.rock + bank + (r.windLean || 0);
   base.updateMatrix();
-  const shape = (...a) => batch.shape(...a),
-    rod = (...a) => batch.rod(...a),
-    ball = (...a) => shape("ball", ...a);
+  const { shape, rod, ball } = batch;
   if (!r.id) packedGels(r, race.gels, shape, body);
   if (batch.mirror && Math.abs(r.s - race.p.s) < 15) {
     batch.mirror.select(
@@ -660,8 +660,8 @@ function rider(batch, r, race, legs, arms, exchange, detailed, cast, playerCurve
     if (side === 1 && r.id && !distant && !pose?.drink)
       shape("bidon", white, 0, 0.558, -0.128, 1, 1, 1, -0.85);
     if (handSide === side) {
-      const point = exchange.point
-        .clone()
+      const point = handoffPoint
+        .copy(exchange.point)
         .applyMatrix4(matrix.copy(base.matrix).invert());
       passHand(hand, point, exchange.u, side, giving, race.bottles, shape);
     }
@@ -1706,12 +1706,12 @@ function* segment(n) {
   );
   const shape = (...a) => batch.shape(...a);
   function rockScan(k, c, x, y, z, w, h, d, pitch, yaw, roll = 0) {
-    part.position.set(x, y, z);
-    part.scale.set(w, h, d);
-    part.rotation.set(pitch, yaw, roll, "XYZ");
-    part.updateMatrix();
-    if (clearRock(matrix.multiplyMatrices(base.matrix, part.matrix)))
-      batch.addPart(k, c);
+    partPosition.set(x, y, z);
+    partScale.set(w, h, d);
+    partRotation.setFromEuler(partEuler.set(pitch, yaw, roll, "XYZ"));
+    partMatrix.compose(partPosition, partRotation, partScale);
+    if (clearRock(matrix.multiplyMatrices(base.matrix, partMatrix)))
+      batch.addPart(k, c, true);
   }
   for (let s = start; s < Math.min(start + 160, roadEnd); s += 4) {
     if ((s - start) % 32 === 0) yield batch;
@@ -2044,6 +2044,10 @@ export async function create(mode = "auto", initial = 0, progress) {
   const scene = new T.Scene(),
     cam = new T.PerspectiveCamera(58, 1, 0.09, 13400),
     bikes = new Batch(1700);
+  // Bind once for the pose helpers that take drawing callbacks.
+  bikes.shape = bikes.shape.bind(bikes);
+  bikes.rod = bikes.rod.bind(bikes);
+  bikes.ball = bikes.shape.bind(null, "ball");
   bikes.renderOrder = -4;
   scene.fog = new T.FogExp2(0xf0e6d7, 0.00018);
   const baseMaps = Promise.all([
