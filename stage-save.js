@@ -8,7 +8,22 @@ export function stageSave() {
   function load() {
     try {
       stored = localStorage.getItem(key);
-      return JSON.parse(stored);
+      const saved = JSON.parse(stored);
+      if (!Array.isArray(saved?.riders) || saved.riders.length !== 176)
+        return null;
+      // A duplicate ID would put the same rider in two places on the road.
+      const seen = new Uint8Array(saved.riders.length);
+      let player;
+      for (const q of saved.riders) {
+        const id = q?.id;
+        if (!Number.isInteger(id) || id < 0 || id >= seen.length || seen[id])
+          return null;
+        seen[id] = 1;
+        if (id === 0) player = q;
+      }
+      if (!Number.isFinite(player?.s)) return null;
+      snapshot = stored;
+      return { saved, player };
     } catch {
       return null;
     }

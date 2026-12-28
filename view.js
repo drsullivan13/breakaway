@@ -2394,7 +2394,7 @@ export async function create(mode = "auto", initial = 0, progress) {
     if (stones?.visible)
       stones.parts.scree.selectRocks(viewVolume, lightVolume);
     const exchange = handoff(race, team);
-    // On the first frame of a restored race the field is in bib order.
+    // A rolling start or legacy checkpoint can arrive in bib order.
     // Reserve the nearest helper's model before the crowd uses the leg pool.
     let marked = null;
     visibleRiders.length = 0;

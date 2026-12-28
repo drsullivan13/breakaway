@@ -20,9 +20,9 @@ for (const [left, right] of [
     continue;
   }
   if (left || right) assert.equal(a.passSide, left ? 1 : -1);
-  const resumed = race(JSON.parse(r.checkpoint()));
-  assert.equal(resumed.group[8].passId, b.id);
-  assert.equal(resumed.group[8].passSide, a.passSide);
+  const resumed = race(JSON.parse(r.checkpoint())).riderById(a.id);
+  assert.equal(resumed.passId, b.id);
+  assert.equal(resumed.passSide, a.passSide);
   let side = a.passSide;
   for (let i = 0; i < 100; i++) {
     r.tick(0.05);

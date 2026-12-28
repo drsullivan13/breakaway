@@ -34,6 +34,12 @@ try {
       window.idleSave = null;
     };
     window.serializations = 0;
+    window.writes = 0;
+    const write = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (key === "breakaway-stage17-v1") window.writes++;
+      return write.call(this, key, value);
+    };
     const stringify = JSON.stringify;
     JSON.stringify = (obj, ...args) => {
       if (obj?.riders?.length === 176) window.serializations++;
@@ -83,6 +89,13 @@ try {
     updated: -1,
     canceled: true,
   });
+  await page.reload();
+  await page.click("#continue");
+  await page.waitForFunction(() => window.frameStep);
+  assert.deepEqual(await page.evaluate(() => [serializations, writes]), [0, 0]);
+  await page.keyboard.press("ArrowUp");
+  await page.click("#pause");
+  assert.deepEqual(await page.evaluate(() => [serializations, writes]), [1, 1]);
   assert.deepEqual(errors, []);
   console.log(
     "Idle saves, pause cancellation, page hide, weather and timer fallback passed",

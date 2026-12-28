@@ -138,7 +138,7 @@ function needsClearance(gap, side, closing, extended, passing = false) {
   );
 }
 export function race(saved, start = "rolling") {
-  const group = Array.from({ length: 176 }, (_, i) => {
+  const byId = Array.from({ length: 176 }, (_, i) => {
     let j = i === 0 ? 28 : i === 28 ? 0 : i;
     if (i === 1 || i === 2) j = 28 + 4 * i;
     if (i === 32 || i === 36) j = (i - 28) / 4;
@@ -214,6 +214,7 @@ export function race(saved, start = "rolling") {
       shifts: undefined,
     };
   });
+  const group = byId.slice();
   const timing = new Float64Array(1301);
   const stats = {
     work: 0,
@@ -319,14 +320,25 @@ export function race(saved, start = "rolling") {
   };
   if (saved) {
     const { riders, inventory, elapsed, effort, stores } = saved;
-    for (let q of riders) Object.assign(group[q.id], q);
+    // Stable ordering decides which wheel a tied rider sees first. Keep the
+    // saved sequence independently of the permanent ID lookup. Partial
+    // snapshots only patch the riders they contain.
+    const complete = riders.length === group.length;
+    for (let i = 0; i < riders.length; i++) {
+      const q = riders[i];
+      const rider = Object.assign(byId[q.id], q);
+      if (complete) {
+        group[i] = rider;
+        if (rider === p && elapsed > 0) state.rank = i + 1;
+      }
+    }
     Object.assign(state, inventory, { time: elapsed, power: effort });
     supply = stores;
     if (saved.timing) timing.set(saved.timing);
     if (saved.stats) Object.assign(stats, saved.stats);
     else stats.first = elapsed;
     if (saved.stats?.draftWork == null) stats.draftStart = elapsed;
-    helper = group[saved.helperId] ?? null;
+    helper = byId[saved.helperId] ?? null;
     job = helper ? saved.job : "";
     if (job === "supply") {
       // Older builds allowed requests while fully stocked.
@@ -380,7 +392,6 @@ export function race(saved, start = "rolling") {
     state.msg = m;
     msgTime = 4;
   }
-  const byId = group.slice();
   state.teammates = byId.filter((q) => q !== p && !q.team);
   let tapDirection = 0,
     tapRemaining = 0;

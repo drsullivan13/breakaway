@@ -56,10 +56,9 @@ let saveError = "",
 const stage = stageSave();
 const autosave = periodicSave(save);
 if (!practice) {
-  const saved = stage.load();
-  const player =
-    Array.isArray(saved?.riders) && saved.riders.find((q) => q?.id === 0);
-  if (saved?.riders?.length === 176 && Number.isFinite(player?.s)) {
+  const loaded = stage.load();
+  if (loaded) {
+    const { saved, player } = loaded;
     const button = document.createElement("button");
     button.textContent = "Continue · " + (player.s / 1000).toFixed(1) + " km";
     button.id = "continue";
@@ -569,7 +568,9 @@ async function begin(snapshot) {
     resume?.remove();
     $("#weather").value = r.weather;
     $("#wind").value = r.wind;
-    save();
+    // Continue has not advanced the simulation. Check for another tab's
+    // write during loading without serializing the same field again.
+    save(!!snapshot);
     for (let el of document.querySelectorAll("main,header,footer,#cover"))
       el.hidden = true;
     $("#hud").hidden = false;
