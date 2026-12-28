@@ -1,12 +1,12 @@
 import { at } from "./race.js";
-import { landmarks, legProfile, summitName } from "./stage-profile.js";
+import { finalDistance, landmarks, legProfile, summitName } from "./stage-profile.js";
 const fmt = (t) =>
   Math.floor(t / 60) + ":" + String(Math.floor(t % 60)).padStart(2, "0");
 const dist = (m) =>
   m >= 1000 ? (m / 1000).toFixed(1) + " km" : Math.round(m) + " m";
 function gapLabel(r) {
-  const t = r.gap();
   if (r.rank === 1) return "Leading";
+  const t = r.gap();
   if (t === null) return dist(Math.max(0, r.group[0].s - r.p.s)) + " behind";
   return "+" + fmt(t) + " to lead";
 }
@@ -22,15 +22,13 @@ export function dashboard(host) {
     chartStation,
     start,
     end;
-  return (r, now, team = r.support(), altitude) => {
+  return (r, now, team = r.support(), reading) => {
     // The leader can move several metres between profile redraws at 30×.
     const leaderGap = r.practiceEnd && r.p.finish ? "Complete" : gapLabel(r);
     if (gap.textContent !== leaderGap) gap.textContent = leaderGap;
-    const finalMetres = r.practiceEnd || r.p.s >= 64000;
-    if (finalMetres) {
-      const text = Math.ceil((r.practiceEnd ?? 65000) - r.p.s) + " m";
-      if (left.textContent !== text) left.textContent = text;
-    }
+    const finalMetres = reading?.finalDistance ?? finalDistance(r);
+    if (finalMetres && left.textContent !== finalMetres)
+      left.textContent = finalMetres;
     if (now - last < 240 && !r.p.finish) return;
     last = now;
     const s = r.p.s;
@@ -48,7 +46,7 @@ export function dashboard(host) {
     }
     if (!compact.matches && chartStation !== s) {
       chartStation = s;
-      profile(start, end, s, altitude ?? at(s), r.practiceEnd);
+      profile(start, end, s, reading?.altitude ?? at(s), r.practiceEnd);
     }
     if (!finalMetres && lastStation !== s) {
       const text = dist(end - s);

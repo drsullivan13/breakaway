@@ -7,9 +7,9 @@ const waterRate = (watts) => 0.00014 + watts * 0.0000005;
 // the available portion to power. Additional doses share the uptake rate.
 const waterUptake = 0.45 / 180;
 const foodUptake = 0.45 / 360;
-export const availableWater = (r) =>
-  Math.max(0, r.water - (r.pendingWater || 0));
-export const availableFood = (r) => Math.max(0, r.food - (r.pendingFood || 0));
+const available = (total, pending) => Math.max(0, total - (pending || 0));
+export const availableWater = (r) => available(r.water, r.pendingWater);
+export const availableFood = (r) => available(r.food, r.pendingFood);
 
 export function intake(r, motion, amount, queueTime = 0) {
   const drink = motion.drink;
@@ -39,17 +39,17 @@ function remaining(level, rate) {
   if (level <= threshold) return 0;
   return rate > 0 ? (level - threshold) / rate : Infinity;
 }
-export function forecast(r) {
+export function forecast(r, out = {}) {
   const watts = r.stats.recentPower ?? r.p.watts ?? r.power;
-  const waterLevel = availableWater(r);
-  const foodLevel = availableFood(r);
-  return {
-    watts,
-    waterLevel,
-    foodLevel,
-    water: waterLevel <= threshold ? 0 : remaining(r.water, waterRate(watts)),
-    food: foodLevel <= threshold ? 0 : remaining(r.food, foodRate(watts)),
-  };
+  const { water, food, pendingWater = 0, pendingFood = 0 } = r;
+  out.watts = watts;
+  out.pendingWater = pendingWater;
+  out.pendingFood = pendingFood;
+  out.waterLevel = available(water, pendingWater);
+  out.foodLevel = available(food, pendingFood);
+  out.water = out.waterLevel <= threshold ? 0 : remaining(water, waterRate(watts));
+  out.food = out.foodLevel <= threshold ? 0 : remaining(food, foodRate(watts));
+  return out;
 }
 export function supplyAdvice(r, drink, { supply, mission } = r.support()) {
   const kind = drink ? "Water" : "Fuel";
@@ -58,19 +58,19 @@ export function supplyAdvice(r, drink, { supply, mission } = r.support()) {
   const teammate = r.teammates.some((q) => !q.finish && q.reserve > 0.08);
   return kind + (teammate ? " · request supplies" : " · no helper available");
 }
-export function nutritionCue(r, team) {
+export function nutritionCue(r, team, t) {
   if (r.p.finish || r.p.feed) return "";
-  const t = forecast(r);
-  const thirsty = !r.pendingWater && (r.water < 0.24 || t.water <= 240);
-  const hungry = !r.pendingFood && (r.food < 0.24 || t.food <= 240);
+  t ??= forecast(r);
+  const thirsty = !t.pendingWater && (t.waterLevel < 0.24 || t.water <= 240);
+  const hungry = !t.pendingFood && (t.foodLevel < 0.24 || t.food <= 240);
   if (thirsty && r.bottles && (!hungry || !r.gels || t.water <= t.food))
     return "Drink now";
   if (hungry && r.gels) return "Eat a gel";
-  const water = !r.pendingWater && !r.bottles && (thirsty || t.water < 600);
-  const fuel = !r.pendingFood && !r.gels && (hungry || t.food < 600);
+  const water = !t.pendingWater && !r.bottles && (thirsty || t.water < 600);
+  const fuel = !t.pendingFood && !r.gels && (hungry || t.food < 600);
   if (!water && !fuel) {
     if (
-      (r.pendingWater || r.pendingFood) &&
+      (t.pendingWater || t.pendingFood) &&
       Math.min(t.waterLevel, t.foodLevel) < threshold
     )
       return "Power limited · absorbing";
@@ -98,11 +98,11 @@ export function nutritionPanel(r) {
       Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
     progress.push(name + " " + duration);
   }
-  uptake("Water", r.pendingWater, r.waterDelay, waterUptake);
-  uptake("Fuel", r.pendingFood, r.foodDelay, foodUptake);
+  uptake("Water", t.pendingWater, r.waterDelay, waterUptake);
+  uptake("Fuel", t.pendingFood, r.foodDelay, foodUptake);
   return `<section class="nutrition"><h3>On board <span>Time to power loss</span></h3>
-    ${row("Water", t.waterLevel, t.water, r.bottles, "bottle", r.pendingWater)}
-    ${row("Fuel", t.foodLevel, t.food, r.gels, "gel", r.pendingFood)}
+    ${row("Water", t.waterLevel, t.water, r.bottles, "bottle", t.pendingWater)}
+    ${row("Fuel", t.foodLevel, t.food, r.gels, "gel", t.pendingFood)}
     ${progress.length ? '<small class="uptake">Absorption left · ' + progress.join(" · ") + "</small>" : ""}
     <small>At ${Math.round(t.watts)} W without another drink or gel</small></section>`;
 }

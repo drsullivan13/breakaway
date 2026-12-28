@@ -38,7 +38,7 @@ Run commands from the project root after `npm ci`. Node 22.12 or newer is recomm
 | `node tests/desktop-controls.mjs` | Desktop steering, effort and sprint in Chromium |
 | `node tests/line-controls.mjs --wind` | Exercise touch effort, braking and steering with a crosswind at fixed 250 ms intervals |
 | `node tests/clock-controls.mjs` | Replay slow frames, pause, resume and time acceleration with rendering disabled |
-| `node tests/race-controls-test.mjs` | Check stable controls, pursuit markers, speed, cadence, wind, drafting and elevation for redundant DOM writes |
+| `node tests/race-controls-test.mjs` | Check for redundant HUD writes, one inventory read per field across meters and warnings, and matching practice distances |
 
 Browser checks need a running `npm start` on port 3000. Set `CHROMIUM_PATH` if Chromium is installed outside /usr/bin. The browser helper runs without the Chromium sandbox for this isolated test environment. Use it only with trusted local pages. Some visual checks write captures to `../scratch`.
 

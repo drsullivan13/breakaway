@@ -456,14 +456,14 @@ function frame(now) {
   }
   const p = r.p;
   const refresh = now >= next || p.finish;
-  const altitude = refresh && refreshReadouts(r, line.effort, riders);
+  const reading = refresh && refreshReadouts(r, line.effort, riders);
   line.update();
   sound.update(r);
   if (refresh) {
     next = now + 80;
     updateNavigation(r, now, riders);
-    telemetry(r, now, team, altitude);
-    const nutrition = nutritionCue(r, team);
+    telemetry(r, now, team, reading);
+    const nutrition = nutritionCue(r, team, reading.stores);
     const message = raceNotice(r, team, nutrition) || (saveError ? "Unsaved ride · Pause for details" : "");
     refreshControls(r, keys, target, team, nutrition, message);
   }

@@ -72,6 +72,8 @@ try {
     hidden: true,
   });
   const readouts = await page.evaluate(async () => {
+    const { nutritionCue } = await import("./nutrition.js");
+    const { dashboard } = await import("./telemetry.js");
     const { raceReadouts } = await import("./race-readouts.js");
     const { race } = await import("./race.js");
     const { windLine } = await import("./tests/wind-scenario.mjs");
@@ -120,7 +122,43 @@ try {
     r.wind = 0;
     refresh(r, 0);
     const calm = !get(".wind") && !get(".draft-meter") && !r.shelterBand;
+    observer.disconnect();
+    const board = dashboard(get("#raceboard"));
+    r.practiceStart = 14400;
+    r.practiceEnd = 14700;
+    r.p.s = 14550;
+    r.rank = 1;
+    r.gap = () => {
+      throw Error("Leader gap is already known");
+    };
+    const team = r.support();
+    const reads = {};
+    const stores = { water: 0.3, food: 0.8, pendingWater: 0.2, pendingFood: 0 };
+    for (const key of Object.keys(stores)) {
+      reads[key] = 0;
+      Object.defineProperty(r, key, {
+        get() {
+          reads[key]++;
+          return stores[key];
+        },
+      });
+    }
+    const reading = refresh(r, 0);
+    board(r, 0, team, reading);
+    const shared = {
+      cue: nutritionCue(r, team, reading.stores),
+      reads: { ...reads },
+      distance: get("#raceboard span").textContent,
+      matching: get("#numbers").textContent.includes("150 m left"),
+      progress: get("#progress").style.width,
+      absorbing: get("#meters").textContent.includes("Water 10%↑"),
+    };
+    stores.pendingWater = 0;
+    const next = refresh(r, 0);
     return {
+      shared,
+      uptake:
+        next === reading && get("#meters").textContent.includes("Water 30%　"),
       idle,
       clocks,
       powerWrites,
@@ -132,6 +170,15 @@ try {
       calm,
     };
   });
+  assert.deepEqual(readouts.shared, {
+    reads: { water: 1, food: 1, pendingWater: 1, pendingFood: 1 },
+    cue: "Power limited · absorbing",
+    distance: "150 m",
+    matching: true,
+    progress: "50%",
+    absorbing: true,
+  });
+  assert(readouts.uptake);
   assert.match(readouts.label, /^#9 /);
   assert.match(readouts.gap, /^#9 Close gap 8.0 m$/);
   assert.deepEqual(readouts.powerWrites, ["characterData"]);

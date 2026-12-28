@@ -11,6 +11,13 @@ export const landmarks = [
 const summits = new Map(landmarks.filter(([, , summit]) => summit));
 export const summitName = (metres) => summits.get(metres);
 
+// The distance and raceboard switch to the same metre count on the
+// final kilometre and throughout short practice runs.
+export function finalDistance(r) {
+  if (r.practiceEnd == null && r.p.s < length - 1000) return "";
+  return Math.max(0, Math.ceil((r.practiceEnd ?? length) - r.p.s)) + " m";
+}
+
 export function stageOverview() {
   let points = "";
   let labels =

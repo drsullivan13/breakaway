@@ -1,6 +1,7 @@
-import { airflow, at, grade } from "./race.js";
+import { airflow, at, grade, length } from "./race.js";
 import { gears } from "./gearing.js";
-import { availableWater, availableFood } from "./nutrition.js";
+import { finalDistance } from "./stage-profile.js";
+import { forecast } from "./nutrition.js";
 import { draftMeter } from "./draft-meter.js";
 
 // Keep the same text nodes, including when a neighbouring field changes.
@@ -32,6 +33,8 @@ export function raceReadouts(numbers, progress, speed, meters, clock) {
   const arrow = wind.firstChild;
   const windText = field(wind);
   const air = {};
+  // All consumers read this frame synchronously before the next refresh.
+  const reading = { altitude: 0, finalDistance: "", stores: {} };
 
   const supplies = field(meters);
   meters.appendChild(document.createElement("br"));
@@ -48,18 +51,16 @@ export function raceReadouts(numbers, progress, speed, meters, clock) {
       lastRank = r.rank;
       rank.textContent = r.rank + "/176";
     }
-    const remaining =
-      r.practiceEnd || p.s >= 64000
-        ? Math.max(0, Math.ceil((r.practiceEnd ?? 65000) - p.s)) + " m"
-        : (65 - p.s / 1000).toFixed(1) + " km";
+    reading.finalDistance = finalDistance(r);
+    const remaining = reading.finalDistance || ((length - p.s) / 1000).toFixed(1) + " km";
     distance("　" + remaining + " left　");
     const second = Math.floor(r.time);
     if (lastSecond !== second) {
       lastSecond = second;
       elapsed(clock(second));
     }
-    const percent =
-      r.practiceStart == null ? p.s / 650 : (p.s - r.practiceStart) / 3;
+    const start = r.practiceStart ?? 0;
+    const percent = (100 * (p.s - start)) / ((r.practiceEnd ?? length) - start);
     if (lastProgress !== percent) {
       lastProgress = percent;
       progress.style.width = percent + "%";
@@ -103,8 +104,9 @@ export function raceReadouts(numbers, progress, speed, meters, clock) {
       r.shelterBand = null;
       if (wind.parentNode) wind.remove();
     }
+    const stores = forecast(r, reading.stores);
     supplies(
-      `Water ${Math.round(availableWater(r) * 100)}%${r.pendingWater ? "↑" : ""}　Fuel ${Math.round(availableFood(r) * 100)}%${r.pendingFood ? "↑" : ""}`,
+      `Water ${Math.round(stores.waterLevel * 100)}%${stores.pendingWater ? "↑" : ""}　Fuel ${Math.round(stores.foodLevel * 100)}%${stores.pendingFood ? "↑" : ""}`,
     );
     reserve("Reserve " + Math.round(p.reserve * 100) + "%　");
     let label = r.sprinting ? "Sprint" : "Set";
@@ -124,6 +126,7 @@ export function raceReadouts(numbers, progress, speed, meters, clock) {
       label + " " + Math.round(r.sprinting && !r.brake ? 720 : r.power) + " W",
     );
     draft(r.wind && !r.rear && r.bridgeId == null, r.shelterBand, p.x);
-    return altitude;
+    reading.altitude = altitude;
+    return reading;
   };
 }
