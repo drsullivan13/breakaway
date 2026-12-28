@@ -37,15 +37,43 @@ test "climbing costs speed" {
     assert velocity(10.0, 300.0, 77.0, 0.1, 0.3, 1.2, 0.0, 0.1, 0.0) < 10.0
 }
 
+fn wakeStrength(gap: f64) -> f64 {
+    let x = if gap <= 2.7 { 0.0 } else { (gap - 2.7) / 10.3 }
+    (1.0 - x) / (1.0 + 0.5 * x * (x - 0.55))
+}
+
+fn wakeProfile(strength: f64, lateral: f64) -> f64 {
+    let y = lateral / 1.1
+    0.47 * (1.0 - y) * (1.0 + 0.3 * y) * strength
+}
+
 @export("shelter")
 pub fn shelter(gap: f64, lateral: f64) -> f64 {
-    // A compact core just behind a wheel and a progressively weaker wake.
-    let x = if gap <= 2.7 { 0.0 } else { (gap - 2.7) / 10.3 }
-    let proximity = (1.0 - x) / (1.0 + 0.5 * x * (x - 0.55))
-    let y = lateral / 1.1
     if gap >= 13.0 || lateral >= 1.1 { 0.0 } else {
-        0.47 * (1.0 - y) * (1.0 + 0.3 * y) * proximity
+        wakeProfile(wakeStrength(gap), lateral)
     }
+}
+
+// The HUD needs the inner edge of the 30% contour within 2 mm.
+// A negative width means even the centre of the wake is too weak.
+@export("shelterWidth")
+pub fn shelterWidth(gap: f64) -> f64 {
+    let strength = wakeStrength(gap)
+    if gap >= 13.0 || wakeProfile(strength, 0.0) < 0.3 { -1.0 } else {
+        loop (i: u64 = 0, lo: f64 = 0.0, hi: f64 = 1.1) {
+            if i == 10 { break lo }
+            let mid = (lo + hi) / 2.0
+            if wakeProfile(strength, mid) >= 0.3 { continue(i + 1, mid, hi) }
+            continue(i + 1, lo, mid)
+        }
+    }
+}
+
+test "draft guide stays inside the shelter contour" {
+    let width = shelterWidth(3.0)
+    assert shelter(3.0, width) >= 0.3
+    assert shelter(3.0, width + 0.002) < 0.3
+    assert shelterWidth(12.0) < 0.0
 }
 
 @export("reserve")

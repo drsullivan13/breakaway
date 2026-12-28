@@ -51,6 +51,7 @@ const {
   windLoad,
   wheelBrake,
   shelter,
+  shelterWidth,
   bunchShelter,
   reserve,
   followOnRoad: follow,
@@ -432,25 +433,46 @@ export function race(saved, start = "rolling") {
     p.passUntil = 0;
     if (message) say(message);
   }
-  // Preview the wheel selected by the follow control.
-  function chooseWheel(slope, limit = lineLimit(p.s)) {
+  function avoidWheel(guide, q) {
+    if (q.x >= p.x) guide.high = Math.min(guide.high, q.x - 0.65);
+    else guide.low = Math.max(guide.low, q.x + 0.65);
+  }
+  // The control and the preview use the same score. While previewing,
+  // also collect clearance limits from the wheels alongside the player.
+  function chooseWheel(slope, limit = lineLimit(p.s), guide = null) {
     const offset = slope ? wake(2.7, slope) : 0;
     let best = Infinity,
       pick = null;
     for (const q of group) {
+      if (q === p || q.finish) continue;
       const gap = q.s - p.s;
-      if (q.finish || gap < 2 || gap > 13) continue;
-      if ((q === helper && mission) || q.id === state.pacerExit?.id) continue;
-      const side = Math.abs(q.x + (slope ? wake(gap, slope) : 0) - p.x);
-      if (side > 2.4) continue;
-      const cost =
-        q === helper && paceReady()
-          ? -1
-          : gap + side * 4 + edgeCost(q, offset, limit);
-      if (cost < best) {
-        best = cost;
-        pick = q;
+      const eligible =
+        gap >= 2 &&
+        gap <= 13 &&
+        !(q === helper && mission) &&
+        q.id !== state.pacerExit?.id;
+      let blocker = guide && Math.abs(gap) < 2.05 ? q : null;
+      if (eligible) {
+        const centre = q.x + (slope ? wake(gap, slope) : 0);
+        const side = Math.abs(centre - p.x);
+        const cost =
+          side > 2.4
+            ? Infinity
+            : q === helper && paceReady()
+              ? -1
+              : gap + side * 4 + edgeCost(q, offset, limit);
+        if (cost < best) {
+          if (guide) {
+            // At 2–2.05 m a displaced pick becomes a potential blocker.
+            blocker = guide.gap < 2.05 ? pick : null;
+            guide.gap = gap;
+            guide.centre = centre;
+          }
+          best = cost;
+          pick = q;
+        }
       }
+      if (blocker) avoidWheel(guide, blocker);
     }
     return pick;
   }
@@ -464,49 +486,48 @@ export function race(saved, start = "rolling") {
     )
       return null;
     const limit = lineLimit(p.s);
-    const q =
-      state.followId === null ? chooseWheel(air.slope, limit) : byId[state.followId];
+    const guide = {
+      id: 0,
+      gap: 0,
+      limit,
+      centre: 0,
+      low: -limit,
+      high: limit,
+      status: "",
+    };
+    const following = state.followId !== null;
+    const q = following
+      ? byId[state.followId]
+      : chooseWheel(air.slope, limit, guide);
     if (!q || q.finish) return null;
-    const gap = q.s - p.s;
-    if (gap < 2 || gap > 13) return null;
-    const centre = q.x + wake(gap, air.slope);
-    const guide = { id: q.id, gap, limit, centre, low: 0, high: 0, status: "" };
-    if (shelter(gap, 0) < 0.3) {
-      guide.status = "Close gap";
-      return guide;
+    guide.id = q.id;
+    if (following) {
+      guide.gap = q.s - p.s;
+      if (guide.gap < 2 || guide.gap > 13) return null;
+      guide.centre = q.x + wake(guide.gap, air.slope);
     }
-    // Use the Blood drag curve to find the 30% contour within 2 mm.
-    let lo = 0,
-      hi = 1.1;
-    for (let i = 0; i < 10; i++) {
-      const d = (lo + hi) / 2;
-      if (shelter(gap, d) >= 0.3) lo = d;
-      else hi = d;
-    }
-    let left = Math.max(-limit, centre - lo),
-      right = Math.min(limit, centre + lo);
-    if (left >= right) {
-      guide.status = "No room";
-      return guide;
-    }
-    // Avoid pointing through the wheel of someone beside the player.
-    for (const other of group) {
-      if (
-        other === p ||
-        other === q ||
-        other.finish ||
-        Math.abs(other.s - p.s) >= 2.05
-      )
-        continue;
-      if (other.x >= p.x) right = Math.min(right, other.x - 0.65);
-      else left = Math.max(left, other.x + 0.65);
-    }
-    if (left >= right) {
+    const width = shelterWidth(guide.gap);
+    const left = Math.max(-limit, guide.centre - width);
+    const right = Math.min(limit, guide.centre + width);
+    if (width < 0) guide.status = "Close gap";
+    else if (left >= right) guide.status = "No room";
+    else {
+      if (following) {
+        for (const other of group)
+          if (
+            other !== p &&
+            other !== q &&
+            !other.finish &&
+            Math.abs(other.s - p.s) < 2.05
+          )
+            avoidWheel(guide, other);
+      }
+      guide.low = Math.max(left, guide.low);
+      guide.high = Math.min(right, guide.high);
+      if (guide.low < guide.high) return guide;
       guide.status = "Traffic";
-      return guide;
     }
-    guide.low = left;
-    guide.high = right;
+    guide.low = guide.high = 0;
     return guide;
   }
   function action(c, expected) {

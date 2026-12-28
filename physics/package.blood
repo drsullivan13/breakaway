@@ -1,5 +1,5 @@
 Package {
     name: "physics"
     version: "0.1.0"
-    ffi: Ffi { symbols: ["velocity", "shelter", "reserve", "follow", "bridge", "wake", "bendSpeedSquared", "finishPower", "strokeRise", "wheelBrake", "bunchShelter", "crankPower", "windLoad", "shiftTransfer", "velocityOnRoad", "bridgeOnRoad", "followOnRoad", "rollingResistance"] }
+    ffi: Ffi { symbols: ["velocity", "shelter", "shelterWidth", "reserve", "follow", "bridge", "wake", "bendSpeedSquared", "finishPower", "strokeRise", "wheelBrake", "bunchShelter", "crankPower", "windLoad", "shiftTransfer", "velocityOnRoad", "bridgeOnRoad", "followOnRoad", "rollingResistance"] }
 }

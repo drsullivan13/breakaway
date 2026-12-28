@@ -5,7 +5,9 @@ import { windLine } from "./wind-scenario.mjs";
 
 global.fetch = fetchAsset;
 const instantiate = WebAssembly.instantiate;
-let scores = 0,
+let widths = 0,
+  profiles = 0,
+  scores = 0,
   calls = 0;
 WebAssembly.instantiate = async (bytes) => {
   const { instance } = await instantiate(bytes);
@@ -14,6 +16,14 @@ WebAssembly.instantiate = async (bytes) => {
     instance: {
       exports: {
         ...physics,
+        shelterWidth(gap) {
+          widths++;
+          return physics.shelterWidth(gap);
+        },
+        shelter(gap, lateral) {
+          profiles++;
+          return physics.shelter(gap, lateral);
+        },
         wake(gap, slope) {
           calls++;
           // The fixture spaces actual wheels 2.85 m apart. Only the
@@ -36,6 +46,31 @@ for (const wind of [-1, 0, 1]) {
   scores = 0;
   r.tick(0.05);
   assert.equal(scores, wind ? 8 : 0);
+}
+// A wheel in the narrow overlap between the scoring and clearance
+// windows must become a blocker if a better wheel takes its place.
+for (const reverse of [false, true]) {
+  const r = windLine(race, 0, 14400, 2);
+  const [blocker, best] = r.group;
+  Object.assign(blocker, { s: r.p.s + 2.02, x: 0.8 });
+  Object.assign(best, { s: r.p.s + 3, x: 0 });
+  if (reverse) r.group.reverse();
+  const air = airflow(r.p.s, r.p.v, 0);
+  let passes = 0;
+  r.group[Symbol.iterator] = function () {
+    passes++;
+    return Array.prototype.values.call(this);
+  };
+  widths = profiles = 0;
+  const guide = r.draftGuide(air);
+  assert.equal(passes, 1);
+  assert.equal(widths, 1);
+  assert.equal(profiles, 0);
+  assert.equal(guide.id, best.id);
+  assert.equal(guide.high, blocker.x - 0.65);
+  r.action("KeyW");
+  assert.equal(r.followId, best.id);
+  assert.deepEqual(r.draftGuide(air), guide);
 }
 console.log(
   "One following-distance offset per scan in crosswinds, zero in calm air.",

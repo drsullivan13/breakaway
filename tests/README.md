@@ -36,7 +36,7 @@ Run `node tests/section-visibility-test.mjs` to check draw and shadow thresholds
 
 The forward scan computes steering clearance within 7 m while checking braking and drafting. Riders apply the stored limits after selecting tactics and checking for passing wheels behind. The check after steering uses actual wheel movement, so it still needs fresh positions. For a sorted field of n riders with at most k neighbours in range, this traffic scan takes O(nk) time per tick and O(1) extra space for the shared result. A tightly packed field can still require O(n²) comparisons.
 
-Run `node tests/wake-calls-test.mjs` to check the crosswind calculation at the WebAssembly boundary. The 2.7 m following offset depends only on the scanning rider’s airflow, so each scan computes it at most once. Actual shelter still depends on each wheel’s gap. Add `--bench` to count all wake calls over 500 steps each at the start, on the descent and on the final climb.
+Run `node tests/wake-calls-test.mjs` to check the crosswind calculation at the WebAssembly boundary. The 2.7 m following offset depends only on the scanning rider’s airflow, so each scan computes it at most once. Actual shelter still depends on each wheel’s gap. The test also checks that the guide scores wheels and collects nearby blockers in one pass, then uses a single Blood call for the 30% shelter contour. Add `--bench` to count all wake calls over 500 steps each at the start, on the descent and on the final climb.
 
 When only race.js changed, save the previous version outside the project and run both orders with the same server and assets.
 
