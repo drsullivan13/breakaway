@@ -1,3 +1,4 @@
+import { stageSave, periodicSave } from "./stage-save.js";
 import { raceClock } from "./race-clock.js";
 import { raceControls } from "./race-controls.js";
 import { windPractice, windResult } from "./wind-practice.js";
@@ -49,63 +50,45 @@ const line = lineControl($("#hud"), $("#line-guide"), () =>
 const view = import("./engine.js");
 // Report a preload failure when Start or Continue is selected.
 view.catch(() => {});
-let saved = null,
-  lastCheckpoint = null,
-  saveError = "",
+let saveError = "",
   leaving = false,
-  lastSave = 0,
   frameID;
-const saveKey = "breakaway-stage17-v1";
-try {
-  if (!practice) {
-    lastCheckpoint = localStorage.getItem(saveKey);
-    saved = JSON.parse(lastCheckpoint);
+const stage = stageSave();
+const autosave = periodicSave(save);
+if (!practice) {
+  const saved = stage.load();
+  const player =
+    Array.isArray(saved?.riders) && saved.riders.find((q) => q?.id === 0);
+  if (saved?.riders?.length === 176 && Number.isFinite(player?.s)) {
+    const button = document.createElement("button");
+    button.textContent = "Continue · " + (player.s / 1000).toFixed(1) + " km";
+    button.id = "continue";
+    button.onclick = () => begin(saved);
+    $("#start").after(button);
   }
-} catch {}
-const savedPlayer = Array.isArray(saved?.riders) && saved.riders.find((q) => q?.id === 0);
-if (saved?.riders?.length === 176 && Number.isFinite(savedPlayer?.s)) {
-  let b = document.createElement("button");
-  b.textContent =
-    "Continue · " +
-    (savedPlayer.s / 1000).toFixed(1) +
-    " km";
-  b.id = "continue";
-  b.onclick = () => begin(saved);
-  $("#start").after(b);
 }
-function save() {
+function save(unchanged = false) {
   if (practice || !r || leaving) return true;
-  let failure = "";
-  try {
-    // A paused tab may outlive a complete ride in another tab. Compare
-    // the stored bytes before writing, including on pagehide and finish.
-    if (localStorage.getItem(saveKey) !== lastCheckpoint) {
-      failure = "The saved stage changed in another tab. This ride is still open here. The other save is protected.";
-    } else {
-      const next = r.p.finish ? null : r.checkpoint();
-      if (next !== lastCheckpoint) {
-        if (next === null) localStorage.removeItem(saveKey);
-        else localStorage.setItem(saveKey, next);
-        lastCheckpoint = next;
-      }
-    }
-  } catch {
-    failure = r.p.finish
-      ? "The browser could not clear the previous save."
-      : "The browser could not save this ride. Keep this tab open, allow site storage or free up space, then try again.";
+  const failure = stage.write(r, unchanged);
+  if (failure !== saveError || (failure && r.p.finish)) {
+    saveError = failure;
+    const warning = $("#save-warning");
+    warning.hidden = !failure;
+    warning.textContent = failure;
+    $("#discard").hidden = !failure || !!r.p.finish;
+    if (!r.p.finish) $("#quit").textContent = exitLabel();
   }
-  saveError = failure;
-  const warning = $("#save-warning");
-  warning.hidden = !failure;
-  warning.textContent = failure;
-  $("#discard").hidden = !failure || !!r.p.finish;
-  if (!r.p.finish) $("#quit").textContent = exitLabel();
   return !failure;
 }
 function exitLabel() {
   return saveError ? "Retry save and exit" : "Save and exit";
 }
-window.addEventListener("pagehide", save);
+// Pausing already captured the field. Weather and team changes save
+// immediately, so a paused exit only needs to retry or check for conflicts.
+function saveOnExit() {
+  return save(!playing);
+}
+window.addEventListener("pagehide", saveOnExit);
 const dlg = $("dialog"),
   clock = (t) =>
     [t / 3600, (t / 60) % 60, t % 60]
@@ -228,6 +211,7 @@ function performanceReport() {
 }
 function suspend() {
   cancelAnimationFrame(frameID);
+  autosave.stop();
   save();
   playing = false;
   line.reset();
@@ -337,7 +321,7 @@ $("#resume").onclick = () => {
 };
 $("#quit").onclick = () => {
   if (practice) return location.assign("./");
-  if (!save() && !r.p.finish) {
+  if (!saveOnExit() && !r.p.finish) {
     $("#save-warning").scrollIntoView({ block: "nearest" });
     return;
   }
@@ -520,10 +504,6 @@ function frame(now) {
   const altitude = refresh && refreshReadouts(r, line.effort);
   line.update();
   sound.update(r);
-  if (now - lastSave > 15000) {
-    save();
-    lastSave = now;
-  }
   if (refresh) {
     next = now + 80;
     updateNavigation(r, now);
@@ -549,6 +529,7 @@ function run() {
   last = performance.now();
   sound.resume();
   playing = true;
+  if (!practice) autosave.start();
   frameID = requestAnimationFrame(frame);
 }
 for (const control of document.querySelectorAll("nav button"))
@@ -595,6 +576,8 @@ async function begin(snapshot) {
     // Commit the race only once the first frame is ready. A failed fresh
     // start must leave the existing checkpoint intact, including on pagehide.
     r = nextRace;
+    // Drop the menu handler and its parsed copy of the previous field.
+    resume?.remove();
     $("#weather").value = r.weather;
     $("#wind").value = r.wind;
     save();

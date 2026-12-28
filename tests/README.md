@@ -14,6 +14,8 @@ Run commands from the project root after `npm ci`. Node 22 or newer is recommend
 | `node tests/terrain-photos-test.mjs` | Check the shared terrain photo tracker in Chromium through cancellation, fetch and decode failures |
 | `node tests/bike-sound-test.mjs` | Count Web Audio events over ten seconds at steady speed and on a descent, then check levels, shifts and fades |
 | `node tests/summit-test.mjs` | Check crowd coverage, a single loop download, quick mute and resume, suspension and Team Radio |
+| `node tests/autosave-test.mjs` | Check timer and idle scheduling, cancellation, paused changes and snapshot reuse |
+| `node tests/checkpoint-controls.mjs` | Check quota recovery and protect another tab’s save during exit |
 | `node tests/desktop-controls.mjs` | Desktop steering, effort and sprint in Chromium |
 | `node tests/line-controls.mjs --wind` | Exercise touch effort, braking and steering with a crosswind at fixed 250 ms intervals |
 | `node tests/clock-controls.mjs` | Replay slow frames, pause, resume and time acceleration with rendering disabled |
