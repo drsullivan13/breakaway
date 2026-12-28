@@ -1,3 +1,9 @@
+// Split the asphalt at the paint centre. A single diagonal across both
+// lanes pulls the midpoint off the surveyed line on tight bends.
+export const roadStrip = [-3.7, 0, 3.7];
+const nearRows = [0, -1, 1, -2];
+const vergeRows = [-2, -1, 0, 1];
+
 // Find the rendered verge directly below a plant. Each strip row spans
 // two metres along the course. Search adjacent rows on sharp bends too.
 export function vergeHeight(pos, columns, begin, uv) {
@@ -26,13 +32,14 @@ export function vergeHeight(pos, columns, begin, uv) {
       );
     }
   }
+  // Most tyres are on the current row. Check it before neighbouring
+  // segments, preserving the verge search order for overlapping banks.
+  const rows = columns === roadStrip.length ? nearRows : vergeRows;
   return (s, x, z, contact) => {
     const row = (s - begin) / 2;
-    for (
-      let k = Math.max(0, row - 2);
-      k <= row + 1 && (k + 1) * rowStep < pos.length;
-      k++
-    ) {
+    for (let i = 0; i < rows.length; i++) {
+      const k = row + rows[i];
+      if (k < 0 || (k + 1) * rowStep >= pos.length) continue;
       for (let j = 0; j < columns - 1; j++) {
         const a = k * rowStep + 3 * j,
           b = a + rowStep;

@@ -1,3 +1,4 @@
+import { roadStrip } from "./verge-height.js";
 import { railProximity } from "./summit.js";
 
 // Project the edges of the loaded two-metre road ribbon into the lens
@@ -5,6 +6,8 @@ import { railProximity } from "./summit.js";
 // the lens shifts the sightline by t times that move. Each straight edge
 // therefore constrains the offset at its endpoints and at the lens plane.
 function edgeLimit(chunks, s, origin, sin, cos, back, side, margin) {
+  const stride = roadStrip.length * 3;
+  const edge = side > 0 ? stride - 3 : 0;
   const step = back > 0 ? -2 : 2;
   const first = 2 * Math.round(s / 2) - step * 2;
   let lastT, lastX, section, positions;
@@ -16,7 +19,7 @@ function edgeLimit(chunks, s, origin, sin, cos, back, side, margin) {
       section = n;
       positions = chunks.get(n)?.road.geometry.attributes.position.array;
     }
-    const index = (row - (n * 160 || -32)) * 3 + (side > 0 ? 3 : 0);
+    const index = (row - (n * 160 || -32)) * (stride / 2) + edge;
     if (!positions || index < 0 || index >= positions.length) continue;
     const dx = positions[index] - origin.x;
     const dz = positions[index + 2] - origin.z;

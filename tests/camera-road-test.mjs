@@ -17,6 +17,7 @@ for (let n = 0; n <= 406; n++) {
       const a = side * Math.cos(d),
         b = -side * Math.sin(d);
       if (s % 2 === 0) data.push(x + a * shoulder(s), 0, z + b * shoulder(s));
+      if (s % 2 === 0 && side < 0) data.push(x, 0, z);
       if (rail[s])
         rail[s].push([
           x + a * (shoulder(s) - 0.24),

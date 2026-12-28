@@ -30,7 +30,7 @@ import { armSurface } from "./render/riders/rider-arm.js";
 import { closeGrass, vergeSeeds } from "./verge-grass.js";
 import { surfaceContact } from "./render/bikes/surface-contact.js";
 import { fitWheels } from "./render/bikes/wheel-contact.js";
-import { vergeHeight } from "./verge-height.js";
+import { roadStrip, vergeHeight } from "./verge-height.js";
 import { road as stageRoad } from "./race.js";
 import {
   routeCells,
@@ -1467,7 +1467,7 @@ function* segment(n) {
       coordinates = [],
       writing = [],
       shoulderColors = side ? [] : null,
-      strip = side ? [3.65, 4.15, 4.82, 5.48, 6.05, 6.57] : [-3.7, 3.7];
+      strip = side ? [3.65, 4.15, 4.82, 5.48, 6.05, 6.57] : roadStrip;
     const begin = start || -32;
     for (let s = begin; s <= Math.min(start + 160, roadEnd); s += 2) {
       frame(s);
@@ -1563,7 +1563,7 @@ function* segment(n) {
     if (!side)
       batch.roadY = vergeHeight(
         ribbonMesh.geometry.attributes.position.array,
-        2,
+        strip.length,
         begin,
         ribbonMesh.geometry.attributes.uv.array,
       );

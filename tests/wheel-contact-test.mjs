@@ -1,22 +1,25 @@
 import { fetchAsset } from "./assets.mjs";
 import assert from "node:assert/strict";
-import { vergeHeight } from "../verge-height.js";
+import { roadStrip, vergeHeight } from "../verge-height.js";
 import { Object3D } from "three";
 const prev = global.fetch;
 global.fetch = fetchAsset;
-const { at, roadSlope, direction, shoulder } = await import("../race.js");
+const { at, roadDistance, roadSlope, direction, shoulder } = await import("../race.js");
 global.fetch = prev;
 const chunks = new Map();
 for (let n = 0; n <= 406; n++) {
   const begin = n * 160 || -32,
-    points = [];
+    points = [],
+    uv = [];
   for (let s = begin; s <= Math.min(n * 160 + 160, 65068); s += 2) {
     const d = direction(s),
       extra = s - Math.min(65000, Math.max(0, s)),
       slope = roadSlope(s);
-    for (const sign of [-1, 1]) {
+    for (const column of roadStrip) {
+      const sign = Math.sign(column);
       const x = sign * shoulder(s),
         dist = extra / Math.hypot(1, slope);
+      uv.push(column / 5, roadDistance(s) / 5);
       points.push(
         at(s, 0) + x * Math.cos(d) - dist * Math.sin(d),
         at(s) + dist * slope,
@@ -24,8 +27,26 @@ for (let n = 0; n <= 406; n++) {
       );
     }
   }
-  chunks.set(n, { roadY: vergeHeight(Float32Array.from(points), 2, begin) });
+  const roadY = vergeHeight(
+    Float32Array.from(points), roadStrip.length, begin, Float32Array.from(uv),
+  );
+  chunks.set(n, { roadY });
 }
+// At the midpoint between two surveyed centres, the paint and the
+// tyre's repair sample must agree even when the two lanes differ in length.
+let lateral = 0, longitudinal = 0;
+const contact = {};
+for (let s = 0; s < 65000; s += 2) {
+  const x = (at(s, 0) + at(s + 2, 0)) / 2;
+  const z = (at(s, 1) + at(s + 2, 1)) / 2;
+  const metres = (roadDistance(s) + roadDistance(s + 2)) / 2;
+  assert(Number.isFinite(chunks.get(Math.floor(s / 160)).roadY(s, x, z, contact)));
+  lateral = Math.max(lateral, Math.abs(contact.x));
+  longitudinal = Math.max(longitudinal, Math.abs(contact.metres - metres));
+}
+console.log({ lateral, longitudinal });
+assert(lateral < 0.004 && longitudinal < 0.005);
+
 const bike = new Object3D();
 const before = [],
   after = [];
