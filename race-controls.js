@@ -40,7 +40,7 @@ export function raceInputs() {
 
   // A press and release between frames gets one step, even at 30×.
   // A zero step during countdown consumes taps without moving the field.
-  function firstStep(r, step, lever) {
+  function firstStep(r, step, lever, pulse) {
     const left = has("ArrowLeft"),
       right = has("ArrowRight");
     const digital = left || right;
@@ -48,10 +48,15 @@ export function raceInputs() {
     const brake = Math.max(lever, has("Space") ? 1 : has("KeyX") ? 0.25 : 0);
     const sprint = has("Sprint");
     if (step > 0) {
-      r.steer = digital || r.pointerSteer != null ? steer : +rightTap - leftTap;
-      r.brake = Math.max(brake, brakeTap);
+      // Mark a quick drag as analog for this step only. Otherwise the
+      // simulation would extend it into a 160 ms digital steering tap.
+      const flick = !digital && r.pointerSteer == null && pulse?.steer;
+      if (flick) r.pointerSteer = flick;
+      r.steer = digital ? steer : (r.pointerSteer ?? (+rightTap - leftTap));
+      r.brake = Math.max(brake, brakeTap, pulse?.brake ?? 0);
       r.sprinting = sprint || sprintTap;
       r.tick(step);
+      if (flick) r.pointerSteer = null;
     }
     clearTaps();
     r.steer = steer;

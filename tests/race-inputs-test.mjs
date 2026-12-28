@@ -37,6 +37,18 @@ assert.deepEqual([rider.steer, rider.brake], [0, 0.6]);
 assert.deepEqual(frame(), [0, 0.25, false]);
 input.release("KeyX");
 
+// A released drag must not override a held key or weaken lever pressure.
+const pulse = { steer: -0.4, brake: 0.5 };
+rider.pointerSteer = null;
+input.press("KeyD", "ArrowRight");
+input.firstStep(rider, 0.02, 0.7, pulse);
+assert.deepEqual(rider.sample, [1, 0.7, false]);
+input.release("KeyD");
+input.firstStep(rider, 0.02, 0, pulse);
+assert.deepEqual(rider.sample, [-0.4, 0.5, false]);
+assert.equal(rider.pointerSteer, null);
+assert.deepEqual(frame(), [0, 0, false]);
+
 // Countdown consumes taps. Pause also forgets active holds.
 input.press("ShiftLeft", "Sprint");
 input.release("ShiftLeft");

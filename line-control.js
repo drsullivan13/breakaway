@@ -11,10 +11,26 @@ export function lineControl(hud, guide, current) {
     startY,
     travel,
     race;
+  // Only a completed gesture can leave a pulse. Keep one slot, so a
+  // stalled frame never replays a queue of outdated steering commands.
+  const pulse = { steer: 0, brake: 0, effort: 0 };
+  let pending = false, lastSteer = 0, lastBrake = 0, lastEffort = 0;
+  function sample() {
+    if (race) {
+      lastSteer = race.pointerSteer ?? 0;
+      lastBrake = braking;
+      lastEffort = effort;
+    }
+    if (!pending) return null;
+    pending = false;
+    return pulse;
+  }
   const dot = guide.querySelector("i"),
     marker = guide.querySelector("b"),
     band = guide.querySelector("em");
   function reset() {
+    pending = false;
+    lastSteer = lastBrake = lastEffort = 0;
     const pointer = id;
     id = null;
     effort = 0;
@@ -38,7 +54,8 @@ export function lineControl(hud, guide, current) {
     const width = innerWidth,
       height = innerHeight;
     const prefer = clamp(startX, 84, width - 84);
-    let best = Infinity;
+    const ideal = startY - 66, bottom = height - 27;
+    let best = Infinity, bestX, bestY;
     for (const x of [
       prefer,
       84,
@@ -49,30 +66,31 @@ export function lineControl(hud, guide, current) {
       ...boxes.flatMap((b) => [b.left - 82, b.right + 82]),
     ]) {
       if (x < 84 || x > width - 84) continue;
-      for (let y = height - 27; y >= 60; y -= 8) {
-        if (
-          boxes.some(
-            (b) =>
-              x + 81 > b.left &&
-              x - 81 < b.right &&
-              y + 21 > b.top &&
-              y - 21 < b.bottom,
-          )
-        )
-          continue;
-        const nearThumb =
-          Math.abs(y - startY) < 46 && Math.abs(startX - x) < 180;
-        const centre = Math.abs(x - width * 0.5) < width * 0.16;
-        const score =
-          Math.abs(x - prefer) +
-          Math.abs(y - startY + 66) +
-          (nearThumb ? 450 : 0) +
-          (centre ? width : 0);
+      const centre = Math.abs(x - width * 0.5) < width * 0.16;
+      const horizontal = Math.abs(x - prefer) + (centre ? width : 0);
+      if (horizontal >= best) continue;
+      const underThumb = Math.abs(startX - x) < 180;
+      // Only test rows close enough to improve the current placement.
+      // Stay on the same eight-pixel grid even when skipping rows.
+      const skip = Math.max(0, Math.ceil((bottom - ideal - (best - horizontal)) / 8));
+      for (let y = bottom - 8 * skip; y >= 60; y -= 8) {
+        const distance = horizontal + Math.abs(y - ideal);
+        if (y <= ideal && distance >= best) break;
+        const nearThumb = underThumb && Math.abs(y - startY) < 46;
+        const score = distance + (nearThumb ? 450 : 0);
         if (score >= best) continue;
+        if (boxes.some((b) =>
+          x + 81 > b.left && x - 81 < b.right &&
+          y + 21 > b.top && y - 21 < b.bottom
+        )) continue;
         best = score;
-        guide.style.left = x + "px";
-        guide.style.top = y + "px";
+        bestX = x;
+        bestY = y;
       }
+    }
+    if (Number.isFinite(best)) {
+      guide.style.left = bestX + "px";
+      guide.style.top = bestY + "px";
     }
     guide.hidden = !Number.isFinite(best);
   }
@@ -102,6 +120,7 @@ export function lineControl(hud, guide, current) {
     if (id !== null || event.target !== hud || event.button !== 0) return;
     race = current();
     if (!race) return;
+    pending = false;
     id = event.pointerId;
     touch = event.pointerType === "touch";
     if (touch) event.preventDefault();
@@ -141,13 +160,25 @@ export function lineControl(hud, guide, current) {
     race.pointerSteer = Math.sign(dx) * amount * (0.45 + 0.55 * amount);
     update();
   });
-  for (const name of ["pointerup", "pointercancel", "lostpointercapture"])
+  hud.addEventListener("pointerup", (event) => {
+    if (event.pointerId !== id) return;
+    // A steady hold has already been applied. Preserve only new axes
+    // and reversals that began after the last simulation sample.
+    const steer = race.pointerSteer ?? 0;
+    pulse.steer = steer * lastSteer > 0 ? 0 : steer;
+    pulse.brake = lastBrake ? 0 : braking;
+    pulse.effort = effort * lastEffort > 0 ? 0 : effort;
+    reset();
+    pending = !!(pulse.steer || pulse.brake || pulse.effort);
+  });
+  for (const name of ["pointercancel", "lostpointercapture"])
     hud.addEventListener(name, (e) => {
       if (e.pointerId === id) reset();
     });
   window.addEventListener("resize", reset);
   return {
     reset,
+    sample,
     update,
     get effort() {
       return effort;

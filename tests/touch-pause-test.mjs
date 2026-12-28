@@ -58,6 +58,45 @@ try {
       assert.deepEqual(await sample(), [0, 0, null]);
       assert.equal(await menu.count(), 0);
     }
+    // At 12 Hz a short diagonal drag can fit between two frames.
+    // Inspect each physics step, since the released controls must be
+    // neutral again by the time the next frame is drawn.
+    const steps = () => page.evaluate(() => {
+      const r = window.sim;
+      const tick = r.tick;
+      const samples = [];
+      r.tick = (dt) => {
+        samples.push([r.pointerSteer, r.steer, r.brake, r.power]);
+        tick(dt);
+      };
+      const before = r.power;
+      window.ride(window.now += 83);
+      r.tick = tick;
+      return { samples, before };
+    });
+    const flick = async (x, y, end = "End") => {
+      await touch("Start", 150);
+      await touch("Move", x, y);
+      await page.waitForSelector("#line-guide");
+      await touch(end);
+      await page.waitForSelector("#line-guide", { state: "hidden" });
+    };
+    await flick(85, 622);
+    const pull = await steps();
+    assert.equal(pull.samples.length, 4);
+    assert.deepEqual(pull.samples[0], [-1, -1, 0.5, pull.before]);
+    for (const step of pull.samples.slice(1))
+      assert.deepEqual(step, [null, 0, 0, pull.before]);
+    await flick(180, 420);
+    const push = await steps();
+    const [axis, steer, brake, power] = push.samples[0];
+    assert(axis > 0.3 && axis < 0.4 && steer === axis);
+    assert.equal(brake, 0);
+    assert.equal(power, push.before + 10);
+    await flick(215, 642, "Cancel");
+    const cancelled = await steps();
+    for (const step of cancelled.samples)
+      assert.deepEqual(step, [null, 0, 0, cancelled.before]);
     const button = await page.locator("#pause").boundingBox();
     await touch("Start", 150);
     await touch("Move", button.x + 20, button.y + 20);
@@ -69,10 +108,15 @@ try {
       detail: 1,
     });
     assert.equal(await menu.count(), 0);
+    await flick(215, 642);
     await page.tap("#pause");
     await menu.waitFor();
     await page.tap("#resume");
     await menu.waitFor({ state: "hidden" });
+    const resumed = await steps();
+    assert(resumed.samples.length);
+    for (const step of resumed.samples)
+      assert.deepEqual(step, [null, 0, 0, resumed.before]);
     await page.evaluate(() => {
       Object.defineProperty(document, "hidden", { value: true });
       document.dispatchEvent(new Event("visibilitychange"));

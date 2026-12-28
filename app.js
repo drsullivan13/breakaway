@@ -469,14 +469,16 @@ function frame(now) {
   else if (!before) historyWindow.record(elapsed, rate, simulated);
   firstFrame = false;
   last = now;
+  const pulse = line.sample();
   r.power = clamp(
-    r.power + dt * 360 * clamp(+keys.has("ArrowUp") - keys.has("ArrowDown") + line.effort, -1, 1),
+    r.power + 10 * (pulse?.effort ?? 0) +
+      dt * 360 * clamp(+keys.has("ArrowUp") - keys.has("ArrowDown") + line.effort, -1, 1),
     0,
     720,
   );
   const steps = physicsSteps(simulated, rate);
   const step = simulated / steps;
-  keys.firstStep(r, step, line.braking);
+  keys.firstStep(r, step, line.braking, pulse);
   for (let i = 1; i < steps; i++) {
     // Preserve the line through bends even at 30x. Only the final draw
     // uploads the snow mask, regardless of the number of simulation steps.
