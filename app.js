@@ -35,7 +35,7 @@ let r,
 const keys = raceInputs();
 const line = lineControl($("#hud"), $("#line-guide"), () =>
   playing && !keys.has("ArrowLeft") && !keys.has("ArrowRight") ? r : null,
-  keys.timing, keys.thumbBrake, keys.thumbEffort,
+  keys.timing, keys.thumbBrake, keys.thumbEffort, keys.thumbSprint,
 );
 const view = import("./engine.js");
 // Report a preload failure when Start or Continue is selected.
@@ -480,7 +480,7 @@ function frame(now) {
     // Preserve the line through bends even at 30x. Only the final draw
     // uploads the snow mask, regardless of the number of simulation steps.
     if (r.weather === 2) draw.sampleSnow(r);
-    r.tick(step);
+    keys.tick(r, step);
   }
   r.steerTiming = r.brakeTiming = null;
   const rear = keys.has("KeyL");

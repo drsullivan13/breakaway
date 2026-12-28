@@ -26,11 +26,18 @@ try {
     const hud = document.querySelector("#hud");
     hud.setPointerCapture = () => {};
     const results = [];
+    const tick = window.sim.tick;
+    let sprint = 0;
+    window.sim.tick = function (dt) {
+      if (this.sprinting) sprint += dt;
+      return tick.call(this, dt);
+    };
     for (const hz of [8, 30, 60, 120, 144]) {
-      for (const code of ["KeyW", "KeyS", "push", "ease"]) {
+      for (const code of ["KeyW", "KeyS", "push", "ease", "ShiftLeft", "ShiftRight", "sprint"]) {
         const start = now;
         window.sim.power = 310;
-        const key = code.startsWith("Key");
+        sprint = 0;
+        const key = code.startsWith("Key") || code.startsWith("Shift");
         const events = key
           ? [
               [23, "keydown"],
@@ -53,21 +60,27 @@ try {
                   button: 0,
                   clientX: 140,
                   clientY:
-                    type === "pointerdown" ? 400 : code === "push" ? 316 : 484,
+                    type === "pointerdown" ? 400 : code === "push" ? 316 : code === "sprint" ? 260 : 484,
                 });
             Object.defineProperty(e, "timeStamp", { value: start + offset });
             (key ? window : hud).dispatchEvent(e);
           }
           window.ride(now);
         }
-        results.push({ hz, code, delta: window.sim.power - 310 });
+        results.push({ hz, code, sprint, delta: window.sim.power - 310 });
       }
     }
     return results;
   });
   console.table(runs);
   assert.deepEqual(errors, []);
-  for (const { code, delta } of runs) {
+  for (const { code, delta, sprint } of runs) {
+    if (code === "sprint" || code.startsWith("Shift")) {
+      assert(Math.abs(sprint - 0.06) < 1e-6);
+      assert.equal(delta, 0);
+      continue;
+    }
+    assert.equal(sprint, 0);
     const sign = code === "KeyW" || code === "push" ? 1 : -1;
     const expected = sign * (360 * 0.06 + (code.startsWith("Key") ? 10 : 0));
     assert(Math.abs(delta - expected) < 1e-6);

@@ -130,3 +130,34 @@ pace.clear();
 assert.equal(pace.adjustPower(310, 400, 0.1), 310);
 assert.equal(pace.adjustPower(310, 500, 0.1, -0.5), 305);
 console.log("Effort timing, mixed controls, limits, sprint and pause passed.");
+
+// Two keys and a thumb overlap across four physics steps. Only the
+// initial press and final release should cause additional field ticks.
+const mixed = raceInputs();
+const samples = [];
+const bike = {
+  tick(dt) {
+    samples.push([this.sprinting, Math.round(dt * 1000)]);
+  },
+};
+mixed.press("ShiftLeft", "Sprint", 5);
+mixed.press("ShiftRight", "Sprint", 10);
+mixed.release("ShiftLeft", 25);
+mixed.thumbSprint(true, 32);
+mixed.release("ShiftRight", 35);
+mixed.thumbSprint(false, 65);
+mixed.firstStep(bike, 0.02, 0, null, false, 80, 0.08);
+for (let i = 1; i < 4; i++) mixed.tick(bike, 0.02);
+assert.deepEqual(samples, [
+  [false, 5], [true, 15], [true, 20], [true, 20], [true, 5], [false, 15],
+]);
+assert.equal(bike.sprinting, false);
+samples.length = 0;
+mixed.thumbSprint(true, 85);
+mixed.thumbSprint(false);
+mixed.firstStep(bike, 0.02, 0, null, false, 100, 0.02);
+mixed.press("ShiftLeft", "Sprint", 105);
+mixed.release("ShiftLeft", 115);
+mixed.clear();
+mixed.firstStep(bike, 0.02, 0, null, false, 120, 0.02);
+assert.deepEqual(samples, [[false, 20], [false, 20]]);

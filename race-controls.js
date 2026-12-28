@@ -5,7 +5,8 @@ import { bib } from "./teams.js";
 // press fires it, and the last release ends the hold.
 export function raceInputs() {
   const timing = inputTiming(), brakeTiming = inputTiming();
-  const effortTiming = inputTiming();
+  const effortTiming = inputTiming(), sprintTiming = inputTiming();
+  let sprintFrame = null, pushingSprint = false;
   let thumb = 0, push = 0;
   const sources = new Map();
   const holds = new Map();
@@ -24,6 +25,12 @@ export function raceInputs() {
     // Cancellation, resize and changing control source discard a drag.
     if (Number.isFinite(time)) brakeTiming.change(pressure(), time);
     else brakeTiming.reset();
+  }
+
+  function thumbSprint(value, time) {
+    pushingSprint = value;
+    if (Number.isFinite(time)) sprintTiming.change(+(value || has("Sprint")), time);
+    else sprintTiming.reset();
   }
 
   function effort() {
@@ -53,6 +60,8 @@ export function raceInputs() {
   }
 
   function record(code, time) {
+    if (code === "Sprint")
+      sprintTiming.change(+(pushingSprint || has("Sprint")), time);
     if (code === "ArrowUp" || code === "ArrowDown")
       effortTiming.change(effort(), time);
     if (code === "ArrowLeft" || code === "ArrowRight")
@@ -91,10 +100,27 @@ export function raceInputs() {
     brakeTap = 0;
   }
 
+  // Only split a tick on an actual sprint transition. Keep the stroke
+  // ramp, freewheel engagement and work drawn from reserve in sync.
+  function tick(r, step) {
+    if (!sprintFrame) return r.tick(step);
+    const held = r.sprinting;
+    const end = sprintFrame.elapsed + step;
+    while (sprintFrame.elapsed < end) {
+      const next = sprintFrame.elapsed + sprintFrame.sample(sprintFrame.elapsed);
+      r.sprinting = !!sprintFrame.value;
+      // Snap roundoff at a step boundary to avoid a near-zero field update.
+      const until = next < end - 1e-10 ? next : end;
+      r.tick(until - sprintFrame.elapsed);
+      sprintFrame.elapsed = until;
+    }
+    r.sprinting = held;
+  }
+
   // Untimed taps and fast-forward get one step. Direct steering and braking at
   // 1× use the event times within the simulated interval.
   // A zero step during countdown consumes taps without moving the field.
-  function firstStep(r, step, lever, pulse, thumbSprint = false, now, seconds) {
+  function firstStep(r, step, lever, pulse, dragSprint = false, now, seconds) {
     const left = has("ArrowLeft"),
       right = has("ArrowRight");
     const digital = left || right;
@@ -103,7 +129,9 @@ export function raceInputs() {
     thumb = lever;
     const brake = pressure();
     r.brakeTiming = brakeTiming.frame(brake, now, r.direct ? seconds : 0);
-    const sprint = thumbSprint || has("Sprint");
+    pushingSprint = dragSprint;
+    const sprint = pushingSprint || has("Sprint");
+    sprintFrame = sprintTiming.frame(+sprint, now, seconds);
     if (step > 0) {
       // Mark a quick drag as analog for this step only. Otherwise the
       // assisted line controller would extend it to a 160 ms digital tap.
@@ -112,7 +140,7 @@ export function raceInputs() {
       r.steer = digital ? steer : (r.pointerSteer ?? (+rightTap - leftTap));
       r.brake = Math.max(brake, brakeTap, pulse?.brake ?? 0);
       r.sprinting = sprint || sprintTap || !!pulse?.sprint;
-      r.tick(step);
+      tick(r, step);
       if (flick) r.pointerSteer = null;
     }
     clearTaps();
@@ -127,10 +155,13 @@ export function raceInputs() {
     timing.reset();
     brakeTiming.reset();
     effortTiming.reset();
+    sprintTiming.reset();
+    pushingSprint = false;
+    sprintFrame = null;
     thumb = push = 0;
     clearTaps();
   }
-  return { has, press, release, clear, firstStep, timing, thumbBrake, thumbEffort, adjustPower };
+  return { has, press, release, clear, firstStep, tick, timing, thumbSprint, thumbBrake, thumbEffort, adjustPower };
 }
 
 // Only these controls have variable labels. Keep their last inputs so an

@@ -4,7 +4,7 @@ import { inputCapacity } from "./input-timing.js";
 import { trafficEdges } from "./draft-meter.js";
 import { clamp, shoulder } from "./race.js";
 
-export function lineControl(hud, guide, current, timing, thumbBrake, thumbEffort) {
+export function lineControl(hud, guide, current, timing, thumbBrake, thumbEffort, thumbSprint) {
   let id = null,
     touch,
     effort = 0,
@@ -38,6 +38,7 @@ export function lineControl(hud, guide, current, timing, thumbBrake, thumbEffort
     marker = guide.querySelector("b"),
     band = guide.querySelector("em");
   function reset(time) {
+    if (sprinting) thumbSprint?.(false, time);
     if (braking) thumbBrake?.(0, time);
     if (effort) thumbEffort?.(0, time);
     pending = false;
@@ -177,6 +178,7 @@ export function lineControl(hud, guide, current, timing, thumbBrake, thumbEffort
         if (effort > 0) race.power = pace;
         race.action("Sprint");
       }
+      if (sprint !== sprinting) thumbSprint?.(sprint, event.timeStamp);
       sprinting = sprint;
       releasingSprint = sprint || (releasingSprint && dy < -16);
       const next = releasingBrake || releasingSprint
