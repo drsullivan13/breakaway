@@ -38,8 +38,18 @@ export function brakeLimit(grip, posture = 0) {
 }
 
 export function cornerBrake(limit, grip, lateralLoad) {
-  const fraction = Math.min(1, Math.abs(lateralLoad) / (7.8 * grip * grip));
-  return limit * Math.sqrt(1 - fraction * fraction);
+  return limit * brakeFraction(7.8 * grip * grip, lateralLoad);
+}
+
+// Integrate remaining grip, since opposing steering forces can cancel
+// in the mean while both still consume the tyre’s braking capacity.
+function meanGrip(base, change, dt) {
+  return change && dt > 0 ? Math.max(0, Math.min(1, base + change / dt)) : base;
+}
+
+function brakeFraction(tyre, load) {
+  const fraction = Math.min(1, Math.abs(load) / tyre);
+  return Math.sqrt(1 - fraction * fraction);
 }
 
 // Estimated CdA in m². Standing leaves the hips high even in the drops.
@@ -71,7 +81,12 @@ export function rollToward(r, target, dt, frequency, decay) {
 // of a tap inside a frame so the return to straight ahead begins on time.
 // Releasing a key lets momentum run out without returning to the old line.
 export function rideLine(r, target, held, low, high, grip, load, braking, dt, contact) {
-  if (contact) contact.sideLoad = load;
+  const tyre = 7.8 * grip * grip;
+  const baseGrip = braking ? brakeFraction(tyre, load) : 1;
+  if (contact) {
+    contact.sideLoad = load;
+    contact.brakeGrip = baseGrip;
+  }
   const speed = r.v;
   target = Math.max(low, Math.min(high, target));
   // The view already includes road lean. Keep less extra roll at the apex.
@@ -90,10 +105,9 @@ export function rideLine(r, target, held, low, high, grip, load, braking, dt, co
   const stop = accel * 1.15;
   // Positive road curvature bends left, positive x points right. Reserve
   // some of the existing brake force as the rider tightens the line.
-  const tyre = 7.8 * grip * grip;
   const reserve = Math.min(tyre, 0.8 * braking);
   const available = Math.sqrt(tyre * tyre - reserve * reserve);
-  let impulse = 0;
+  let impulse = 0, gripChange = 0;
   let lateral = Math.min(rate, Math.max(-rate, r.crossSpeed));
   let x = r.x;
   for (let t = 0; t < dt;) {
@@ -105,14 +119,21 @@ export function rideLine(r, target, held, low, high, grip, load, braking, dt, co
       Math.sign(distance) * Math.min(rate, 5.5 * Math.abs(distance), safe);
     const slowing = lateral * (desired - lateral) < 0;
     const change = desired - lateral;
-    const room = Math.max(0, available + Math.sign(change) * load);
+    const sign = Math.sign(change);
+    const room = Math.max(0, available + sign * load);
     const limit = Math.min(slowing ? stop : accel, room);
     const duration = limit ? Math.min(h, Math.abs(change) / limit) : h;
     const next =
-      duration < h ? desired : lateral + Math.sign(change) * limit * h;
+      duration < h ? desired : lateral + sign * limit * h;
     x += next * h + (lateral - next) * duration * 0.5;
     // Exclude any forced displacement by the verge or another rider.
     impulse += lateral - next;
+    // Once the desired lateral speed is reached, only the road and
+    // wind load remain for the rest of this steering step.
+    if (braking && duration && limit) {
+      const force = load - sign * limit;
+      gripChange += duration * (brakeFraction(tyre, force) - baseGrip);
+    }
     const turn = Math.atan((lateral - next) / (9.81 * h));
     rollToward(
       r,
@@ -132,7 +153,10 @@ export function rideLine(r, target, held, low, high, grip, load, braking, dt, co
     }
     t += h;
   }
-  if (contact && dt > 0) contact.sideLoad += impulse / dt;
+  if (contact && dt > 0) {
+    contact.sideLoad += impulse / dt;
+    contact.brakeGrip = meanGrip(baseGrip, gripChange, dt);
+  }
   r.crossSpeed = lateral;
   return x;
 }
@@ -171,8 +195,10 @@ export function steerBike(r, steer, held, low, high, grip, curve, wind, brake, d
   const direction = held > 0 ? Math.sign(steer) : 0;
   const boundary = direction > 0 ? high : -low;
   const constrained = boundary < roadLimit;
+  const tyre = 7.8 * grip * grip;
+  const baseGrip = brake ? brakeFraction(tyre, wind) : 1;
+  let gripChange = 0;
   if (direction) {
-    const tyre = 7.8 * grip * grip;
     const braking = Math.min(tyre, 0.8 * brake);
     const available = Math.sqrt(tyre * tyre - braking * braking);
     const room = Math.max(0, available + direction * wind);
@@ -206,6 +232,8 @@ export function steerBike(r, steer, held, low, high, grip, curve, wind, brake, d
         request = Math.min(request, hold + (9.81 / 1.3) * Math.max(0, space));
       }
       command = direction * Math.max(0, request);
+      if (brake && command)
+        gripChange += h * (brakeFraction(tyre, wind - command) - baseGrip);
     }
     impulse += command * h;
     const next = Math.max(-max, Math.min(max, across + (outward + command) * h));
@@ -242,6 +270,7 @@ export function steerBike(r, steer, held, low, high, grip, curve, wind, brake, d
   r.steerLoad = Math.abs(steerLoad) < 1e-6 ? 0 : steerLoad;
   r.crossSpeed = across;
   contact.sideLoad = wind - impulse / Math.max(dt, 0.0001);
+  contact.brakeGrip = meanGrip(baseGrip, gripChange, dt);
   return x;
 }
 

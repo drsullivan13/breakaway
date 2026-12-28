@@ -1103,7 +1103,7 @@ export function race(saved, start = "rolling") {
   });
   const windSample = {};
   // Reuse the scan result. The caller consumes it before the next rider.
-  const contact = { sideLoad: 0, edgeSpeed: 0, edgeLoss: 0 };
+  const contact = { sideLoad: 0, brakeGrip: 1, edgeSpeed: 0, edgeLoss: 0 };
   const traffic = {
     draft: 0,
     limit: 0,
@@ -2401,13 +2401,11 @@ export function race(saved, start = "rolling") {
       }
       entrySpeed[r.id] = v;
       const automatic = clamp((v - limit) * 4, 0, 5 * traction);
-      const capacity = straight
-        ? cornerBrake(
-            straight,
-            traction,
-            manual ? contact.sideLoad : ridingBend(r.s, r.x) * v * v + crossLoad,
-          )
-        : 0;
+      const capacity = manual
+        ? straight * contact.brakeGrip
+        : straight
+          ? cornerBrake(straight, traction, ridingBend(r.s, r.x) * v * v + crossLoad)
+          : 0;
       const brake = Math.max(
         automatic,
         pressure * capacity,
