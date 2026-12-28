@@ -1,3 +1,4 @@
+import { riderColor } from "./rider-color.js";
 import * as T from "three";
 import {
   bikeSegments,
@@ -14,8 +15,7 @@ export function mirrorBatch() {
   const view = new T.Matrix4(),
     local = new T.Matrix4(),
     mirror = new T.Matrix4();
-  const tint = new T.Color(),
-    skin = new T.Color();
+  let tint, skin;
   let count = 0,
     roll = 0,
     shadow = null,
@@ -27,8 +27,8 @@ export function mirrorBatch() {
   function select(angle, kit, complexion, distance, cast) {
     roll = angle;
     fade = 1 - T.MathUtils.smoothstep(distance, 9, 15);
-    tint.set(kit);
-    skin.set(complexion);
+    tint = riderColor(kit);
+    skin = riderColor(complexion);
     shadow = cast;
   }
   function segment(x, y, z, u, v, w, r, jersey) {

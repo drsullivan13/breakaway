@@ -1,3 +1,4 @@
+import { riderColor } from "./rider-color.js";
 import { limbDepth } from "./rider-depth.js";
 import * as T from "three";
 
@@ -72,14 +73,13 @@ export function armSurface(low, capacity) {
     p = new T.Vector3(),
     n = new T.Vector3(),
     tangent = new T.Vector3(),
-    around = new T.Vector3(),
-    ink = new T.Color();
+    around = new T.Vector3();
   let count = 0;
   function add(frame, shoulder, elbow, hand, skin, width) {
     if (count === capacity) throw new RangeError("Arm capacity exceeded");
     if (!count) mesh.position.setFromMatrixPosition(frame);
     const base = count++ * size;
-    ink.set(skin);
+    const ink = riderColor(skin);
     upper.subVectors(elbow, shoulder).normalize();
     lower.subVectors(hand, elbow);
     const length = lower.length();

@@ -18,7 +18,7 @@ const renderer=new T.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});
 renderer.setSize(1800,1140);
 const cam=new T.OrthographicCamera(-1.92,1.92,1.216,-1.216,.1,20);
 cam.position.z=4;
-const scene=new T.Scene(),line=new Batch(1700);
+const scene=new T.Scene(),line=new Batch(true);
 scene.background=new T.Color(0x111724);
 const light=new T.DirectionalLight(0xfff3e6,2.3);
 light.position.set(-.42,.68,.78);

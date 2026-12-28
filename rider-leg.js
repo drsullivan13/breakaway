@@ -1,3 +1,4 @@
+import { riderColor } from "./rider-color.js";
 import { limbDepth } from "./rider-depth.js";
 import * as T from "three";
 
@@ -219,8 +220,8 @@ export function legSurface(low) {
   mesh.renderOrder = -4;
   const colors = [
     new T.Color(0x252838),
-    new T.Color(),
-    new T.Color(),
+    null,
+    null,
     new T.Color(0xeeeef1),
   ];
   const ring = Array.from({ length: sides }, (_, i) => [
@@ -372,8 +373,8 @@ export function legSurface(low) {
     const dx = M[12] - mesh.position.x,
       dy = M[13] - mesh.position.y,
       dz = M[14] - mesh.position.z;
-    colors[1].set(kit);
-    colors[2].set(skin);
+    colors[1] = riderColor(kit);
+    colors[2] = riderColor(skin);
     for (let j = 0; j < profile.length; j++) {
       const f = profile[j][0],
         zone = profile[j][4];

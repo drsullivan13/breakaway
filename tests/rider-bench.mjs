@@ -18,6 +18,7 @@ const contents =
   source.slice(0, start) +
   `
 const costs = [];
+let versions;
 for (let pass = 0; pass < 41; pass++) {
   const begin = performance.now();
   for (let repeat = 0; repeat < 5; repeat++) {
@@ -30,10 +31,20 @@ for (let pass = 0; pass < 41; pass++) {
   `
   }
   if (pass >= 10) costs.push((performance.now() - begin) / 5);
+  if (pass === 39) {
+    bikes.finish();
+    versions = bikes.children.map(m => m.instanceColor?.version);
+  }
 }
 costs.sort((a, b) => a - b);
-const matrices = [];
-for (const mesh of bikes.children) {
+const matrices = [], colors = [];
+bikes.finish();
+let repeatedColorBytes = 0;
+for (const [i, mesh] of bikes.children.entries()) {
+  if (mesh.instanceColor) {
+    colors.push(...mesh.instanceColor.array.subarray(0, mesh.count * 3));
+    if (mesh.instanceColor.version !== versions[i]) repeatedColorBytes += mesh.count * 12;
+  }
   if (mesh.isInstancedMesh)
     matrices.push(...mesh.instanceMatrix.array.subarray(0, mesh.count * 16));
 }
@@ -41,7 +52,7 @@ window.profileRiders = {
   count: visibleRiders.length,
   medianMs: costs[15],
   p95Ms: costs[29],
-  matrices,
+  matrices, colors, repeatedColorBytes,
 };
 ` +
   source.slice(end);
@@ -71,14 +82,18 @@ try {
       const r = race();
       for (const q of r.group) q.s += 3420;
       draw(r, 1 / 60, false);
-      const { matrices, ...result } = window.profileRiders;
-      const bytes = await crypto.subtle.digest(
-        "SHA-256",
-        new Float32Array(matrices),
-      );
-      result.checksum = Array.from(new Uint8Array(bytes), (n) =>
-        n.toString(16).padStart(2, "0"),
-      ).join("");
+      const { matrices, colors, ...result } = window.profileRiders;
+      async function checksum(values) {
+        const bytes = await crypto.subtle.digest(
+          "SHA-256",
+          new Float32Array(values),
+        );
+        return Array.from(new Uint8Array(bytes), (n) =>
+          n.toString(16).padStart(2, "0"),
+        ).join("");
+      }
+      result.checksum = await checksum(matrices);
+      result.colors = await checksum(colors);
       if (!matrices.length || result.count < 2)
         throw new Error("Missing rider instances");
       return { mode, ...result };

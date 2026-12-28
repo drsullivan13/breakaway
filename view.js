@@ -13,6 +13,7 @@ import { trackingCamera, chaseHeading, chaseAim } from "./tracking-camera.js";
 import { sampleRoadPose, alignRoadPose, sectionFrames } from "./road-pose.js";
 import { finishRoad, joinTrack, roadEnd } from "./finish-road.js";
 import { bikeSelection } from "./rival-bike.js";
+import { riderColor, setRiderColor } from "./rider-color.js";
 import { riderLight } from "./rider-light.js";
 import { audienceMesh, crowdMaterial, railGroup } from "./spectators.js";
 import { frontGrid } from "./start-grid.js";
@@ -191,10 +192,17 @@ for (const [key, profile] of Object.entries({
 }
 const paint = new T.MeshLambertMaterial(),
   shade = contact();
+function uploadInstances(attr, count) {
+  attr.clearUpdateRanges();
+  attr.addUpdateRange(0, count * attr.itemSize);
+  attr.needsUpdate = true;
+}
+const largeRiderParts = new Set(["ball", "bar", "shadow", "distantBall"]);
+const largeSceneryParts = new Set(["box", "bar", "scree"]);
 class Batch extends T.Group {
-  constructor(n) {
+  constructor(riders = false) {
     super();
-    this.n = n;
+    this.riders = riders;
     this.parts = {};
   }
   reset() {
@@ -208,7 +216,7 @@ class Batch extends T.Group {
       if (!m.isInstancedMesh) continue;
       if (m.sunCount !== undefined) m.castShadow = m.sunCount > 0;
       if (!m.count) continue;
-      if (this.n !== 1700) {
+      if (!this.riders) {
         m.computeBoundingSphere();
         if (m.material === materials.stone || m.material === materials.crown0)
           m.selectRocks = rockSelection(m);
@@ -220,24 +228,19 @@ class Batch extends T.Group {
         m.geometry.attributes.bib.needsUpdate = true;
       if (m.geometry.attributes.tile)
         m.geometry.attributes.tile.needsUpdate = true;
-      for (const attr of [m.instanceMatrix, m.instanceColor]) {
-        attr.clearUpdateRanges();
-        attr.addUpdateRange(0, m.count * attr.itemSize);
-        attr.needsUpdate = true;
+      uploadInstances(m.instanceMatrix, m.count);
+      if (!this.riders || m.colorsChanged) {
+        uploadInstances(m.instanceColor, m.count);
+        m.colorsChanged = false;
       }
     }
   }
   addPart(k, c, prepared = false) {
     let m = this.parts[k];
     if (!m) {
-      const capacity =
-        this.n === 1700
-          ? ["ball", "bar", "shadow", "distantBall"].includes(k)
-            ? 1700
-            : 160
-          : k === "box" || k === "bar" || k === "scree"
-            ? this.n
-            : 160;
+      const capacity = this.riders
+        ? largeRiderParts.has(k) ? 1700 : 160
+        : largeSceneryParts.has(k) ? 650 : 160;
       m = this.parts[k] = new T.InstancedMesh(
         geo[k],
         materials[k] || (k === "shadow" ? shade : paint),
@@ -260,7 +263,7 @@ class Batch extends T.Group {
         k !== "number" &&
         k !== "numberLeft";
       const shadowCount = m.geometry.userData.shadowIndices;
-      if (!soft && this.n === 1700 && m.castShadow) shadowRange(m);
+      if (!soft && this.riders && m.castShadow) shadowRange(m);
       else if (shadowCount) {
         m.onBeforeShadow = () => m.geometry.setDrawRange(0, shadowCount);
         m.onAfterShadow = () => m.geometry.setDrawRange(0, Infinity);
@@ -275,14 +278,16 @@ class Batch extends T.Group {
       this.spokes.add(matrix, this.speed, k === "carbonWheel");
     const trim = m.geometry.attributes.trim;
     if (trim) {
-      color.set(this.helmetTrim);
-      trim.setXYZ(m.count, color.r, color.g, color.b);
+      const rgb = riderColor(this.helmetTrim);
+      trim.setXYZ(m.count, rgb.r, rgb.g, rgb.b);
     }
     const bib = m.geometry.attributes.bib;
     if (bib) bib.setX(m.count, this.riderId);
     const tile = m.geometry.attributes.tile;
     if (tile) tile.setX(m.count, c);
-    m.setColorAt(m.count++, color.set(tile ? white : c));
+    const tint = tile ? white : c;
+    if (this.riders) setRiderColor(m, m.count++, tint);
+    else m.setColorAt(m.count++, color.set(tint));
     if (this.inSun && m.sunCount !== undefined) m.sunCount = m.count;
   }
   shape(k, c, x, y, z, w, h, d, a = 0, b = 0, l = 0, release = 0) {
@@ -1439,7 +1444,7 @@ function* roadside(batch, start, frame, edge) {
 // Yield only between self-contained operations. A render may reuse base,
 // part and the other shared transforms between any two steps.
 function* segment(n) {
-  let batch = new Batch(650),
+  let batch = new Batch(),
     seed = n + 814,
     rand = () =>
       (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
@@ -2014,7 +2019,7 @@ export async function create(mode = "auto", initial = 0, progress) {
   document.body.prepend(renderer.domElement);
   const scene = new T.Scene(),
     cam = new T.PerspectiveCamera(58, 1, 0.09, 13400),
-    bikes = new Batch(1700);
+    bikes = new Batch(true);
   // Bind once for the pose helpers that take drawing callbacks.
   bikes.shape = bikes.shape.bind(bikes);
   bikes.rod = bikes.rod.bind(bikes);
@@ -2214,7 +2219,7 @@ export async function create(mode = "auto", initial = 0, progress) {
       scene.add(rail);
     }
   }
-  const stones = soft ? null : new Batch(650);
+  const stones = soft ? null : new Batch();
   if (stones) scene.add(stones);
   let currentSection = -1;
   const track = trackingCamera();
