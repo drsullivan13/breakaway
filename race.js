@@ -29,6 +29,7 @@ import { spunOut, gears, wheelRadius } from "./gearing.js";
 import { relayPlanner, tailWheel } from "./relay.js";
 import {
   advanceCranks,
+  selectGear,
   barLoadDecay,
   driveWave,
   brakePosture,
@@ -2318,11 +2319,22 @@ export function race(saved, start = "rolling") {
       // Unload the chain under braking. A rolling start and legacy
       // saves inherit the power already on the pedals.
       if (brake > 0.35) watts = 0;
+      // Pick a ratio for the attainable effort before the stroke ramps
+      // up. Keep wheel torque and energy tied to actual delivered power.
+      const targetWatts = watts;
+      // A moving freewheel reports zero rpm. Resolve the engagement
+      // ratio once so the initial stroke and the cranks agree at any dt.
+      const engagement = r.rpm === 0 && v > 0.15 && watts > 1
+        ? selectGear(r, g, watts)
+        : null;
       const priorPower = r.pedalPower ?? r.watts ?? watts;
       if (priorPower < watts && dt > 0) {
         // Integrate the ramp, including the part of the step spent at
         // target. The next tick starts at the endpoint, not the mean.
-        const rise = strokeRise(r.rpm ?? 80, dt);
+        const cadence = engagement
+          ? (v * 30) / (Math.PI * wheelRadius * engagement.ratio)
+          : r.rpm ?? 80;
+        const rise = strokeRise(cadence, dt);
         const missing = watts - priorPower;
         r.pedalPower = Math.min(watts, priorPower + rise);
         watts =
@@ -2514,7 +2526,7 @@ export function race(saved, start = "rolling") {
           if (Math.abs(preview) * r.v * r.v > 1.55) pedalBend = preview;
         }
       }
-      advanceCranks(r, dt, g, pedalBend, travelSpeed, effortDecay);
+      advanceCranks(r, dt, g, pedalBend, travelSpeed, effortDecay, targetWatts, engagement);
       if (r.v === 0 || r.stopFoot || stepping)
         stopStance(r, advance, dt, stepping);
       if (me) {

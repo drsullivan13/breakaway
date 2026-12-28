@@ -14,12 +14,11 @@ export function spunOut(r) {
 
 // The midpoints are geometric so a shift in either direction has the
 // same relative cadence error. Hold an extra 4% on either side.
-export function autoGear(r, target, dt) {
+export function autoGear(r, target) {
   const desired = r.v / (wheelRadius * target);
   let i = r.gear;
   const known = !!gears[i];
   if (!known) i = 0;
-  r.shiftWait = Math.max(0, (r.shiftWait || 0) - dt);
   if (
     known &&
     r.shiftWait > 0 &&

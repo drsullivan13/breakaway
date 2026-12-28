@@ -1,5 +1,6 @@
 import { fetchAsset } from "./assets.mjs";
 import assert from "node:assert/strict";
+import { gears, wheelRadius } from "../gearing.js";
 import fs from "node:fs";
 global.fetch = fetchAsset;
 const { race } = await import("../race.js");
@@ -20,8 +21,11 @@ for (const hz of [8, 20, 30, 60, 120, 144]) {
   assert.equal(p.watts, 0);
   r.power = 640;
   const work = r.stats.work;
+  const entrySpeed = p.v;
   r.tick(dt);
-  assert(Math.abs(p.watts - strokeRise(0, dt) * 0.5) < 1e-8);
+  const rpm = entrySpeed * 30 / (Math.PI * wheelRadius * gears[p.gear].ratio);
+  assert(rpm > 80);
+  assert(Math.abs(p.watts - strokeRise(rpm, dt) * 0.5) < 1e-8);
   assert(p.pedalPower > p.watts && p.pedalPower < 640);
   const resumed = race(JSON.parse(r.checkpoint()));
   resumed.group.splice(1);
@@ -53,11 +57,9 @@ for (const hz of [8, 20, 30, 60, 120, 144]) {
   assert.equal(copy.p.watts, 640);
 }
 console.table(results);
-// Compare one second of hard pedalling after a coast. At normal
-// display rates the residual includes automatic gear selection.
-const normal = results.filter((r) => r.hz >= 30);
-const spread = (rows, key) =>
-  Math.max(...rows.map((r) => r[key])) - Math.min(...rows.map((r) => r[key]));
-assert(spread(normal, "joules") < 6);
-assert(spread(normal, "speed") < 0.01);
-assert(spread(results, "speed") < 0.04);
+// The same effort after a coast should deliver comparable work even
+// when an entire eighth of a second fits inside the first step.
+const spread = (key) =>
+  Math.max(...results.map((r) => r[key])) - Math.min(...results.map((r) => r[key]));
+assert(spread("joules") < 1);
+assert(spread("speed") < 0.005);

@@ -66,7 +66,7 @@ for (let i = 0; i < 14; i++) {
       9 *
       Math.sqrt(gears[i].ratio * gears[i + 1].ratio) *
       (1 + 0.02 * Math.sin(j));
-    autoGear(r, 9, 0.1);
+    autoGear(r, 9);
     assert.equal(r.gear, i);
   }
 }
@@ -80,6 +80,32 @@ hill.v = 19;
 assert(!spunOut(hill));
 global.fetch = fetchAsset;
 const { race } = await import("../race.js");
+// Freewheel after a shift, then resume at cruise or sprint effort.
+// Select the intended gear on engagement without extra loaded shifts.
+for (const hz of [8, 30, 60, 144]) {
+  for (const power of [320, 720]) {
+    const sim = race();
+    sim.group.splice(1);
+    const p = sim.p;
+    Object.assign(p, {
+      s: 28205, x: 0, v: 9, gear: 10, shiftWait: 0.65,
+      rpm: 0, watts: 0, pedalPower: 0, drive: 0,
+    });
+    sim.power = 0;
+    for (let i = 0; i < hz; i++) sim.tick(1 / hz);
+    assert.equal(p.shiftWait, 0);
+    assert.equal(p.gear, 10);
+    assert.equal(p.rpm, 0);
+    sim.power = power;
+    for (let i = 0; i < hz; i++) {
+      sim.tick(1 / hz);
+      assert.equal(p.shifts, 1);
+      assert(!p.shiftRemaining);
+      assert.equal(p.gear, power === 720 ? 6 : 9);
+      if (!i) assert(p.watts > 0 && p.watts < power);
+    }
+  }
+}
 const a = race();
 a.group.splice(1);
 for (let i = 0; i < 25; i++) a.tick(0.05);

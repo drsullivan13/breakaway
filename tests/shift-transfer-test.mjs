@@ -22,7 +22,7 @@ function select(from, to, watts = 400, rpm = 85) {
     watts,
     rpm,
   };
-  autoGear(r, 9, 1 / 60);
+  autoGear(r, 9);
   assert.equal(r.gear, to);
   return r;
 }

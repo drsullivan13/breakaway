@@ -36,6 +36,17 @@ function followEffort(r, target, decay) {
   r.barLoad = target + (previous - target) * decay;
 }
 
+// A climbing attack uses a longer gear as the rider leaves the saddle.
+export function selectGear(r, grade, targetWatts) {
+  const climb = saturate((grade - 0.025) * 12);
+  const cadence = Math.min(
+    11.4,
+    6.8 + targetWatts * 0.008 + (r.id % 5) * 0.14,
+    r.v * 3.8,
+  );
+  return autoGear(r, cadence * (1 - climb * (0.065 + 0.115 * (r.stand ?? 0))));
+}
+
 export function advanceCranks(
   r,
   dt,
@@ -43,9 +54,10 @@ export function advanceCranks(
   curvature,
   travelSpeed = r.v,
   decay = barLoadDecay(dt),
+  targetWatts = r.watts,
+  engagement,
 ) {
   const active = r.watts > 1 && r.v > 0.15;
-  const climb = saturate((grade - 0.025) * 12);
   const drive = r.drive ?? (active ? 1 : 0);
   r.drive = drive + Math.max(-dt * 4, Math.min(dt * 4, Number(active) - drive));
   const start = r.phase;
@@ -55,15 +67,10 @@ export function advanceCranks(
     ((r.wheelAngle ?? (r.previous ?? r.s ?? 0) / wheelRadius) +
       (travelSpeed * dt) / wheelRadius) %
     tau;
+  // Time in the freewheel counts toward the shift interval too.
+  if (r.shiftWait > 0) r.shiftWait = Math.max(0, r.shiftWait - dt);
   if (active) {
-    // A climbing attack uses a longer gear as the rider leaves the saddle.
-    const cadence = Math.min(
-      11.4,
-      6.8 + r.watts * 0.008 + (r.id % 5) * 0.14,
-      r.v * 3.8,
-    );
-    const target = cadence * (1 - climb * (0.065 + 0.115 * (r.stand ?? 0)));
-    const gear = autoGear(r, target, dt);
+    const gear = engagement ?? selectGear(r, grade, targetWatts);
     const omega = travelSpeed / (wheelRadius * gear.ratio);
     r.phase += dt * omega;
     r.rpm = (omega * 60) / tau;
