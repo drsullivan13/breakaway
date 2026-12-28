@@ -64,7 +64,7 @@ The comparison checks 16 complete snapshots. Each timing is for the displayed nu
 
 ## Road section preparation
 
-Run `node tests/road-profile.mjs` with the local server running. The test overwrites the shared road matrix between scheduled callbacks, as the camera or a rider can do in a race. Each 160 m section keeps its own two-metre samples until assembly finishes. This costs 11,016 bytes of temporary storage per builder, or 13,192 bytes for the extended grid. Fractional positions still use the original interpolation.
+Run `node tests/road-profile.mjs` with the local server running. Add `--all` to check all 407 sections once in each graphics mode. The report sums allocated and used bytes for section instance matrices and colors. It checks that the current builder retains no spare slots before visibility selection. These totals cover the entire course, while only a few sections are resident at a time. The test overwrites the shared road matrix between scheduled callbacks, as the camera or a rider can do in a race. Each 160 m section keeps its own two-metre samples until assembly finishes. This costs 11,016 bytes of temporary storage per builder, or 13,192 bytes for the extended grid. Fractional positions still use the original interpolation.
 
 Tree and meadow checks share 26,000 bytes of route bounds. Each query checks at most 17 blocks of 40 m before sampling nearby bends. Run `node tests/road-clearance-test.mjs` to compare both placement rules against full scans.
 

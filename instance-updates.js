@@ -18,3 +18,19 @@ export function uploadSpan(attribute, first, end) {
   }
   attribute.needsUpdate = true;
 }
+
+// Only for road sections under construction. Three allocates the whole
+// attribute on first draw and requires its byte length to stay fixed after.
+export function resizeSectionInstances(mesh, capacity) {
+  if (mesh.instanceMatrix.count === capacity) return;
+  resize(mesh.instanceMatrix, capacity);
+  resize(mesh.instanceColor, capacity);
+}
+
+function resize(attribute, capacity) {
+  const length = capacity * attribute.itemSize;
+  const data = new Float32Array(length);
+  data.set(attribute.array.subarray(0, length));
+  attribute.array = data;
+  attribute.count = capacity;
+}
