@@ -71,3 +71,14 @@ for (const s of [5009, 4985]) {
 }
 assert.equal(winds, 2);
 console.log({ searchReads, winds });
+
+// Only the rider dropping back may dip below formation speed on a climb.
+riders[3].s = 5013;
+sortField();
+for (const [id, speed, active] of [[0, 2.8, true], [0, 2, false], [1, 2.8, false]]) {
+  riders[id].v = speed;
+  state.relay = { line: [1, 2, 0], since: 30, off: 0, lane: 0, side: 1 };
+  plan(state, riders, []);
+  assert.equal(Boolean(state.relay), active);
+  riders[id].v = 8;
+}

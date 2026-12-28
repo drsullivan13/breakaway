@@ -1923,7 +1923,12 @@ export function race(saved, start = "rolling") {
           );
         } else if (!index) {
           target = row.lane;
-          watts = Math.min(budget, tempo * r.mass + 12);
+          // Ease the pull when the next wheel falls out of drafting range.
+          // In a two-rider changeover the other rider is still dropping back.
+          const next = row.line[1];
+          const gap = next === row.off ? 0 : r.s - byId[next].previous;
+          const ease = clamp((gap - 3) * 16, 0, 48);
+          watts = Math.min(budget, tempo * r.mass + 12 - ease);
         } else {
           const wheel = byId[row.line[index - 1]];
           const gap = wheel.previous - r.s;

@@ -11,7 +11,7 @@ export function relayPlanner({
   wake,
 }) {
   const air = {};
-  function eligible(q, pilots, time) {
+  function eligible(q, pilots, time, returning = false) {
     const pilot = pilots[q.team];
     if (
       !q.team ||
@@ -20,7 +20,8 @@ export function relayPlanner({
       q.s <= 950 ||
       q.s >= 48500 ||
       q.reserve <= 0.12 ||
-      q.v <= 3 ||
+      // The outgoing rider deliberately sheds up to 1.24 m/s to rejoin at the back.
+      q.v <= (returning ? 2 : 3) ||
       q.attackUntil > time ||
       (pilot && Math.abs(pilot.s - q.s) < 18)
     )
@@ -130,7 +131,7 @@ export function relayPlanner({
     if (!forming) {
       for (const id of line) {
         const q = byId[id];
-        if (!eligible(q, pilots, state.time)) {
+        if (!eligible(q, pilots, state.time, id === row.off)) {
           state.relay = null;
           return;
         }
