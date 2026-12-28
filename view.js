@@ -241,7 +241,12 @@ class Batch extends T.Group {
     this.lighting?.attach(material);
     if (!soft) protectRider(material);
   }
-  addPart(k, c, prepared = false) {
+  // Scratch transform. Each instance copies it before the next part moves.
+  transform() {
+    partMatrix.compose(partPosition, partRotation, partScale);
+    return matrix.multiplyMatrices(base.matrix, partMatrix);
+  }
+  addPart(k, c, world = this.transform()) {
     let m = this.parts[k];
     if (!m) {
       const capacity = this.riders
@@ -280,8 +285,7 @@ class Batch extends T.Group {
     } else if (this.section && m.count === m.instanceMatrix.count) {
       resizeSectionInstances(m, m.count * 2);
     }
-    if (!prepared) partMatrix.compose(partPosition, partRotation, partScale);
-    m.setMatrixAt(m.count, matrix.multiplyMatrices(base.matrix, partMatrix));
+    m.setMatrixAt(m.count, world);
     const { trim, bib, tile } = m.geometry.attributes;
     if (trim) setTrim(trim, m.count, this.helmetTrim);
     if (bib) setKitIndex(bib, m.count, this.riderId);
@@ -290,7 +294,7 @@ class Batch extends T.Group {
     if (this.riders) setRiderColor(m, m.count++, tint);
     else m.setColorAt(m.count++, color.set(tint));
     if (this.inSun && m.sunCount !== undefined) m.sunCount = m.count;
-    return matrix;
+    return world;
   }
   wheels(r, carbon, tint) {
     const key = carbon ? "carbonWheel" : "raceWheel";
@@ -311,16 +315,18 @@ class Batch extends T.Group {
       partRotation.copy(bars.rotation);
     } else {
       partPosition.set(x, y, z);
-      if (a === 0 && b === 0 && l === 0) partRotation.identity();
-      else {
-        const order = k === "jersey" || k === "bunchJersey" || k === "number" || k === "numberLeft"
-            ? "ZXY" : "XYZ";
-        partRotation.setFromEuler(partEuler.set(a, b, l, order));
+      const glove = k === "leftGlove" || k === "rightGlove";
+      if (a === 0 && b === 0 && l === 0 && !glove) {
+        // No local rotation. Scale the bike axes and move the origin once.
+        partPosition.applyMatrix4(base.matrix);
+        matrix.copy(base.matrix).scale(partScale).setPosition(partPosition);
+        return this.addPart(k, c, matrix);
       }
-      if (k === "leftGlove" || k === "rightGlove")
-        bars.orient(partRotation, release);
+      const order = k === "jersey" || k === "bunchJersey" ? "ZXY" : "XYZ";
+      partRotation.setFromEuler(partEuler.set(a, b, l, order));
+      if (glove) bars.orient(partRotation, release);
     }
-    this.addPart(k, c);
+    return this.addPart(k, c);
   }
   rod(c, a, b, r, key = "bar") {
     tmp.subVectors(b, a);
@@ -477,19 +483,19 @@ function rider(batch, r, race, legs, arms, exchange, detailed, cast, playerCurve
     );
   }
   if (distant) {
-    shape("bunchFrame", bike, 0, 0, 0, 1, 1, 1);
+    batch.addPart("bunchFrame", bike, base.matrix);
     for (const z of [-0.51, 0.51])
       shape("distantWheel", black, 0, wheelRadius, z, 1, 1, 1);
   } else if (!r.id || closeBike) {
     if (closeBike) {
       geo.rivalFrame.userData.setGear(r.gear);
-      shape("rivalFrame", bike, 0, 0, 0, 1, 1, 1);
+      batch.addPart("rivalFrame", bike, base.matrix);
     } else {
       geo.carbonFrame.userData.setGear(r.gear);
-      shape("carbonFrame", white, 0, 0, 0, 1, 1, 1);
+      batch.addPart("carbonFrame", white, base.matrix);
       materials.driveChain.map.offset.x =
         r.links == null ? chainOffset(t) : r.links / 2;
-      shape("driveChain", white, 0, 0, 0, 1, 1, 1);
+      batch.addPart("driveChain", white, base.matrix);
       batch.parts.driveChain.geometry = geo.driveChain.userData.select(r.gear);
     }
     shape(
@@ -506,7 +512,7 @@ function rider(batch, r, race, legs, arms, exchange, detailed, cast, playerCurve
     shape("crankset", white, 0, 0.32, 0.03, 1, 1, 1, PI - t);
     batch.wheels(r, true, closeBike ? bike : 0xffcc05);
   } else {
-    shape("frameset", bike, 0, 0, 0, 1, 1, 1);
+    batch.addPart("frameset", bike, base.matrix);
     batch.wheels(r, false, white);
   }
   if (distant)
@@ -535,7 +541,7 @@ function rider(batch, r, race, legs, arms, exchange, detailed, cast, playerCurve
       body.hipRoll,
     );
 
-  shape(
+  const jersey = shape(
     distant || (soft && !detailed) ? "bunchJersey" : "jersey",
     r.team,
     sway,
@@ -549,20 +555,8 @@ function rider(batch, r, race, legs, arms, exchange, detailed, cast, playerCurve
     counter,
   );
   if (Math.abs(s - focus) < 15) {
-    for (const side of [-1, 1])
-      shape(
-        side === 1 ? "number" : "numberLeft",
-        r.id,
-        sway,
-        1.063 + lift,
-        0.166 - shift,
-        breadth,
-        torso,
-        1,
-        tilt,
-        twist,
-        counter,
-      );
+    batch.addPart("numberLeft", r.id, jersey);
+    batch.addPart("number", r.id, jersey);
   }
   for (let side of [-1, 1]) {
     const leg = pedalStroke(
@@ -791,42 +785,20 @@ function rider(batch, r, race, legs, arms, exchange, detailed, cast, playerCurve
     jointB.set(headX, hy - 0.03, hz + 0.046),
     0.067,
   );
-  if (!r.id) {
-    shape(
-      "head",
-      white,
-      headX,
-      hy,
-      hz,
-      1,
-      1,
-      1,
-      -0.09 + headTilt,
-      yaw,
-      body.headRoll,
-    );
-  } else if (detailed || pose || (race.rear && Math.abs(s - focus) < 10)) {
-    shape(
-      "packHead",
-      skin,
-      headX,
-      hy - 0.018,
-      hz,
-      1,
-      1,
-      1,
-      -0.11 + headTilt,
-      yaw,
-      body.headRoll,
-    );
-  } else {
+  const shell = detailed ? "shell" : "helmet";
+  const face = !r.id
+    ? "head"
+    : detailed || pose || (race.rear && Math.abs(s - focus) < 10)
+      ? "packHead"
+      : null;
+  if (!face) {
     ball(skin, headX, hy - 0.035, hz, 0.092, 0.103, 0.106, -0.35);
     if (race.rear)
       ball(0x1a344e, headX, hy - 0.023, hz - 0.063, 0.098, 0.034, 0.061, -0.14);
   }
-  shape(
-    detailed ? "shell" : "helmet",
-    helmet,
+  const head = shape(
+    face ?? shell,
+    face ? (r.id ? skin : white) : helmet,
     headX,
     hy - (r.id ? 0.018 : 0),
     hz,
@@ -837,6 +809,7 @@ function rider(batch, r, race, legs, arms, exchange, detailed, cast, playerCurve
     yaw,
     body.headRoll,
   );
+  if (face) batch.addPart(shell, helmet, head);
 }
 let focus = 0,
   checkTurn = 0,
@@ -1632,9 +1605,8 @@ function* segment(n) {
     partPosition.set(x, y, z);
     partScale.set(w, h, d);
     partRotation.setFromEuler(partEuler.set(pitch, yaw, roll, "XYZ"));
-    partMatrix.compose(partPosition, partRotation, partScale);
-    if (clearRock(matrix.multiplyMatrices(base.matrix, partMatrix)))
-      batch.addPart(k, c, true);
+    const world = batch.transform();
+    if (clearRock(world)) batch.addPart(k, c, world);
   }
   for (let s = start; s < Math.min(start + 160, roadEnd); s += 4) {
     if ((s - start) % 32 === 0) yield batch;

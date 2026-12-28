@@ -7,7 +7,13 @@ import { launchBrowser } from "./browser.mjs";
 
 const args = process.argv.slice(2);
 const mode = args.includes("--performance") ? "performance" : "high";
-const source = viewSource(args.find((arg) => !arg.startsWith("--")));
+const previous = args.find((arg) => !arg.startsWith("--"));
+const source =
+  "let compositions = 0;\n" +
+  viewSource(previous).replaceAll(
+    "partMatrix.compose(",
+    "(compositions++, partMatrix).compose(",
+  );
 const start = source.indexOf("    if (shadows) shadows.batch.reset(");
 const end = source.indexOf("    if (shadows) shadows.render(", start);
 assert(start > 0 && end > start);
@@ -24,6 +30,7 @@ let kitVersions;
 for (let pass = 0; pass < 41; pass++) {
   const begin = performance.now();
   for (let repeat = 0; repeat < 5; repeat++) {
+    compositions = 0;
     bikes.reset();
     bikes.spokes.reset(race.time);
     legs.reset();
@@ -60,6 +67,8 @@ for (const [i, mesh] of bikes.children.entries()) {
 }
 window.profileRiders = {
   count: visibleRiders.length,
+  compositions,
+  instances: matrices.length / 16,
   medianMs: costs[15],
   p95Ms: costs[29],
   matrices, colors, kit, repeatedColorBytes, repeatedKitBytes,
@@ -84,32 +93,36 @@ try {
     }),
   );
   await page.goto("http://localhost:3000");
-  console.log(
-    await page.evaluate(async (mode) => {
-      const { create } = await import("./engine.js");
-      const { race } = await import("./race.js");
-      const draw = await create(mode, 3420);
-      const r = race();
-      for (const q of r.group) q.s += 3420;
-      draw(r, 1 / 60, false);
-      const { matrices, colors, kit, ...result } = window.profileRiders;
-      async function checksum(values) {
-        const bytes = await crypto.subtle.digest(
-          "SHA-256",
-          new Float32Array(values),
-        );
-        return Array.from(new Uint8Array(bytes), (n) =>
-          n.toString(16).padStart(2, "0"),
-        ).join("");
-      }
-      result.checksum = await checksum(matrices);
-      result.colors = await checksum(colors);
-      result.kit = await checksum(kit);
-      if (!matrices.length || result.count < 2)
-        throw new Error("Missing rider instances");
-      return { mode, ...result };
-    }, mode),
-  );
+  const result = await page.evaluate(async (mode) => {
+    const { create } = await import("./engine.js");
+    const { race } = await import("./race.js");
+    const draw = await create(mode, 3420);
+    const r = race();
+    for (const q of r.group) q.s += 3420;
+    draw(r, 1 / 60, false);
+    const { matrices, colors, kit, ...result } = window.profileRiders;
+    async function checksum(values) {
+      const bytes = await crypto.subtle.digest(
+        "SHA-256",
+        new Float32Array(values),
+      );
+      return Array.from(new Uint8Array(bytes), (n) =>
+        n.toString(16).padStart(2, "0"),
+      ).join("");
+    }
+    result.checksum = await checksum(matrices);
+    result.colors = await checksum(colors);
+    result.kit = await checksum(kit);
+    if (!matrices.length || result.count < 2)
+      throw new Error("Missing rider instances");
+    return { mode, ...result };
+  }, mode);
+  console.log(result);
+  if (!previous) {
+    assert(result.compositions > 0 && result.compositions < result.instances);
+    assert.equal(result.repeatedKitBytes, 0);
+    assert.equal(result.repeatedColorBytes, 0);
+  }
 } finally {
   await browser.close();
 }

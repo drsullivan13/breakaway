@@ -38,6 +38,13 @@ line.finish();
 window.inspectKit=(weather)=>{
  climate.value=weather;
  renderer.render(scene,cam);
+ // The race lens uses alpha as a rider mask. This isolated kit viewer
+ // skips the lens, so restore opacity before canvas compositing reads RGB.
+ const gl=renderer.getContext();
+ gl.colorMask(false,false,false,true);
+ gl.clearColor(0,0,0,1);
+ gl.clear(gl.COLOR_BUFFER_BIT);
+ gl.colorMask(true,true,true,true);
  const canvas=renderer.domElement;
  const ctx=document.createElement("canvas").getContext("2d");
  ctx.canvas.width=canvas.width;ctx.canvas.height=canvas.height;
