@@ -26,7 +26,10 @@ const releaseStep = -Math.expm1(-steeringStep / release);
 // Integrate the lever once. Steering and wheel braking use the mean
 // over this step, while checkpoints retain the end pressure.
 export function advanceLever(rider, input, dt, ramp) {
-  if (ramp) ramp.tau = 0;
+  if (ramp) {
+    ramp.tau = 0;
+    ramp.until = Infinity;
+  }
   const previous = rider.lever ?? 0;
   if (dt <= 0 || input === previous) return previous;
   const tau = input > previous ? squeeze : release;
@@ -35,7 +38,7 @@ export function advanceLever(rider, input, dt, ramp) {
   const end = previous + change;
   rider.lever = end < 0.001 && !input ? 0 : end;
   const mean = input - change / ratio;
-  // Normalize to the whole-frame demand. The steering loop only needs
+  // Normalize to this interval’s mean demand. The steering loop only needs
   // the changing part while the bars are held. Reuse the race scratch.
   if (ramp && mean > 0 && Math.abs(change) > 1e-7) {
     ramp.tau = tau;
@@ -44,6 +47,30 @@ export function advanceLever(rider, input, dt, ramp) {
     ramp.step = tau === squeeze ? squeezeStep : releaseStep;
   }
   return mean;
+}
+
+// Split only the player's lever integration at recorded input changes.
+// Reuse the segment records across ticks. The input buffer bounds the
+// chain at 16 changes plus the pressure present at the frame boundary.
+export function timedLever(rider, timing, dt, ramp) {
+  const start = timing.elapsed;
+  timing.elapsed += dt;
+  let segment = ramp, pressure = 0, input = 0;
+  for (let t = 0; t < dt;) {
+    const h = Math.min(dt - t, timing.sample(start + t));
+    const mean = advanceLever(rider, timing.value, h, segment);
+    pressure += mean * h;
+    input += timing.value * h;
+    segment.mean = mean;
+    t += h;
+    if (t < dt) {
+      segment.until = t;
+      segment.next ??= {};
+      segment = segment.next;
+    }
+  }
+  ramp.input = input / dt;
+  ramp.pressure = pressure / dt;
 }
 
 // Straight-line deceleration at full pressure, in m/s².
@@ -213,7 +240,9 @@ export function steerBike(r, steer, held, low, high, grip, curve, wind, brake, d
   const tyre = 7.8 * grip * grip;
   const baseGrip = brake ? brakeFraction(tyre, wind) : 1;
   let gripChange = 0;
-  const varying = brake && ramp?.tau && (dt > steeringStep || held < dt || timing);
+  const split = brake && ramp && ramp.until < dt;
+  const varying = split || (brake && ramp?.tau && (dt > steeringStep || held < dt || timing));
+  const meanPressure = split ? ramp.pressure : 0;
   let offset = varying ? ramp.offset : 0;
   const maximum = Math.min(4.5 * grip * grip, speed * 1.3);
   const max = speed * 0.38;
@@ -235,19 +264,24 @@ export function steerBike(r, steer, held, low, high, grip, curve, wind, brake, d
       boundary = direction > 0 ? high : -low;
     }
     const active = direction && (timing || t < held);
-    const h = Math.min(steeringStep, dt - t, until);
+    if (split && t >= ramp.until) {
+      ramp = ramp.next;
+      offset = ramp.offset;
+    }
+    const h = Math.min(steeringStep, dt - t, until, split ? ramp.until - t : Infinity);
     const outward = curve * Math.max(0, speed * speed - across * across);
     let command = 0;
     let weight = 1;
     // Advance pressure through neutral intervals too. A correction
     // can start halfway through a squeeze.
-    if (varying && (active || timing)) {
+    if (varying && ramp.tau && (active || timing)) {
       const fraction = h === steeringStep ? ramp.step : -Math.expm1(-h / ramp.tau);
       const change = offset * fraction;
       weight = ramp.target + change * (ramp.tau / h);
       offset -= change;
     }
     if (active) {
+      if (split) weight *= ramp.mean / meanPressure;
       if (varying || changed) {
         const braking = Math.min(tyre, 0.8 * brake * weight);
         const room = Math.max(0, Math.sqrt(tyre * tyre - braking * braking) + direction * wind);

@@ -35,7 +35,7 @@ let r,
 const keys = raceInputs();
 const line = lineControl($("#hud"), $("#line-guide"), () =>
   playing && !keys.has("ArrowLeft") && !keys.has("ArrowRight") ? r : null,
-  keys.timing,
+  keys.timing, keys.thumbBrake,
 );
 const view = import("./engine.js");
 // Report a preload failure when Start or Continue is selected.
@@ -487,7 +487,7 @@ function frame(now) {
     if (r.weather === 2) draw.sampleSnow(r);
     r.tick(step);
   }
-  r.steerTiming = null;
+  r.steerTiming = r.brakeTiming = null;
   const rear = keys.has("KeyL");
   if (!!r.rear !== rear) {
     r.rear = rear;

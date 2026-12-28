@@ -1,6 +1,6 @@
 // One presentation interval only. On stalls retain the latest changes,
 // never an unbounded backlog. Browser event and frame times are in ms.
-export function steeringTiming() {
+export function inputTiming() {
   const capacity = 16;
   const times = new Float64Array(capacity);
   const values = new Float64Array(capacity);

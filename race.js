@@ -9,6 +9,7 @@ import {
   vergeContact,
   rollToward,
   advanceLever,
+  timedLever,
   brakeLimit,
   bikeHeading,
   cornerBrake,
@@ -1358,8 +1359,11 @@ export function race(saved, start = "rolling") {
 
   function tick(dt, runOut = false, crossings) {
     if (p.finish && !runOut) return;
+    const timedBrake = state.brakeTiming && dt > 0;
+    if (timedBrake) timedLever(p, state.brakeTiming, dt, leverRamp);
+    const brakeInput = timedBrake ? leverRamp.input : state.brake;
     // Hold the selected pace in reserve so sprinting never changes a saved setting.
-    const requestedWatts = state.sprinting && !state.brake ? 720 : state.power;
+    const requestedWatts = state.sprinting && !brakeInput ? 720 : state.power;
     const traction = roadGrip(state.weather);
     const frequency = 10,
       decay = Math.exp(-dt * frequency);
@@ -1798,7 +1802,7 @@ export function race(saved, start = "rolling") {
           tapRemaining = 0.16;
         }
         const dragging = state.lineTarget !== null;
-        if (dragging || state.brake || state.followId !== null)
+        if (dragging || brakeInput || state.followId !== null)
           tapRemaining = 0;
         intent =
           state.steer || (tapRemaining > 0.0001 ? tapDirection : 0);
@@ -1816,7 +1820,7 @@ export function race(saved, start = "rolling") {
           const gap = q ? q.previous - r.s : Infinity;
           if (
             dragging ||
-            state.brake ||
+            brakeInput ||
             intent ||
             mission ||
             p.feed ||
@@ -1869,7 +1873,7 @@ export function race(saved, start = "rolling") {
         }
         factor = nutritionFactor(state);
         watts *= factor;
-        if (dragging || state.steer || state.brake) state.followId = null;
+        if (dragging || state.steer || brakeInput) state.followId = null;
         if (state.followId !== null) {
           const q = byId[state.followId];
           const gap = q && !q.finish ? entryMetres[q.id] - entryMetres[r.id] : Infinity;
@@ -1896,7 +1900,7 @@ export function race(saved, start = "rolling") {
             limit = Math.min(limit, Math.max(0, q.v + (gap - 2.55) * 0.6));
           }
         }
-        if (state.brake) watts = 0;
+        if (brakeInput) watts = 0;
       } else if (state.pacerExit?.id === r.id) {
         // Keep driving until the captain has a clean line through.
         const exit = state.pacerExit;
@@ -2234,7 +2238,7 @@ export function race(saved, start = "rolling") {
       // domestiques waiting with them. Choose a side while still rolling.
       const queue =
         p.v < 0.5 &&
-        state.brake &&
+        brakeInput &&
         !me &&
         r.id > 2 &&
         r !== helper &&
@@ -2337,7 +2341,9 @@ export function race(saved, start = "rolling") {
         }
       }
       const ramp = freeSteer && (intent || state.steerTiming) && !traffic.emergency ? leverRamp : undefined;
-      const pressure = me ? advanceLever(r, Number(state.brake), dt, ramp) : 0;
+      const pressure = !me ? 0 : timedBrake
+        ? leverRamp.pressure
+        : advanceLever(r, Number(brakeInput), dt, ramp);
       const straight = pressure || traffic.emergency
         ? brakeLimit(traction, r.tuck ? r.posture : 0)
         : 0;
@@ -2421,7 +2427,7 @@ export function race(saved, start = "rolling") {
         const fade = clamp((Math.abs(r.bank) - 0.28) / 0.07, 0, 1);
         watts *= 1 - fade * fade * (3 - 2 * fade);
       } else if (Math.abs(turnLoad) * v * v > 2.12) watts = 0;
-      if (state.grid && state.time < 12 && !blocking && !(me && state.brake))
+      if (state.grid && state.time < 12 && !blocking && !(me && brakeInput))
         watts = launchPower(r, state.time, watts);
       if (r.kickAt != null && !r.chasing && watts > 450 && !blocking)
         r.attacking = true;
@@ -2619,7 +2625,7 @@ export function race(saved, start = "rolling") {
       // check of the wheel ahead. A manual brake always ends the effort.
       if (
         me &&
-        !state.brake &&
+        !brakeInput &&
         !r.tuck &&
         !r.feed &&
         v > 2 &&
@@ -2631,7 +2637,7 @@ export function race(saved, start = "rolling") {
       ) {
         r.checkTime = (r.checkTime || 0) + dt;
       } else {
-        if (me && (r.watts >= 435 || state.brake || requestedWatts <= 435))
+        if (me && (r.watts >= 435 || brakeInput || requestedWatts <= 435))
           r.checkTime = 0;
         ridingStance(r, g, dt);
       }
@@ -2640,7 +2646,7 @@ export function race(saved, start = "rolling") {
         g,
         Math.abs(turnLoad) * v * v,
         brake > 0 ||
-          (me && state.brake) ||
+          (me && brakeInput) ||
           index >= 0 ||
           (mission && (me || r === helper)),
         dt,
@@ -2653,7 +2659,7 @@ export function race(saved, start = "rolling") {
           cornering ||
           index >= 0 ||
           (mission && (me || r === helper)) ||
-          (me && state.brake),
+          (me && brakeInput),
         dt,
       );
       // Pre-position the outside foot while freewheeling. Keep it loaded

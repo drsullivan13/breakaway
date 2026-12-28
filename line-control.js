@@ -3,7 +3,7 @@
 import { trafficEdges } from "./draft-meter.js";
 import { clamp, shoulder } from "./race.js";
 
-export function lineControl(hud, guide, current, timing) {
+export function lineControl(hud, guide, current, timing, thumbBrake) {
   let id = null,
     touch,
     effort = 0,
@@ -36,7 +36,8 @@ export function lineControl(hud, guide, current, timing) {
   const dot = guide.querySelector("i"),
     marker = guide.querySelector("b"),
     band = guide.querySelector("em");
-  function reset() {
+  function reset(time) {
+    if (braking) thumbBrake?.(0, time);
     pending = false;
     lastSteer = lastBrake = lastEffort = 0;
     const pointer = id;
@@ -158,6 +159,7 @@ export function lineControl(hud, guide, current, timing) {
     // A mouse or pen has no vertical effort control.
     const pressure = clamp((dy - brakeStart) / brakeTravel, 0, 1);
     if (!braking && pressure) race.action("Space");
+    if (pressure !== braking) thumbBrake?.(pressure, event.timeStamp);
     braking = pressure;
     if (touch) {
       // A thumb sweeps in an arc. Widen the neutral band during turns
@@ -209,7 +211,7 @@ export function lineControl(hud, guide, current, timing) {
     pulse.brake = lastBrake ? 0 : braking;
     pulse.sprint = sprinting && !lastSprint;
     pulse.effort = effort * lastEffort > 0 ? 0 : effort;
-    reset();
+    reset(event.timeStamp);
     pending = !!(pulse.steer || pulse.brake || pulse.effort || pulse.sprint);
   });
   for (const name of ["pointercancel", "lostpointercapture"])

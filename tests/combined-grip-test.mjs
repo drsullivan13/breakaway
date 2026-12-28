@@ -1,3 +1,5 @@
+import { raceInputs } from "../race-controls.js";
+import { physicsSteps } from "../race-clock.js";
 import { fetchAsset } from "./assets.mjs";
 import assert from "node:assert/strict";
 import { advanceLever, rideLine, brakeLimit, cornerBrake, steerBike } from "../handling.js";
@@ -222,5 +224,57 @@ for (const weather of [0, 1, 2]) {
     assert(Math.abs(coarse.deceleration - fine.deceleration) < 0.001);
     assert(Math.abs(coarse.x - fine.x) < 0.001);
     assert(Math.abs(coarse.v - fine.v) < 0.001);
+  }
+}
+
+// Replay an entire brake tap within one slow display frame, then
+// feather the lever in a turn with overlapping keys and thumb pressure.
+function timedRide(hz, weather, controls, turn) {
+  const r = race(), keys = raceInputs();
+  r.group.splice(1);
+  Object.assign(r.p, { s: 14610, v: 12, watts: 0, x: 0 });
+  Object.assign(r, { power: 0, direct: true, weather });
+  const n = physicsSteps(1 / hz, 1), dt = 1 / hz / n;
+  let i = 0, thumb = 0, impulse = 0;
+  for (let frame = 1; frame <= hz; frame++) {
+    const now = 1000 * frame / hz;
+    while (i < controls.length && controls[i][0] <= now) {
+      const [time, code, value] = controls[i++];
+      if (code === "thumb") keys.thumbBrake(thumb = value, time);
+      else if (value) keys.press(code, code, time);
+      else keys.release(code, time);
+    }
+    if (turn && (frame - 1) * 1000 / hz < 12 && now >= 12) keys.press("KeyD", "ArrowRight", 12);
+    if (turn && (frame - 1) * 1000 / hz < 105 && now >= 105)
+      keys.release("KeyD", 105);
+    keys.firstStep(r, dt, thumb, null, false, now, 1 / hz);
+    impulse += r.braking * dt;
+    for (let j = 1; j < n; j++) {
+      r.tick(dt);
+      impulse += r.braking * dt;
+    }
+  }
+  assert.equal(r.brake, 0);
+  assert.equal(r.p.lever, 0);
+  return { impulse, x: r.p.x, s: r.p.s, v: r.p.v };
+}
+const keyTap = [[23, "Space", 1], [83, "Space", 0]];
+const feather = [[14, "thumb", 0.25], [33, "thumb", 0.65], [56, "thumb", 1],
+  [72, "thumb", 0.65], [84, "thumb", 0.25], [112, "thumb", 0]];
+const mixed = [[14, "KeyX", 1], [33, "thumb", 0.65], [56, "Space", 1],
+  [72, "Space", 0], [84, "thumb", 0], [112, "KeyX", 0]];
+for (const weather of [0, 1, 2]) {
+  for (const turn of [false, true]) {
+    const events = turn ? mixed : keyTap;
+    const reference = timedRide(240, weather, events, turn);
+    let drift = 0;
+    for (const hz of [8, 10, 24, 30, 48, 60, 90, 120, 144]) {
+      const ride = timedRide(hz, weather, events, turn);
+      if (turn) assert.deepEqual(ride, timedRide(hz, weather, feather, turn));
+      for (const key of Object.keys(reference))
+        drift = Math.max(drift, Math.abs(ride[key] - reference[key]));
+    }
+    console.log({ weather, turn, impulse: reference.impulse, drift });
+    assert(reference.impulse > 0.08 && drift < 0.001);
   }
 }
