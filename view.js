@@ -18,7 +18,7 @@ import { gardenTrees, loadGardens, gardenWindow } from "./gardens.js";
 import { loadCrests, refineCrests } from "./crests.js";
 import { wheelRadius } from "./gearing.js";
 import { spokeLayer } from "./render/bikes/wheel-spokes.js";
-import { chaseRearLimit, chaseClearance, trackingCamera, riderHeading, chaseHeading, chaseAim } from "./tracking-camera.js";
+import { chaseRearLimit, chaseClearance, chaseSteering, trackingCamera, riderHeading, chaseHeading, chaseAim } from "./tracking-camera.js";
 import { sampleRoadPose, alignRoadPose, sectionFrames } from "./road-pose.js";
 import { coastFinisher, finishRoad, joinTrack, roadEnd } from "./finish-road.js";
 import { bikeSelection } from "./render/bikes/rival-bike.js";
@@ -354,7 +354,7 @@ const strokeLeft = legBuffer(),
   armBend = new V(),
   wrist = new V(),
   handoffPoint = new V();
-function rider(batch, r, race, legs, arms, exchange, detailed, cast, playerCurve, playerHeading, poses, direct) {
+function rider(batch, r, race, legs, arms, exchange, detailed, cast, turn, poses, direct) {
   const manual = direct && r === race.p;
   batch.riderId = r.id;
   const s = r.finishStation ?? r.s,
@@ -362,10 +362,10 @@ function rider(batch, r, race, legs, arms, exchange, detailed, cast, playerCurve
     c = kits[r.team % kits.length],
     skin = [0xc38359, 0xf1ae81, 0x945533, 0xd99567][r.id % 4],
     bike = teams[r.team][r.id % 2 ? 1 : 2];
-  const curvature = r === race.p ? playerCurve : r.coastBend ?? rollBend(s, r.x, r.v, r.id);
+  const curvature = r === race.p ? turn.curve : r.coastBend ?? rollBend(s, r.x, r.v, r.id);
   // Align the wheels with actual travel while a rider changes line.
   const heading = r === race.p
-    ? playerHeading
+    ? turn.heading
     : r.coastHeading ?? riderHeading(r);
 
   const giving = r === exchange?.helper;
@@ -385,7 +385,7 @@ function rider(batch, r, race, legs, arms, exchange, detailed, cast, playerCurve
     (pose?.lean ?? 0);
   // Keep both hands on the bars during the shoulder check. Feeding
   // and a handoff take priority over looking around.
-  const lean = clamp(Math.atan((curvature * r.v * r.v) / 9.81), -0.48, 0.48);
+  const lean = r === race.p ? turn.lean : clamp(Math.atan((curvature * r.v * r.v) / 9.81), -0.48, 0.48);
   const check = r.id
     ? handSide || pose
       ? 0
@@ -2170,11 +2170,12 @@ export async function create(mode = "auto", initial = 0, progress) {
     );
   }
   const initialFov = cam.fov;
-  let track, clearance, yaw, bank, close, pressure, wide, checkSide, fov;
+  let track, clearance, steering, yaw, bank, close, pressure, wide, checkSide, fov;
   function resetRide() {
     bikes.surface.reset();
     track = trackingCamera();
     clearance = chaseClearance();
+    steering = chaseSteering();
     yaw = null;
     bank = close = pressure = wide = checkTurn = steerLean = 0;
     checkSide = 1;
@@ -2260,11 +2261,9 @@ export async function create(mode = "auto", initial = 0, progress) {
       steerLean += (glance - steerLean) * (1 - Math.exp(-dt * 8));
     }
     // Follow the bike's heading into the corner, with limited lateral swing.
-    const playerHeading = p.finishHeading ?? riderHeading(p);
-    const wanted = poses[playerSlot + 3] +
-      (direct ? clamp(playerHeading, -0.16, 0.16) : 0);
-    const playerCurve = direct ? 0 : rollBend(s, p.x, p.v, p.id);
-    const lean = Math.atan(playerCurve * p.v * p.v / 9.81);
+    const turn = steering(p, s, direct, dt);
+    const wanted = poses[playerSlot + 3] + turn.offset;
+    const lean = turn.lean;
     // Stronger near-road parallax at normal climbing and bunch speeds.
     const speed = clamp(p.v / (10 + p.v) * 1.4, 0, 1);
     bank +=
@@ -2474,7 +2473,7 @@ export async function create(mode = "auto", initial = 0, progress) {
       if (r.id === targetId && r !== exchange?.helper) marked = r;
       bikes.inSun = lightHits[r.id];
       const cast = shadows && Math.abs(r.s - s) < 16 ? shadows.batch : null;
-      rider(bikes, r, race, legs, arms, exchange, selected[r.id], cast, playerCurve, playerHeading, poses, direct);
+      rider(bikes, r, race, legs, arms, exchange, selected[r.id], cast, turn, poses, direct);
     }
     draw.impact = bikes.impact;
     if (shadows) shadows.render(renderer);

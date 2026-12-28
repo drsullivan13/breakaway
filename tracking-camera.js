@@ -1,6 +1,6 @@
 import { bikeHeading } from "./handling.js";
 import { riderWindow } from "./field-order.js";
-import { at, direction, shoulder, clamp, angle } from "./race.js";
+import { at, direction, shoulder, clamp, angle, rollBend } from "./race.js";
 import { Vector3 } from "three";
 
 // Wheel speed is the magnitude of travel, so the lateral fraction is
@@ -23,6 +23,38 @@ const smooth = (x) => {
   const u = clamp(x, 0, 1);
   return u * u * (3 - 2 * u);
 };
+// A wheel assist, a line target or shoulder contact can remove lateral
+// speed in a single tick. Limit only the camera's steering offset, so the
+// road heading remains free to follow a tight hairpin at any speed.
+export function chaseSteering() {
+  const view = { offset: 0, heading: 0, curve: 0, lean: 0 };
+  let blend;
+  return function update(p, s, direct, dt) {
+    view.heading = p.finishHeading ?? riderHeading(p);
+    const target = direct ? clamp(view.heading, -0.16, 0.16) : 0;
+    const assisted = direct ? 0 : 1;
+    if (blend === undefined) {
+      view.offset = target;
+      blend = assisted;
+    } else {
+      const step = 1.1 * dt;
+      view.offset += clamp(target - view.offset, -step, step);
+      // Fade the road-derived bank as manual roll takes over, including
+      // when the player changes their mind partway through a transition.
+      blend += clamp(assisted - blend, -4 * dt, 4 * dt);
+    }
+    // Share the rendered frame angle with the lens. Limit the lean
+    // before blending so a fast bend cannot saturate it on the first frame.
+    if (blend > 0) {
+      const weight = smooth(blend);
+      const curve = rollBend(s, p.x, p.v, p.id);
+      view.curve = weight * curve;
+      view.lean = weight * clamp(Math.atan(curve * p.v * p.v / 9.81), -0.48, 0.48);
+    } else view.curve = view.lean = 0;
+    return view;
+  };
+}
+
 // Shared with the forward view's rear clipping boundary.
 export const chaseRearLimit = 1.35;
 
