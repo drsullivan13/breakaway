@@ -98,7 +98,14 @@ import { buildBike } from "./render/bikes/player-bike.js";
 import { equipment } from "./render/bikes/equipment.js";
 import { terrainMaterial } from "./terrain-material.js";
 import { snowTracks } from "./snow-tracks.js";
-import { climate, contact, lens, spray, surfaces } from "./effects.js";
+import {
+  climate,
+  contact,
+  lens,
+  protectRider,
+  spray,
+  surfaces,
+} from "./effects.js";
 import { photoStart } from "./panorama.js";
 import {
   atlas,
@@ -230,6 +237,10 @@ class Batch extends T.Group {
       if (!this.riders) uploadSpan(m.instanceColor, 0, m.count);
     }
   }
+  prepareRiderMaterial(material) {
+    this.lighting?.attach(material);
+    if (!soft) protectRider(material);
+  }
   addPart(k, c, prepared = false) {
     let m = this.parts[k];
     if (!m) {
@@ -241,9 +252,9 @@ class Batch extends T.Group {
         materials[k] || (k === "shadow" ? shade : paint),
         capacity,
       );
-      if (this.lighting && k !== "shadow") {
-        if (m.material === paint) m.material = this.riderPaint;
-        this.lighting.attach(m.material);
+      if (this.riders && k !== "shadow") {
+        if (m.material === paint) m.material = this.riderPaint ??= paint.clone();
+        this.prepareRiderMaterial(m.material);
       }
       m.count = 0;
       // Race numbers sit on an opaque jersey. Their paper edges and the
@@ -1948,10 +1959,12 @@ export async function create(mode = "auto", initial = 0, progress) {
   canvas.dataset.quality = soft ? "Performance" : "High detail";
   const ctx = canvas.getContext("webgl2", {
     antialias: !soft,
+    alpha: !soft,
     powerPreference: "high-performance",
   });
   if (!ctx) throw new Error("WebGL 2 required");
   const renderer = new T.WebGLRenderer({ canvas, context: ctx });
+  renderer.setClearAlpha(1);
   document.body.prepend(renderer.domElement);
   const scene = new T.Scene(),
     cam = new T.PerspectiveCamera(58, 1, 0.09, 13400),
@@ -2110,12 +2123,9 @@ export async function create(mode = "auto", initial = 0, progress) {
   groveEdges(materials.grove);
   const trails = snowTracks();
   surfaces(asphalt, grass, rock, materials, clouds, true, trails);
-  if (canopy?.bits) {
-    bikes.lighting = riderLight(shadeWindow.map, soft);
-    bikes.riderPaint = paint.clone();
-    bikes.lighting.attach(legs.mesh.material);
-    bikes.lighting.attach(arms.mesh.material);
-  }
+  if (canopy?.bits) bikes.lighting = riderLight(shadeWindow.map, soft);
+  bikes.prepareRiderMaterial(legs.mesh.material);
+  bikes.prepareRiderMaterial(arms.mesh.material);
   const shadows = soft ? riderShadows(sunVector) : null;
   if (shadows) {
     shadows.receive(dryRoad);

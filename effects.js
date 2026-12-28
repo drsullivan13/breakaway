@@ -212,6 +212,26 @@ export function trackingFlow(out, camera, sin, cos, slope) {
   );
 }
 
+// High detail copies the opaque scene to an RGBA texture before presentation.
+// Use its alpha channel for scenery coverage. Depth testing and MSAA then
+// resolve the rider silhouette along with its colour. The lens restores
+// opaque alpha before the browser composites the canvas.
+const masked = new WeakSet();
+export function protectRider(material) {
+  if (material.transparent || masked.has(material)) return;
+  masked.add(material);
+  const prior = material.onBeforeCompile;
+  const key = material.customProgramCacheKey();
+  material.customProgramCacheKey = () => key + "-rider-mask";
+  material.onBeforeCompile = function (shader, renderer) {
+    prior.call(this, shader, renderer);
+    shader.fragmentShader = shader.fragmentShader.replace(
+      "#include <dithering_fragment>",
+      "#include <dithering_fragment>\ngl_FragColor.a=0.;",
+    );
+  };
+}
+
 // One display-space pass. Keep the rider sharp and restrict speed streaks to the edges.
 export function lens(renderer, soft) {
   if (soft) {
@@ -233,14 +253,21 @@ export function lens(renderer, soft) {
     vertexShader:
       "varying vec2 st;void main(){st=uv;gl_Position=vec4(position.xy,0.,1.);}",
     fragmentShader: `varying vec2 st;uniform sampler2D frame;uniform vec2 texel;uniform float speed,weather;uniform vec3 flow;
+ // Reject samples landing on a rider, including partially covered edges.
+ vec3 scenery(vec2 uv,vec3 fallback){
+  vec4 tap=texture2D(frame,uv);
+  return mix(fallback,tap.rgb,smoothstep(.6,1.,tap.a));
+ }
  vec3 glare(vec2 uv){vec3 v=texture2D(frame,uv).rgb;return max(v-.77,0.);}
  void main(){
  vec2 r=st-vec2(.5,.54);
- vec3 c=texture2D(frame,st).rgb;
+ vec4 centre=texture2D(frame,st);
+ vec3 c=centre.rgb;
  float outer=smoothstep(.2,.6,length(r))*smoothstep(.1,.34,abs(r.x));
  vec2 offset=outer*speed*clamp(flow.xy+r*flow.z,vec2(-.55),vec2(.55))*.016;
- if(length(offset)>.00015){
-  c=(c*2.+texture2D(frame,st+offset).rgb+texture2D(frame,st-offset).rgb+texture2D(frame,st+offset*2.).rgb+texture2D(frame,st-offset*2.).rgb)/6.;
+ if(centre.a>.99 && dot(offset,offset)>.00015*.00015){
+  c=(c*2.+scenery(st+offset,c)+scenery(st-offset,c)
+     +scenery(st+offset*2.,c)+scenery(st-offset*2.,c))/6.;
  }
  vec2 d=texel*3.;
  c+=.16*(glare(st+d)+glare(st-d)+glare(st+vec2(-d.x,d.y))+glare(st+vec2(d.x,-d.y)));
