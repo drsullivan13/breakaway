@@ -3,7 +3,8 @@ import { gears, wheelRadius } from "./gearing.js";
 import { airflow, rollingResistance } from "./race.js";
 
 const unit = (x) => Math.min(1, Math.max(0, x));
-const circumference = 2 * Math.PI * wheelRadius;
+const tau = 2 * Math.PI;
+const circumference = tau * wheelRadius;
 
 // Web Audio keeps approaching a target until a new event changes it.
 // A faster fade to the same level (for example on pause) still matters.
@@ -211,14 +212,19 @@ export function bikeSound(ctx) {
     spray.level(wet ? moving * (0.005 + 0.019 * fast) : 0, now, 0.06);
     pads.tone(1180 + 950 * fast, now, 0.06);
     pads.level(moving * 0.14 * unit(r.braking / 5), now, 0.032);
-    hub.speed(Math.max(0.1, v / circumference / 5), now, 0.018);
-    hub.level(driven ? 0 : moving * 0.205, now, 0.014);
-    chain.speed(Math.max(0.1, (rpm * (gear?.front || 34)) / 4080), now, 0.025);
-    chain.level(
-      driven ? moving * (0.055 + 0.115 * unit(p.watts / 630)) : 0,
-      now,
-      0.018,
-    );
+    // The ratchet clicks only as the wheel overtakes the cassette.
+    // A backwards foot adjustment speeds it up. At engagement the
+    // wheel is locked to the cassette, regardless of sampled cadence.
+    const free = rpm ? 0 : (p.coastOmega || 0) / tau;
+    const slip = driven ? 0 : Math.max(0, v / circumference - free * (gear?.ratio || 0));
+    if (slip > 0) hub.speed(Math.max(0.1, slip / 5), now, 0.018);
+    hub.level(0.205 * unit(slip * circumference / 2), now, 0.014);
+    // Chain links travel in either direction even with zero powered rpm.
+    const turns = rpm ? rpm / 60 : Math.abs(free);
+    const links = turns * (gear?.front || 34);
+    chain.speed(Math.max(0.1, links / 68), now, 0.025);
+    const tension = driven ? 0.055 + 0.115 * unit(p.watts / 630) : 0.04 * unit(links / 25);
+    chain.level(moving * tension, now, 0.018);
   }
   function quiet(now = ctx.currentTime) {
     if (!running) return;
