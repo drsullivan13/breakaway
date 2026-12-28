@@ -423,7 +423,6 @@ function rider(batch, r, race, legs, arms, exchange, detailed, cast, playerCurve
   const across = Math.sin(bikeRoll);
   const distant = Math.abs(s - focus) > (soft ? 5 : 23);
   base.updateMatrix();
-  if (race.weather) batch.spray.add(r, base.matrix, poses[slot + 3]);
   const closeBike = r.id === batch.closeBike;
   const reflect = batch.mirror && Math.abs(r.s - race.p.s) < 15;
   if (!distant || cast || reflect) bars.turn(forkYaw(r, curvature));
@@ -434,6 +433,7 @@ function rider(batch, r, race, legs, arms, exchange, detailed, cast, playerCurve
     batch.shape("shadow", white, -0.34 * across, 0.016, 0, 0.17, 1, 0.89);
     const tube = !r.id || closeBike ? carbonTyre : raceTyre;
     const patch = bars.contact(across, Math.cos(bikeRoll), tube);
+    if (race.weather) batch.spray.add(r, base.matrix, patch);
     batch.shape("shadow", white, patch.x, 0.005, patch.z, 0.084, 1, 0.235, 0, patch.yaw);
     batch.shape("shadow", white, patch.rearX, 0.005, patch.rearZ, 0.084, 1, 0.235);
     // Translate along the road normal. Keep the unbanked matrix for the foot.
@@ -456,7 +456,10 @@ function rider(batch, r, race, legs, arms, exchange, detailed, cast, playerCurve
       1.55 * width,
     );
   }
-  if (distant) base.rotation.z = bikeRoll;
+  if (distant) {
+    if (race.weather) batch.spray.add(r, base.matrix);
+    base.rotation.z = bikeRoll;
+  }
   base.updateMatrix();
   const { shape, rod, ball } = batch;
   if (!r.id) packedGels(r, race.gels, shape, body);

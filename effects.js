@@ -126,6 +126,9 @@ export function spray(scene) {
   );
   const geo = new T.BufferGeometry();
   geo.setAttribute("position", pos);
+  const strength = new T.BufferAttribute(new Uint8Array(pos.count), 1, true)
+    .setUsage(T.DynamicDrawUsage);
+  geo.setAttribute("sprayStrength", strength);
   const mat = new T.PointsMaterial({
     size: 0.025,
     transparent: true,
@@ -133,12 +136,17 @@ export function spray(scene) {
     depthWrite: false,
   });
   mat.onBeforeCompile = (shader) => {
-    shader.fragmentShader = shader.fragmentShader.replace(
-      "#include <opaque_fragment>",
-      `
- diffuseColor.a*=1.-smoothstep(.05,.25,dot(gl_PointCoord-.5,gl_PointCoord-.5));
+    shader.vertexShader = "attribute float sprayStrength; varying float mist;\n" +
+      shader.vertexShader.replace("gl_PointSize = size;", `
+        mist = sprayStrength;
+        gl_PointSize = size * (.6 + .4 * mist);`);
+    shader.fragmentShader = "varying float mist;\n" +
+      shader.fragmentShader.replace(
+        "#include <opaque_fragment>",
+        `
+ diffuseColor.a*=mist*(1.-smoothstep(.05,.25,dot(gl_PointCoord-.5,gl_PointCoord-.5)));
  #include <opaque_fragment>`,
-    );
+      );
   };
   const points = new T.Points(geo, mat);
   points.frustumCulled = false;
@@ -147,11 +155,16 @@ export function spray(scene) {
     { length: 1024 },
     (_, j) => Math.abs(Math.sin(29.351 * j) * 2187.113) % 1,
   );
-  let count = 0, phase = 0, station = 0, sense = 1;
+  // Keep flights with their rider as the render order changes. Allocate
+  // only on first wet visibility, with seven floats per launch.
+  const flights = new WeakMap();
+  let count = 0, phase = 0, station = 0, sense = 1, weather = 0, frame = 0;
   function reset(race) {
     count = 0;
-    if (!race.weather) return;
-    const snow = race.weather === 2;
+    frame++;
+    weather = race.weather;
+    if (!weather) return;
+    const snow = weather === 2;
     mat.size = snow ? 0.038 : 0.021;
     mat.opacity = snow ? 0.72 : 0.44;
     phase = race.time * 3;
@@ -160,40 +173,72 @@ export function spray(scene) {
   }
   // Consume the fitted bike transform before the rider leans. The visible
   // pass already prioritizes nearby wheels when the pack fills the buffer.
-  function add(q, matrix, yaw) {
-    if (count === pos.count || q.v < 1.5 || q.finish) return;
+  function add(q, matrix, patch) {
+    if (!weather || count === pos.count || q.v < 1.5 || q.finish) return;
     const gap = sense * (q.s - station);
     if (gap < -0.6 || gap > 18) return;
     const m = matrix.elements;
-    const dx = m[8], dy = m[9], dz = m[10];
-    const x = m[12] + 0.51 * dx,
-      y = m[13] + 0.51 * dy,
-      z = m[14] + 0.51 * dz;
-    const cos = Math.cos(yaw), sin = Math.sin(yaw);
-    const speed = 1.35 + Math.min(q.v, 18) * 0.34;
-    const n = Math.min(
-      q.id ? 25 : 100,
-      Math.floor(q.v * (q.id ? 2.6 : 10)),
-      pos.count - count,
-    );
-    for (let k = 0; k < n; k++) {
-      const i = (k * 7 + q.id * 29) % 1020;
-      const age = ((phase + random[i]) % 1) / 3;
-      const back = 0.04 + age * speed * random[i + 1];
-      const side = age * (random[i + 2] - 0.5) * 1.95;
-      const lift = age * (1.7 + random[i + 3] * 1.9 - 4.905 * age);
-      pos.setXYZ(
-        count++,
-        x + cos * side + dx * back,
-        y + lift + dy * back,
-        z - sin * side + dz * back,
-      );
+    const offset = patch?.rearX ?? 0, back = (patch?.rearZ ?? 0.51) + 0.04;
+    const x = m[12] + offset * m[0] + back * m[8],
+      y = m[13] + offset * m[1] + back * m[9],
+      z = m[14] + offset * m[2] + back * m[10];
+    const capacity = q.id ? 25 : 100;
+    const n = Math.min(capacity, Math.floor(q.v * (q.id ? 2.6 : 10)), pos.count - count);
+    let trail = flights.get(q);
+    if (!trail) {
+      trail = { data: new Float32Array(capacity * 7), frame: -1 };
+      flights.set(q, trail);
     }
+    const continuing = trail.frame === frame - 1 && trail.weather === weather &&
+      phase >= trail.phase && phase - trail.phase < 1 && Math.abs(q.s - trail.station) < 14;
+    const data = trail.data;
+    const speed = Math.min(q.v, 18);
+    const width = Math.min(1.95, speed * 0.19);
+    const ejection = Math.min(1, speed / 10);
+    const seed = q.id * 29;
+    for (let k = 0; k < n; k++) {
+      const i = (k * 7 + seed) % 1020;
+      const clock = phase + random[i];
+      const cycle = Math.floor(clock);
+      const age = (clock - cycle) / 3;
+      const j = k * 7;
+      if (!continuing || k >= trail.count || data[j] !== cycle) {
+        // Backtrack to the release point between draws. Each droplet
+        // retains part of the wheel's forward speed in world space.
+        const forward = q.v - speed * (0.08 + 0.38 * random[i + 1]);
+        const spread = width * (random[i + 2] - 0.5);
+        const lift = ejection * (1.7 + random[i + 3] * 1.9);
+        const travel = age * q.v;
+        data[j] = cycle;
+        data[j + 1] = x + travel * m[8];
+        data[j + 2] = y + travel * m[9];
+        data[j + 3] = z + travel * m[10];
+        data[j + 4] = spread * m[0] - forward * m[8];
+        data[j + 5] = lift - forward * m[9];
+        data[j + 6] = spread * m[2] - forward * m[10];
+      }
+      pos.setXYZ(
+        count,
+        data[j + 1] + age * data[j + 4],
+        data[j + 2] + age * (data[j + 5] - 4.905 * age),
+        data[j + 3] + age * data[j + 6],
+      );
+      const life = 1 - 3 * age;
+      strength.array[count++] = 255 * life * (2 - life) * (0.5 + 0.5 * random[i + 4]);
+    }
+    trail.frame = frame;
+    trail.weather = weather;
+    trail.phase = phase;
+    trail.station = q.s;
+    trail.count = n;
   }
   function finish() {
     points.visible = count > 0;
     geo.setDrawRange(0, count);
-    if (count) uploadSpan(pos, 0, count);
+    if (count) {
+      uploadSpan(pos, 0, count);
+      uploadSpan(strength, 0, count);
+    }
   }
   return { reset, add, finish };
 }

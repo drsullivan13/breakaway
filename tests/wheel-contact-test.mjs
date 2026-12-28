@@ -177,7 +177,7 @@ if (fit) {
   function draw(...riders) {
     pos.clearUpdateRanges();
     mist.reset(state);
-    for (const q of riders) mist.add(q, frame, 0);
+    for (const q of riders) mist.add(q, frame);
     mist.finish();
     const count = points.geometry.drawRange.count;
     assert.equal(points.visible, count > 0);
@@ -204,6 +204,47 @@ if (fit) {
   const version = pos.version;
   assert.equal(draw(), 0);
   assert.equal(pos.version, version);
+  // A droplet launched at time zero must travel independently of the
+  // wheel, even after a change in heading, speed and render order.
+  const strength = points.geometry.attributes.sprayStrength;
+  assert.equal(strength.array.byteLength, pos.count);
+  const patch = { rearX: -0.012, rearZ: 0.512 };
+  state.weather = 1;
+  state.rear = false;
+  const drop = (time, reorder = false) => {
+    state.time = time;
+    strength.clearUpdateRanges();
+    mist.reset(state);
+    if (reorder) mist.add(ahead, frame);
+    mist.add(player, frame, patch);
+    mist.finish();
+    const i = reorder ? 25 : 0;
+    assert.deepEqual(strength.updateRanges, [
+      { start: 0, count: points.geometry.drawRange.count },
+    ]);
+    return [pos.getX(i), pos.getY(i), pos.getZ(i), strength.array[i]];
+  };
+  frame.identity().setPosition(10, 2, 5);
+  const first = drop(0);
+  assert(Math.abs(first[0] - 9.988) < 1e-5);
+  assert(Math.abs(first[2] - 5.552) < 1e-5);
+  const mid = drop(0.1);
+  frame.makeRotationY(0.6).setPosition(10.3, 2, 3);
+  player.v = 12;
+  const last = drop(0.2, true);
+  for (const axis of [0, 1, 2]) {
+    const second = last[axis] - 2 * mid[axis] + first[axis];
+    assert(Math.abs(second + (axis === 1 ? 0.0981 : 0)) < 1e-5);
+  }
+  assert(first[3] > mid[3] && mid[3] > last[3]);
+  assert.deepEqual(drop(0.2), last);
+  frame.identity().setPosition(20, 2, 5);
+  assert(Math.abs(drop(0)[0] - 19.988) < 1e-5);
+  frame.setPosition(22, 2, 5);
+  assert(Math.abs(drop(2)[0] - 21.988) < 1e-5);
+  state.weather = 2;
+  frame.setPosition(24, 2, 5);
+  assert(Math.abs(drop(2)[0] - 23.988) < 1e-5);
   console.log(
     "Off-course fallback, rear tyre spray and weather changes passed",
   );
