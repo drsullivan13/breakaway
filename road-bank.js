@@ -61,3 +61,12 @@ export function bankGeometry() {
   }
   return { add, finish };
 }
+
+// A raised shoulder can hide the hillside, or a cut can expose it above
+// the shoulder. Embed the scan in whichever surface is visible at its centre.
+export function rockHeight(s, x, z, height, shoulder, ground) {
+  const verge = shoulder(s, x, z);
+  const slope = ground(x, z);
+  const top = verge == null ? slope : slope == null ? verge : Math.max(verge, slope);
+  return top == null ? null : top - height * 0.24;
+}

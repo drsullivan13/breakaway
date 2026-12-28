@@ -1,5 +1,6 @@
 import { fetchAsset } from "./assets.mjs";
-import { bankGeometry, bankGround } from "../road-bank.js";
+import { vergeHeight } from "../verge-height.js";
+import { bankGeometry, bankGround, rockHeight } from "../road-bank.js";
 import * as T from "three";
 import fs from "node:fs";
 import assert from "node:assert/strict";
@@ -9,6 +10,16 @@ const { terrainHeight } = await import("../woodland.js");
 const data = new Uint16Array(fs.readFileSync("near.bin").buffer),
   index = new Map();
 terrainHeight(data, index);
+// The shoulder falls away from the road and ends before the outer rocks.
+const verge = vergeHeight([0, 5, 0, 2, 3, 0, 0, 6, 2, 2, 4, 2], 2, 160);
+const missing = () => null;
+const rising = (x, z) => x + z + 2;
+assert.equal(rockHeight(160, 1, 1, 1, verge, rising), 4.5 - 0.24);
+assert.equal(rockHeight(160, 2, 1, 1, verge, rising), 5 - 0.24);
+assert.equal(rockHeight(160, 3, 1, 2, verge, rising), 6 - 0.48);
+assert.equal(rockHeight(160, 1, 1, 1, verge, missing), 4.5 - 0.24);
+assert.equal(rockHeight(160, 3, 1, 1, verge, missing), null);
+
 const material = new T.MeshLambertMaterial({ side: T.DoubleSide });
 for (const soft of [true, false]) {
   const sample = bankGround(data, index, soft);
@@ -27,6 +38,8 @@ for (const soft of [true, false]) {
         point.set(side * (shoulder(s) + 2.87), -0.25, 0).applyMatrix4(matrix);
         const h = sample(point.x, point.z);
         assert(Number.isFinite(h));
+        const y = rockHeight(s, point.x, point.z, 0.5, missing, sample);
+        assert.equal(y, h - 0.12);
         bank.add(point, s === start, h, matrix.elements);
       }
     }

@@ -73,7 +73,7 @@ import { streets } from "./street.js";
 import { elbowCue } from "./relay.js";
 import { loadSurvey } from "./survey.js";
 import { detailSelection, riderProjection } from "./render/riders/rider-detail.js";
-import { bankGround, bankGeometry } from "./road-bank.js";
+import { bankGround, bankGeometry, rockHeight } from "./road-bank.js";
 import { createValley, valleyShader } from "./valley.js";
 import { cutting } from "./cutting.js";
 import { balance, grip, topGrip } from "./cycling-motion.js";
@@ -1491,6 +1491,7 @@ function* segment(n) {
     }
   }
   const bank = bankGeometry();
+  const shoulders = [];
   for (let side of [0, -1, 1]) {
     yield batch;
     let pos = [],
@@ -1572,14 +1573,15 @@ function* segment(n) {
       }
     }
     yield batch;
-    if (side)
-      plants.groundRoots(side, vergeHeight(pos, strip.length, begin), {
+    if (side) {
+      const sample = vergeHeight(pos, strip.length, begin);
+      shoulders[side > 0 ? 1 : 0] = sample;
+      plants.groundRoots(side, sample, {
         pos,
         columns: strip.length,
         begin,
         colors: shoulderColors,
       });
-    if (side) {
       yield batch;
       seeds.scatter(side, begin, strip.length, pos, shoulderColors);
       batch.grassRows = seeds.rows;
@@ -1631,12 +1633,19 @@ function* segment(n) {
     delete batch.parts.scree;
   }
   const shape = (...a) => batch.shape(...a);
-  function rockScan(k, c, x, y, z, w, h, d, pitch, yaw, roll = 0) {
-    partPosition.set(x, y, z);
+  function rockScan(s, k, c, x, z, w, h, d, pitch, yaw, roll = 0) {
+    partPosition.set(x, 0, z);
     partScale.set(w, h, d);
     partRotation.setFromEuler(partEuler.set(pitch, yaw, roll, "XYZ"));
     const world = batch.transform();
-    if (clearRock(world)) batch.addPart(k, c, world);
+    if (!clearRock(world)) return;
+    const m = world.elements;
+    const y = rockHeight(
+      s, m[12], m[14], h, shoulders[x > 0 ? 1 : 0], groundAtBank,
+    );
+    if (y == null) return;
+    m[13] = y;
+    batch.addPart(k, c, world);
   }
   for (let s = start; s < Math.min(start + 160, roadEnd); s += 4) {
     if ((s - start) % 32 === 0) yield batch;
@@ -1790,10 +1799,10 @@ function* segment(n) {
           const roll = -side * (0.08 + rand() * 0.23);
           if (exposure > 0.21)
             rockScan(
+              s,
               "scan" + kind,
               exposure > 0.65 ? 0xd9e0e6 : 0xbcc5b3,
               side * (edge + offset),
-              -0.36,
               pitch * 3.8,
               width * (0.58 + 0.42 * exposure),
               Math.min(size * (0.18 + 0.67 * exposure), width * 1.17),
@@ -1806,10 +1815,10 @@ function* segment(n) {
         if (!fans && rand() < 0.46) {
           const size = 0.18 + rand() * 0.64;
           rockScan(
+            s,
             "scan" + Math.floor(rand() * 3),
             0xe4e4d8,
             side * (edge + size + 0.35 + rand() * 1.2),
-            -0.14,
             rand() * 2,
             size,
             size * 0.78,
