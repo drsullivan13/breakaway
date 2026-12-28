@@ -144,6 +144,13 @@ export function steerBike(r, steer, held, low, high, grip, curve, wind, brake, d
   // steering as the bike moves across the lane in the requested direction.
   const force = Math.min(room, 4.5 * grip * grip, speed * 1.3);
   let impulse = 0;
+  // Scale damping once per tick. A partial drag must not eventually
+  // drive the bike across the road faster than full steering.
+  const direction = Math.sign(steer);
+  const magnitude = Math.abs(steer);
+  const damping = 2.5 * direction * Math.sqrt(magnitude);
+  const drive = force * magnitude;
+  const limit = room * magnitude;
   const max = speed * 0.38;
   let across = r.crossSpeed;
   let x = r.x;
@@ -151,7 +158,7 @@ export function steerBike(r, steer, held, low, high, grip, curve, wind, brake, d
     const active = t < held;
     const h = Math.min(1 / 120, dt - t, active ? held - t : Infinity);
     const command = active && steer
-      ? steer * Math.max(0, Math.min(room, force - 2.5 * steer * across))
+      ? direction * Math.max(0, Math.min(limit, drive - damping * across))
       : 0;
     impulse += command * h;
     const outward = curve * Math.max(0, speed * speed - across * across);

@@ -43,11 +43,12 @@ export function raceInputs() {
   function firstStep(r, step, lever) {
     const left = has("ArrowLeft"),
       right = has("ArrowRight");
-    const steer = +right - left;
+    const digital = left || right;
+    const steer = digital ? +right - left : (r.pointerSteer ?? 0);
     const brake = Math.max(lever, has("Space") ? 1 : has("KeyX") ? 0.25 : 0);
     const sprint = has("Sprint");
     if (step > 0) {
-      r.steer = left || right ? steer : +rightTap - leftTap;
+      r.steer = digital || r.pointerSteer != null ? steer : +rightTap - leftTap;
       r.brake = Math.max(brake, brakeTap);
       r.sprinting = sprint || sprintTap;
       r.tick(step);

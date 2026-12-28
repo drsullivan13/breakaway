@@ -1,5 +1,5 @@
-// A drag sets a lateral destination in road metres. It never moves the
-// bike directly. The race simulation resolves traffic and the road edge.
+// Keep the steering origin under the initial contact. A centred drag
+// releases the bars even while the same thumb is working the brake.
 import { clamp, shoulder } from "./race.js";
 
 export function lineControl(hud, guide, current) {
@@ -9,18 +9,17 @@ export function lineControl(hud, guide, current) {
     braking = 0,
     startX,
     startY,
-    origin,
-    metres,
+    travel,
     race;
   const dot = guide.querySelector("i"),
-    ring = guide.querySelector("b"),
+    marker = guide.querySelector("b"),
     band = guide.querySelector("em");
   function reset() {
     const pointer = id;
     id = null;
     effort = 0;
     braking = 0;
-    if (race) race.lineTarget = null;
+    if (race) race.pointerSteer = null;
     race = null;
     guide.hidden = true;
     if (pointer !== null && hud.hasPointerCapture(pointer))
@@ -81,7 +80,7 @@ export function lineControl(hud, guide, current) {
   // screen coordinates before formatting CSS or touching the indicator.
   let left, width, target, position;
   function update() {
-    if (!race || race.lineTarget === null) return;
+    if (!race || race.pointerSteer === null) return;
     const limit = Math.min(2.68, shoulder(race.p.s) - 0.61);
     const zone = race.shelterBand;
     const hidden = !zone || !!zone.status || !!race.rear;
@@ -92,10 +91,9 @@ export function lineControl(hud, guide, current) {
       if (left !== offset) band.style.left = "calc(50% + " + (left = offset) + "px)";
       if (width !== span) band.style.width = (width = span) + "px";
     }
-    const requested = clamp(race.lineTarget, -limit, limit);
-    const aim = Math.round((60 * requested) / limit);
+    const aim = Math.round(60 * race.pointerSteer);
     const bike = Math.round(60 * clamp(race.p.x / limit, -1, 1));
-    if (target !== aim) ring.style.transform = "translateX(" + (target = aim) + "px)";
+    if (target !== aim) marker.style.transform = "translateX(" + (target = aim) + "px)";
     if (position !== bike) dot.style.transform = "translateX(" + (position = bike) + "px)";
   }
   hud.addEventListener("pointerdown", (event) => {
@@ -109,7 +107,7 @@ export function lineControl(hud, guide, current) {
     if (touch) event.preventDefault();
     startX = event.clientX;
     startY = event.clientY;
-    metres = 1 / clamp(innerWidth * 0.125, 40, 64);
+    travel = clamp(innerWidth * 0.125, 40, 64);
     hud.setPointerCapture(id);
   });
   hud.addEventListener("pointermove", (event) => {
@@ -132,14 +130,15 @@ export function lineControl(hud, guide, current) {
         race.action(next > 0 ? "ArrowUp" : "ArrowDown");
       effort = next;
     }
-    if (race.lineTarget === null) {
+    if (race.pointerSteer === null) {
       if (Math.abs(dx) <= 7 || (!touch && Math.abs(dx) < Math.abs(dy))) return;
-      origin = race.p.x;
       race.action(dx > 0 ? "ArrowRight" : "ArrowLeft");
       positionGuide();
     }
-    const shift = Math.sign(dx) * Math.max(0, Math.abs(dx) - 7) * metres;
-    race.lineTarget = clamp(origin + shift, -2.68, 2.68);
+    // A progressive response leaves room for small corrections and
+    // reaches the same maximum steering force as a held key.
+    const amount = clamp((Math.abs(dx) - 7) / travel, 0, 1);
+    race.pointerSteer = Math.sign(dx) * amount * (0.45 + 0.55 * amount);
     update();
   });
   for (const name of ["pointerup", "pointercancel", "lostpointercapture"])

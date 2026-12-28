@@ -15,6 +15,8 @@ if (crosswind) {
     Object.assign(q, { s: 14490 - 35 - q.id * 3, x: 0, v: 6.6 });
   r.p.s = 14490;
   r.group[8].s = 14492.85;
+  // Leave a reachable draft after the brake pressure checks below.
+  r.group[8].v = 5.5;
 }
 const key = "breakaway-stage17-v1";
 const browser = await launchBrowser();

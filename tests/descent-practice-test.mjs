@@ -1,5 +1,6 @@
 import { fetchAsset } from "./assets.mjs";
 import assert from "node:assert/strict";
+import { raceInputs } from "../race-controls.js";
 import { hairpinBrake, hairpinKeys } from "./descent-scenario.mjs";
 import { descentPractice, descentResult } from "../descent-practice.js";
 global.fetch = fetchAsset;
@@ -78,10 +79,10 @@ for (const hz of [10, 30, 60]) {
 
 // Both keyboard and thumb steering leave the braking point to the rider.
 for (const practice of [false, true]) {
-  for (const lineTarget of [null, 0]) {
+  for (const pointerSteer of [null, 0]) {
     const r = practice ? descentPractice(race()) : race();
     r.direct = true;
-    r.lineTarget = lineTarget;
+    r.pointerSteer = pointerSteer;
     r.group.splice(0, r.group.length, r.p);
     Object.assign(r.p, { s: 16695, x: 0, v: 16 });
     assert.equal(turnGuide(r).phase, "Brake");
@@ -140,6 +141,28 @@ for (let frame = 0; frame < 246; frame++) {
   if (frame === 240) assert(manual.p.bank < -0.25);
 }
 assert(manual.p.s > 16760);
+
+// A held drag uses the same bars as the keyboard. Centring the thumb
+// cannot lock the bike to the bend, and excess speed sends it wide.
+for (const braking of [false, true]) {
+  const touch = descentPractice(race());
+  const inputs = raceInputs();
+  let pressure = 0;
+  touch.pointerSteer = 0;
+  for (let frame = 0; frame < 246 && !touch.vergeSide; frame++) {
+    touch.pointerSteer = hairpinKeys[frame] ?? touch.pointerSteer;
+    if (braking) pressure = hairpinBrake[frame] ?? pressure;
+    for (let i = 0; i < 2; i++) inputs.firstStep(touch, 1 / 48, pressure);
+  }
+  if (braking) {
+    assert.equal(touch.vergeSide, 0);
+    assert.equal(touch.p.s, manual.p.s);
+    assert.equal(touch.p.x, manual.p.x);
+  } else {
+    assert.equal(touch.vergeSide, -1);
+    assert(touch.p.s < 16745);
+  }
+}
 
 // Effort releases both the tuck and any chosen wheel.
 const faster = descentPractice(race()),

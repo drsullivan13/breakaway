@@ -1,3 +1,4 @@
+import { steerBike } from "../handling.js";
 import { fetchAsset } from "./assets.mjs";
 import assert from "node:assert/strict";
 global.fetch = fetchAsset;
@@ -77,3 +78,31 @@ assert(double.p.x > 0.17 && double.p.x < 0.3);
 console.log(
   "Stops, mirrored taps, reversals, lean recovery and repeated presses passed",
 );
+
+// On a straight road, steering harder should increase both lateral
+// displacement and speed, even after a sustained drag reaches equilibrium.
+function drag(steer, hz, grip = 1, brake = 0) {
+  const bike = { v: 14, x: 0, bank: 0, crossSpeed: 0 };
+  const contact = {};
+  const dt = 1 / hz;
+  for (let i = 0; i < 3 * hz; i++) {
+    bike.x = steerBike(
+      bike, steer, dt, -10, 10, grip, 0, 0, brake, dt, contact,
+    );
+    assert(Math.hypot(contact.sideLoad, brake * 0.8) <= 7.8 * grip * grip + 1e-8);
+  }
+  return bike;
+}
+for (const hz of [24, 60, 120]) {
+  let previous = drag(0, hz);
+  assert.equal(previous.x, 0);
+  for (const amount of [0.1, 0.25, 0.5, 0.75, 1]) {
+    const right = drag(amount, hz);
+    const left = drag(-amount, hz);
+    assert.equal(right.x, -left.x);
+    assert(right.x > previous.x && right.crossSpeed > previous.crossSpeed);
+    assert(drag(amount, hz, 0.65, 3).x < right.x);
+    previous = right;
+  }
+}
+console.log("Progressive steering and reduced grip passed");

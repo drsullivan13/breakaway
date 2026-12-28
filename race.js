@@ -335,6 +335,7 @@ export function race(saved, start = "rolling") {
     brake: false,
     braking: 0,
     steer: 0,
+    pointerSteer: null,
     direct: false,
     vergeSide: 0,
     lineTarget: null,
@@ -1657,7 +1658,9 @@ export function race(saved, start = "rolling") {
       if (me) {
         // Give even a one-frame tap enough time to start a line change on
         // high-refresh displays. Count simulated time so speed-up stays bounded.
-        if (state.steer && state.steer !== tapDirection) {
+        if (state.pointerSteer !== null) {
+          tapRemaining = tapDirection = 0;
+        } else if (state.steer && state.steer !== tapDirection) {
           tapDirection = state.steer;
           tapRemaining = 0.16;
         }

@@ -16,7 +16,7 @@ try {
     await page.route("**/engine.js", (route) =>
       route.fulfill({
         contentType: "text/javascript",
-        body: "export async function create(){document.body.prepend(document.createElement('canvas'));return () => null;}",
+        body: "export async function create(){document.body.prepend(document.createElement('canvas'));return r => { window.sim = r; return null; };}",
       }),
     );
     await page.goto("http://localhost:3000/" + query);
@@ -25,6 +25,7 @@ try {
     await page.evaluate(() => {
       const start = performance.now();
       for (let i = 0; i <= 16; i++) window.ride(start + i * 250);
+      window.now = start + 4000;
     });
     const cdp = await page.context().newCDPSession(page);
     const touch = (type, x, y = 510) =>
@@ -32,6 +33,10 @@ try {
         type: "touch" + type,
         touchPoints: x ? [{ x, y, id: 1 }] : [],
       });
+    const sample = () => page.evaluate(() => {
+      window.ride(window.now += 20);
+      return [window.sim.steer, window.sim.brake, window.sim.lineTarget];
+    });
     const menu = page.locator("dialog[open]");
     for (const x of [85, 215, 85]) {
       await touch("Start", 150);
@@ -39,8 +44,18 @@ try {
       assert.equal(await menu.count(), 0);
       await touch("Move", x);
       await page.waitForSelector("#line-guide");
+      assert.deepEqual(await sample(), [Math.sign(x - 150), 0, null]);
+      await touch("Move", 180, 642);
+      await page.waitForFunction(() => window.sim.pointerSteer > 0 && window.sim.pointerSteer < 1);
+      const [partial, brake] = await sample();
+      assert(partial > 0.3 && partial < 0.4);
+      assert.equal(brake, 1);
+      await touch("Move", 150, 642);
+      await page.waitForFunction(() => window.sim.pointerSteer === 0);
+      assert.deepEqual(await sample(), [0, 1, null]);
       await touch("End");
       await page.waitForSelector("#line-guide", { state: "hidden" });
+      assert.deepEqual(await sample(), [0, 0, null]);
       assert.equal(await menu.count(), 0);
     }
     const button = await page.locator("#pause").boundingBox();
