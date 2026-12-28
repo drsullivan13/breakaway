@@ -1,3 +1,4 @@
+import { bikeHeading } from "./handling.js";
 import { riderWindow } from "./field-order.js";
 import { at, direction, shoulder, clamp, angle } from "./race.js";
 import { Vector3 } from "three";
@@ -5,7 +6,7 @@ import { Vector3 } from "three";
 // Wheel speed is the magnitude of travel, so the lateral fraction is
 // the sine of the heading. Fade toward the road tangent at walking pace.
 export function riderHeading(r) {
-  return -Math.asin(clamp((r.crossSpeed || 0) / Math.max(3, r.v), -0.38, 0.38));
+  return bikeHeading(r.crossSpeed, r.v, !!r.id);
 }
 
 // Limit camera lag independently of alternating pedal rock and bar motion.

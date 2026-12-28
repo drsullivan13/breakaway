@@ -10,6 +10,7 @@ import {
   rollToward,
   advanceLever,
   brakeLimit,
+  bikeHeading,
   cornerBrake,
   dragArea,
 } from "./handling.js";
@@ -159,6 +160,55 @@ const profiles =
 const { roadDistances, pitches, bends, windHead, windSide, tightTurn, bendProfiles, descentLines } =
   profiles;
 export const finishStage = { road, widths, profiles, module: stage.module };
+// The final five survey stations form a straight chord. The rendered
+// road frame still rotates along it, so the two lanes reach the gate
+// at slightly different stations. Project onto the stripe normal.
+const gateYaw = direction(length);
+const gateScale = (roadDistances.at(-1) - roadDistances.at(-2)) / 5;
+const gateCos = 1 / Math.hypot(1, pitches.at(-1));
+function tyreAtGate(s, x, heading) {
+  const yaw = direction(s) - gateYaw;
+  return (s - length) * gateScale + x * Math.sin(yaw) * gateCos +
+    (0.51 + wheelRadius) * Math.cos(yaw + heading);
+}
+
+// Resolve the instant within the step, including any change of line.
+// Only riders in the last two stations reach this path.
+function crossGate(r, time, dt, startX, prior, speed) {
+  const endHeading = bikeHeading(r.crossSpeed, r.v, !!r.id);
+  const end = tyreAtGate(r.s, r.x, endHeading);
+  if (end < 0) return false;
+  const heading = bikeHeading(prior, speed, !!r.id);
+  const start = tyreAtGate(r.previous, startX, heading);
+  // An older checkpoint can already have the front tyre over the line.
+  let fraction = 0;
+  if (start < 0) {
+    // The lane rotates near the stripe. Refine the linear estimate
+    // only on the crossing step, stopping within 0.1 mm of the line.
+    const span = end - start;
+    fraction = -start / span;
+    for (let i = 0; i < 3; i++) {
+      const error = tyreAtGate(
+        r.previous + fraction * (r.s - r.previous),
+        startX + fraction * (r.x - startX),
+        heading + fraction * (endHeading - heading),
+      );
+      if (Math.abs(error) < 0.0001) break;
+      fraction = clamp(fraction - error / span, 0, 1);
+    }
+  }
+  r.finish = Math.max(Number.EPSILON, time - dt * (1 - fraction));
+  if (!r.id) {
+    // Keep the camera on the crossing while the results use the end marker.
+    r.finishStation = r.previous + fraction * (r.s - r.previous);
+    r.finishHeading = heading + fraction * (endHeading - heading);
+    r.x = startX + fraction * (r.x - startX);
+  }
+  r.s = length;
+  r.v = 0;
+  return true;
+}
+
 export const roadGrip = (weather) =>
   weather === 2 ? 0.6 : weather === 1 ? 0.83 : 1;
 const playerCritical = 337;
@@ -2499,11 +2549,11 @@ export function race(saved, start = "rolling") {
       maxAdvance = Math.max(maxAdvance, advance);
       r.s += advance;
       const marker = Math.floor(r.s / 50);
-      if (marker > 0 && marker <= 1300 && r.previous < marker * 50) {
+      if (marker > 0 && marker < 1300 && r.previous < marker * 50) {
         const crossing = state.time - (r.s - marker * 50) / progress;
         if (!timing[marker] || crossing < timing[marker])
           timing[marker] = crossing;
-        if (me && (marker === 300 || marker === 740 || marker === 1300))
+        if (me && (marker === 300 || marker === 740))
           stats.splits.push({ km: marker / 20, time: crossing });
       }
       if (me) {
@@ -2600,10 +2650,9 @@ export function race(saved, start = "rolling") {
           if (r.stand > 0.5) stats.standing += dt;
         } else if (r.v > 1) stats.coasting += dt;
       }
-      if (r.s >= length) {
-        r.finish = state.time - (r.s - length) / Math.max(progress, 0.001);
-        r.s = length;
-        r.v = 0;
+      if (r.s >= length - 2 && crossGate(r, state.time, dt, startX, prior, v)) {
+        if (!timing[1300] || r.finish < timing[1300]) timing[1300] = r.finish;
+        if (me) stats.splits.push({ km: 65, time: r.finish });
         crossings?.push(r);
       } else if (r.attacking || (me && r.watts > 470)) {
         attacks[attackCount++] = r;

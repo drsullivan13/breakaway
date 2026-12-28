@@ -37,12 +37,23 @@ export function results(host, r, report) {
     tabs = host.querySelectorAll(".result-tabs button");
   const download = get(".export"),
     find = get(".find-rider");
+  let victory = me.rank === 1 ? get(".result-summary div:last-child") : null;
   let view = 0,
     printed = 0,
     worker,
     cancel;
   function update(batch) {
     if (batch) appendFinishers(rows, batch);
+    // Second place can arrive in the same step or in a later worker batch.
+    if (victory && rows.length > 1) {
+      const margin = rows[1].gap;
+      if (margin === 0) victory.lastChild.textContent = "Shared win";
+      else {
+        victory.firstChild.textContent = "Won by";
+        victory.lastChild.textContent = finishTime(margin, true).slice(1);
+      }
+      victory = null;
+    }
     const complete = rows.length === total;
     if (view !== 2)
       list.insertAdjacentHTML(

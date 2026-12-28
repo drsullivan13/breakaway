@@ -244,3 +244,10 @@ export function steerBike(r, steer, held, low, high, grip, curve, wind, brake, d
   contact.sideLoad = wind - impulse / Math.max(dt, 0.0001);
   return x;
 }
+
+// Wheel speed includes lateral motion. Fade yaw at walking pace.
+export function bikeHeading(crossSpeed, speed, rival = false) {
+  const fraction = (crossSpeed || 0) / Math.max(3, speed);
+  const limit = rival ? Math.sin(0.26) : 0.38;
+  return -Math.asin(Math.max(-limit, Math.min(limit, fraction)));
+}

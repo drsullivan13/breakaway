@@ -14,6 +14,7 @@ Run commands from the project root after `npm ci`. Node 22.12 or newer is recomm
 | `node tests/wheel-range-test.mjs` | Count rider lookups for bridge targets, drafting, traffic clearance and rear-view chasers. Check riders entering the search area during overtakes. |
 | `node tests/field-order-test.mjs` | Compare incremental rider ordering with stable sorting through passes, tied finishes, reversed fields and 600 race ticks. Check practice formations and count full sorts. Verify the shared list of nearby riders against a full scan through passes and rear-view changes. |
 | `node tests/classification-test.mjs` | Compare each batch of new finishers with a full classification, including replayed rows and ties |
+| `node tests/finish-margin.mjs` | Verify shared wins, winning margins, sub-millisecond gaps and late arrivals in Chromium |
 | `node tests/finish-test.mjs` | Verify worker results, CSV, team filtering and restart with route and physics downloads blocked after loading. Set `FALLBACK=1` to test without the worker. |
 | `node tests/route-pack-test.mjs` | Compare decoded road and verge bytes and places with their originals, exercise missing, corrupt and truncated files and browsers without gzip stream support |
 | `node tests/survey-pack-test.mjs` | Compare all decoded terrain bytes to their original grids, enforce a size budget and check fallback on corrupt, short or unsupported streams. |

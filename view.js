@@ -356,7 +356,7 @@ const strokeLeft = legBuffer(),
 function rider(batch, r, race, legs, arms, exchange, detailed, cast, playerCurve, playerHeading, poses, direct) {
   const manual = direct && r === race.p;
   batch.riderId = r.id;
-  const s = r.s,
+  const s = r.finishStation ?? r.s,
     t = r.phase,
     c = kits[r.team % kits.length],
     skin = [0xc38359, 0xf1ae81, 0x945533, 0xd99567][r.id % 4],
@@ -365,7 +365,7 @@ function rider(batch, r, race, legs, arms, exchange, detailed, cast, playerCurve
   // Align the wheels with actual travel while a rider changes line.
   const heading = r === race.p
     ? playerHeading
-    : clamp(riderHeading(r), -0.26, 0.26);
+    : riderHeading(r);
 
   const giving = r === exchange?.helper;
   const handSide =
@@ -2220,7 +2220,7 @@ export async function create(mode = "auto", initial = 0, progress) {
     courseWind.value = race.wind ?? 0;
     if (!reduced.matches) flagClock.value += Math.min(0.1, dt);
     const p = race.p,
-      s = (focus = p.s),
+      s = (focus = p.finishStation ?? p.s),
       n = Math.floor(s / 160);
     const rear = !!race.rear,
       sense = rear ? -1 : 1;
@@ -2279,7 +2279,7 @@ export async function create(mode = "auto", initial = 0, progress) {
       steerLean += (glance - steerLean) * (1 - Math.exp(-dt * 8));
     }
     // Follow the bike's heading into the corner, with limited lateral swing.
-    const playerHeading = riderHeading(p);
+    const playerHeading = p.finishHeading ?? riderHeading(p);
     const wanted = poses[playerSlot + 3] +
       (direct ? clamp(playerHeading, -0.16, 0.16) : 0);
     const playerCurve = direct ? 0 : rollBend(s, p.x, p.v, p.id);

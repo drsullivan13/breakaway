@@ -33,7 +33,7 @@ try {
     const { race } = await import("../race.js");
     const r = race();
     r.time = 9000;
-    for (const q of r.group) q.s = 64999.98 - 3 * q.id;
+    for (const q of r.group) q.s = 64998.8 - 3 * q.id;
     for (let id = 8; id < 25; id++) {
       Object.assign(r.group[id], {
         s: 65000,

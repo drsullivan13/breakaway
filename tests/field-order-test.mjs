@@ -86,8 +86,8 @@ const tail = race();
 tail.time = 9000;
 for (const q of tail.group)
   Object.assign(q, { s: 64995 - q.id * 3, x: 0, v: 5 });
-Object.assign(tail.p, { s: 64999.9, v: 2, x: -1 });
-Object.assign(tail.group[8], { s: 64999.8, v: 8, x: 1 });
+Object.assign(tail.p, { s: 64998.70, v: 2, x: -1 });
+Object.assign(tail.group[8], { s: 64998.65, v: 8, x: 1 });
 tail.tick(0.1);
 assert(tail.p.finish && tail.riderById(8).finish < tail.p.finish);
 tail.tick(0.1, true);

@@ -15,8 +15,8 @@ r.time = 8999;
 Object.assign(r.group[16], { finish: 8998.99, s: 65000 });
 Object.assign(r.group[15], { finish: 8998.99, s: 65000 });
 Object.assign(r.group[10], { finish: 8998.9901, s: 65000 });
-Object.assign(r.group[8], { s: 64999.97, x: 1 });
-r.p.s = 64999.98;
+Object.assign(r.group[8], { s: 64998.79, x: 1 });
+r.p.s = 64998.8;
 r.tick(0.1);
 const rows = classify(r.group);
 assert.deepEqual(
@@ -69,3 +69,56 @@ assert.equal(classificationCSV(result).trim().split("\r\n").length, 177);
 console.log(
   "Ties, sub-step finishes, frozen player stats, all riders and CSV passed",
 );
+
+// The faster rider would reach the stripe first by bike centre, but
+// the slower rider's front tyre is already closer than the closing gap.
+const { at, direction, roadSlope } = await import("../race.js");
+const gate = direction(65000), pitch = Math.atan(roadSlope(65000));
+let worst = 0;
+for (const hz of [8, 10, 30, 60, 144]) {
+  const two = race(), rival = two.riderById(8);
+  two.time = 9000;
+  two.group.splice(0, 176, two.p, rival);
+  Object.assign(two.p, { s: 64998.7, v: 4, x: -1 });
+  Object.assign(rival, { s: 64998.45, v: 8, x: 1 });
+  while (!rival.finish && two.time < 9001) two.tick(1 / hz, true);
+  const margin = rival.finish - two.p.finish;
+  assert(margin > 0.020 && margin < 0.022);
+  assert.equal(two.timing[1300], two.p.finish);
+  assert.deepEqual(two.stats.splits, [{ km: 65, time: two.p.finish }]);
+  assert.equal(two.gap(), 0);
+  assert.equal(classify(two.group)[0].id, 0);
+
+  // Independently reconstruct the world-space gate and project the
+  // last displayed bike position onto its normal.
+  for (const x of [-1.9, 0, 1.9]) {
+    for (const v of [4, 10, 17]) {
+      for (const s of [64997, 64998.2, 64998.65]) {
+        const solo = race(), p = solo.p;
+        solo.time = 9000;
+        solo.group.splice(1);
+        Object.assign(p, { s, v, x });
+        while (!p.finish && solo.time < 9001) solo.tick(1 / hz);
+        assert(p.finish > 9000 && p.finish <= solo.time);
+        const pos = p.finishStation, yaw = direction(pos);
+        const dx = at(pos, 0) + p.x * Math.cos(yaw) - at(65000, 0);
+        const dz = at(pos, 1) - p.x * Math.sin(yaw) - at(65000, 1);
+        const forward = -dx * Math.sin(gate) - dz * Math.cos(gate);
+        const centre = forward * Math.cos(pitch) + (at(pos) - at(65000)) * Math.sin(pitch);
+        const reach = 0.854 * Math.cos(yaw + p.finishHeading - gate);
+        worst = Math.max(worst, Math.abs(centre + reach));
+      }
+    }
+  }
+}
+assert(worst < 0.0002);
+console.log("Largest modelled front tyre error at the stripe (mm)", worst * 1000);
+
+// A checkpoint from the old midpoint rule may already straddle the line.
+const legacy = race();
+legacy.time = 9000;
+legacy.p.s = 64999.98;
+const restored = race(JSON.parse(legacy.checkpoint()));
+restored.tick(0.1);
+assert.equal(restored.p.finish, 9000);
+assert.equal(restored.timing[1300], 9000);
