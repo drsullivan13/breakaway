@@ -209,6 +209,12 @@ function crossGate(r, time, dt, startX, prior, speed) {
   return true;
 }
 
+// Crank watts for a change in shelter at the same speed and posture.
+// A tailwind pushing the bike cannot earn a negative draft benefit.
+function shelterPower(exposed, v, airDelta, fraction) {
+  return (Math.max(0, v * v + airDelta) * exposed * fraction * v) / 0.97;
+}
+
 export const roadGrip = (weather) =>
   weather === 2 ? 0.6 : weather === 1 ? 0.83 : 1;
 const playerCritical = 337;
@@ -1519,7 +1525,8 @@ export function race(saved, start = "rolling") {
       const extended = cornering || launchTraffic;
       let { draft, limit, target, blocking, obstacle, tow, towLine } =
         scanRoad(i, r, airState, cornering, traction, lateral, extended);
-      const air = 0.5 * density * area * (1 - draft);
+      const exposed = 0.5 * density * area;
+      const air = exposed * (1 - draft);
       // Conserve effort before the Portet. A rider who launched an early
       // break keeps riding at race pace after the initial acceleration.
       const easing = r.s < 15000 ? 4.27 : r.s < 48500 ? 4.39 : 5;
@@ -1619,10 +1626,11 @@ export function race(saved, start = "rolling") {
             rolling,
           );
           // Match the helper's acceleration before a gap opens. As the
-          // captain enters the draft, take the saved drag out of the demand.
+          // captain enters the draft, credit only the extra shelter over
+          // the pilot, who may already be following another wheel.
           const match =
-            (pilot.watts * r.mass) / pilot.mass -
-            0.5 * density * area * draft * v * v * v;
+            (pilot.watts * r.mass) / pilot.mass +
+            shelterPower(exposed, v, airDelta, (pilot.draft || 0) - draft);
           watts = Math.min(
             budget,
             Math.max(watts, match + 18 * (gap - 2.8) + 54 * (pilot.v - v)),
@@ -1894,7 +1902,7 @@ export function race(saved, start = "rolling") {
           watts = clamp(
             ((p.watts ?? requestedWatts) * r.mass) / p.mass +
               (desired - v) * 155 +
-              0.18 * v * (v * v + airDelta) * ((p.draft || 0) - draft),
+              shelterPower(exposed, v, airDelta, (p.draft || 0) - draft),
             0,
             460,
           );
@@ -1914,7 +1922,6 @@ export function race(saved, start = "rolling") {
             : (p.watts ?? requestedWatts)) *
             r.mass) /
           p.mass;
-        const drag = 0.18 * v * (v * v + airDelta);
         if (!blocking) {
           if (!pace && (active || r.s - p.previous > -2.2))
             target = p.x + (p.x > 0 ? -1 : 1);
@@ -1924,7 +1931,7 @@ export function race(saved, start = "rolling") {
         }
         watts = clamp(
           effort +
-            drag * ((p.draft || 0) - draft) +
+            shelterPower(exposed, v, airDelta, (p.draft || 0) - draft) +
             delta * 28 +
             (p.v - v) * 68,
           0,
@@ -2562,9 +2569,7 @@ export function race(saved, start = "rolling") {
         stats.work += watts * dt;
         // Equivalent crank power against the displaced air at this
         // speed. Gravity and tyre losses are unchanged by the group.
-        r.draftWatts =
-          (Math.max(0, v * v + airDelta) * 0.5 * density * area * draft * v) /
-          0.97;
+        r.draftWatts = shelterPower(exposed, v, airDelta, draft);
         stats.draftWork += r.draftWatts * dt;
         if (draft > 0.1) stats.sheltered += dt;
         stats.topSpeed = Math.max(stats.topSpeed, r.v);

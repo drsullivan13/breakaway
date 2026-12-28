@@ -183,3 +183,64 @@ for (const wind of [-0.1, 0, 0.1]) {
     assert(Math.abs(r.p.draft - shelter(metres, 0)) < 1e-9);
   }
 }
+
+// A pacer matching speed at the requested gap should pay only for the
+// difference in shelter. Remove acceleration and crank ramp transients.
+function pacerDemand(s, wind, posture, covered, peel, v = 10) {
+  const r = race();
+  r.wind = wind;
+  r.power = 260;
+  const helper = r.group[1], front = r.group[8];
+  r.group.splice(0, 176, front, helper, r.p);
+  Object.assign(r.p, { s, x: 0, v, watts: 260, draft: 0.4 });
+  Object.assign(helper, {
+    s: s + 2.75, x: 0, v, mass: r.p.mass, watts: 600, pedalPower: 600, posture,
+  });
+  Object.assign(front, { s: helper.s + (covered ? 4 : 25), x: 0, v });
+  r.action("KeyR", 1);
+  r.action("KeyW");
+  assert.equal(r.followId, 1);
+  if (peel) r.action("KeyR");
+  const air = airflow(helper.s, v, wind);
+  const density = 1.225 * Math.exp(-at(helper.s) / 9000);
+  const drag = 0.5 * density * (posture ? 0.212 : 0.319) *
+    Math.max(0, air.along) * air.speed;
+  r.tick(0.01);
+  const expected = 260 + (0.4 - helper.draft) * drag * v / 0.97;
+  assert(Math.abs(helper.watts - expected) < 1e-7);
+  return helper.watts;
+}
+for (const peel of [false, true]) {
+  for (const s of [14400, 28205, 61300])
+    for (const wind of [-1, 0, 1])
+      for (const posture of [0, 1]) {
+        const exposed = pacerDemand(s, wind, posture, false, peel);
+        const covered = pacerDemand(s, wind, posture, true, peel);
+        assert(covered <= exposed);
+        if (!wind) assert(covered < 260 && exposed > 260);
+      }
+  assert.equal(pacerDemand(61300, -1, 0, true, peel, 3), 260);
+}
+console.log("Pacing and peel-off match local wind, density, posture and relative shelter");
+
+// A rival captain responding to an attack on the Portet is sheltered
+// by a pilot who is also in the attacker's wake. Only the difference
+// between their two drag reductions should count toward matching power.
+for (const wind of [-1, 0, 1]) {
+  const r = race(), captain = r.group[8], pilot = r.group[29];
+  const s = 56000, v = 4;
+  r.group.splice(0, 176, r.p, captain, pilot);
+  Object.assign(r, { wind, nextMove: 100, time: 12, power: 540 });
+  for (const [q, gap] of [[r.p, 8], [captain, 0], [pilot, 2.8]])
+    Object.assign(q, { s: s + gap, x: 0, v, watts: 600, pedalPower: 600 });
+  Object.assign(pilot, { markId: 0, markUntil: 20, reactAt: 10 });
+  r.tick(0.01);
+  assert(pilot.chasing);
+  const air = airflow(s, v, wind);
+  const density = 1.225 * Math.exp(-at(s) / 9000);
+  const power = 0.5 * density * 0.319 * Math.max(0, air.along) * air.speed * v / 0.97;
+  if (power) assert(captain.draft > pilot.draft && pilot.draft > 0);
+  const expected = pilot.watts * captain.mass / pilot.mass +
+    (pilot.draft - captain.draft) * power + 54 * (pilot.v - v);
+  assert(Math.abs(captain.watts - expected) < 1e-7);
+}
