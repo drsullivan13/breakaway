@@ -48,6 +48,10 @@ export function pedalStroke(
     pelvis?.heelRise ?? 0.125 + 0.16 * Math.max(0, Math.min(1, lift / 0.065));
   const driving = -heel + 0.142 * s + 0.068 * c + 0.062 * s * c;
   let pitch = -0.055 + (pelvis?.ankleDrive ?? 1) * (driving + 0.055);
+  // Drop the loaded outside heel and relax the raised inside ankle.
+  // Wait for the pedals to align before transferring the rider's weight.
+  const load = side * (pelvis?.footLoad || 0);
+  pitch += 0.16 * load * Math.max(0, load > 0 ? -c : c);
   let shoe = pedal;
   if (pelvis?.support === side && pelvis.free > 0) {
     const { free, travel, rock } = pelvis;

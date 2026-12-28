@@ -252,6 +252,7 @@ export function race(saved, start = "rolling") {
       shiftDuration: 0,
       shiftDepth: 0,
       coastSide: undefined,
+      coastOmega: 0,
       finish: undefined,
       stores: i ? fieldStores(i) : undefined,
       feed: undefined,

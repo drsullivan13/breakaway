@@ -4,7 +4,9 @@ import { autoGear, wheelRadius, gears } from "./gearing.js";
 const pi = Math.PI,
   tau = pi * 2;
 const saturate = (x) => Math.min(1, Math.max(0, x));
-const wrapped = (x) => x - tau * Math.round(x / tau);
+// At a half-turn tie, favour forward rotation. Allow for roundoff when
+// a switchback starts exactly opposite the previous stopping point.
+const wrapped = (x) => x - tau * Math.floor(x / tau + 0.5 - 1e-10);
 
 // The torque peak shifts later in the downstroke when standing.
 // Average -cos(2*phase) analytically over the crank sweep. A full
@@ -65,20 +67,61 @@ export function advanceCranks(
     followEffort(r, barEffort(r), decay);
     trackDrive(r, start, gear);
     r.coastSide = 0;
+    r.coastOmega = 0;
     return;
   }
+  // Unloaded foot motion never contributes to powered cadence or work.
+  const omega = r.rpm ? r.rpm * (tau / 60) : r.coastOmega || 0;
   r.rpm = 0;
   followEffort(r, 0, decay);
-  if (r.v <= 1) return;
+  if (r.v <= 1) {
+    r.coastOmega = 0;
+    return;
+  }
   // Hysteresis keeps a rider from swapping feet on small steering corrections.
   const acceleration = curvature * r.v * r.v;
   if (Math.abs(acceleration) > 1.55) r.coastSide = Math.sign(acceleration);
   else if (Math.abs(acceleration) < 0.65) r.coastSide = 0;
-  const correction = r.coastSide
-    ? wrapped((r.coastSide > 0 ? 0 : pi) - r.phase)
-    : wrapped(pi - 2 * r.phase) * 0.5;
-  r.phase += Math.max(-dt * 5, Math.min(dt * 5, correction));
-  if (gears[r.gear]) trackDrive(r, start, gears[r.gear]);
+  const gear = gears[r.gear];
+  const freeSpeed = gear ? travelSpeed / (wheelRadius * gear.ratio) : Infinity;
+  settlePedals(r, dt, Math.min(omega, freeSpeed), freeSpeed);
+  if (gear && r.phase !== start) trackDrive(r, start, gear);
+}
+
+// Aim for the position nearest the natural stopping point of the legs.
+// Solve the acceleration, cruise and deceleration intervals analytically
+// so a long frame can cross all three without overshoot or substeps.
+function settlePedals(r, dt, omega, freeSpeed) {
+  const accel = 80;
+  const stop = omega * Math.abs(omega) / (2 * accel);
+  const projected = r.phase + stop;
+  const remaining = r.coastSide
+    ? wrapped((r.coastSide > 0 ? 0 : pi) - projected)
+    : wrapped(pi - 2 * projected) * 0.5;
+  if (!omega && Math.abs(remaining) < 1e-10) return;
+  const sign = remaining < 0 ? -1 : 1;
+  const speed = omega * sign;
+  const distance = (stop + remaining) * sign;
+  const cap = sign > 0 ? Math.min(7.5, freeSpeed) : 7.5;
+  const peak = Math.min(cap, Math.sqrt(Math.max(0, accel * distance + speed * speed / 2)));
+  const ramp = Math.abs(peak - speed) / accel;
+  if (dt < ramp) {
+    const next = speed + Math.sign(peak - speed) * accel * dt;
+    r.phase += sign * (speed + next) * dt * 0.5;
+    r.coastOmega = sign * next;
+    return;
+  }
+  const afterRamp = distance - (speed + peak) * ramp * 0.5;
+  const left = afterRamp - peak * (dt - ramp);
+  const braking = peak * peak / (2 * accel);
+  if (left > braking) {
+    r.phase += sign * (distance - left);
+    r.coastOmega = sign * peak;
+    return;
+  }
+  const next = peak ? Math.max(0, peak + accel * (left - braking) / peak) : 0;
+  r.phase += sign * (distance - next * next / (2 * accel));
+  r.coastOmega = sign * next;
 }
 
 // Integrate turns instead of multiplying all previous revolutions by
@@ -214,6 +257,7 @@ export function balance(
   const hipZ = 0.088 * (up * Math.sin(hipPitch) + ahead * Math.cos(hipPitch));
   // Raise the chest over the drops and move the pelvis behind the crank.
   // Leave reach for a shoulder check or a hand changing position.
+  const bend = r.steerLoad == null ? lean : Math.max(-0.48, Math.min(0.48, r.bank || 0));
   const settled = saturate((Math.abs(tuck - 0.4) - 0.1) / 0.3);
   const brace =
     settled *
@@ -225,7 +269,7 @@ export function balance(
     (1 - reach) *
     (1 - Math.abs(glance)) *
     (1 - (r.tops || 0)) *
-    (1 - 0.65 * Math.abs(lean));
+    (1 - 0.65 * Math.abs(bend));
   const rise = brace * (0.052 + 0.12 * tuck * tuck);
   const lift =
       saddleRise * (1 - plant) +
@@ -248,7 +292,6 @@ export function balance(
   // Vary the amount of counter-lean slightly across the bunch.
   // Direct steering has no route lean. Follow the frame as it rolls over,
   // including the short recovery after the bars straighten.
-  const bend = r.steerLoad == null ? lean : Math.max(-0.48, Math.min(0.48, r.bank || 0));
   const corner = bend * (1 - reach) * (1 - Math.abs(glance)) * (1 - stand);
   const roll = -rock * 1.27 - corner * (0.22 + (r.id % 5) * 0.018);
   const headRoll = -rock * 0.8 - corner * (0.64 + (r.id % 7) * 0.024);
@@ -278,6 +321,7 @@ export function balance(
     rise,
     // Keep heels up until seated, even if the rider stops pedalling.
     ankleDrive: stand + (1 - stand) * drive,
+    footLoad: corner * (1 - drive) * (1 - free),
     // Crank torque relative to 55 Nm. Limit the low-cadence estimate
     // around push-off and suppress it entirely while freewheeling.
     tension:
