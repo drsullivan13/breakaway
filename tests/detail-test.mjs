@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { Matrix4 } from "three";
 import { ventedShell, fieldHelmet } from "../render/riders/helmet.js";
 import { legSurface, pedalStroke } from "../render/riders/rider-leg.js";
-import { detailSelection } from "../render/riders/rider-detail.js";
+import { detailSelection, riderFeatures, roadModel, backNumber, rearFace } from "../render/riders/rider-detail.js";
 
 for (const low of [true, false]) {
   for (const mesh of [ventedShell(low), fieldHelmet(low)]) {
@@ -76,4 +76,37 @@ for (const low of [true, false]) {
     legs.rivals,
     "rivals, helmet geometry, full buffers, delivery priority and stability passed",
   );
+}
+
+// Two riders trade places repeatedly at each model boundary. Both
+// approach from outside, then drift apart after six small oscillations.
+for (const low of [true, false]) {
+  const range = low ? 5 : 23;
+  for (const [feature, edge] of [[roadModel, range], [backNumber, 15], [rearFace, 10]]) {
+    for (const hz of [12, 30, 60, 120]) {
+      const select = riderFeatures(low);
+      let switches = 0, last = false, prior = false, unbuffered = 0;
+      for (let frame = 0; frame < 8 * hz; frame++) {
+        const t = frame / hz;
+        const gap = edge + (t < 1 || t >= 7 ? 2 : 0.24 * Math.cos(t * 2 * Math.PI));
+        const inside = feature === roadModel ? gap <= edge : gap < edge;
+        if (prior !== inside) unbuffered++;
+        prior = inside;
+        const next = !!(select(175, gap, false, true) & feature);
+        if (last !== next) switches++;
+        last = next;
+        assert.equal(select(1, edge + 0.1, false, true) & feature, 0);
+      }
+      assert.equal(unbuffered, 12);
+      assert.equal(switches, 2);
+    }
+  }
+  const select = riderFeatures(low);
+  assert(select(3, range + 2, true, false) & roadModel);
+  assert(!(select(3, range + 2, false, false) & roadModel));
+  assert(select(4, 9, false, true) & rearFace);
+  assert(!(select(4, 9, false, false) & rearFace));
+  assert(select(5, range, false, false) & roadModel);
+  assert(select(5, range + 0.6, false, false) & roadModel);
+  assert(!(riderFeatures(low)(5, range + 0.6, false, false) & roadModel));
 }

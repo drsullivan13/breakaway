@@ -86,3 +86,22 @@ export function riderProjection() {
   }
   return { body, bike, project };
 }
+
+// A wheel can drift across a distance threshold repeatedly while drafting.
+// Keep each upgrade until a slightly wider gap opens. Index by bib so
+// changes in race order cannot transfer a model to the next rider.
+export const roadModel = 1, backNumber = 2, rearFace = 4;
+export function riderFeatures(low) {
+  const previous = new Uint8Array(176);
+  const range = low ? 5 : 23;
+  return function select(id, distance, detailed, rear) {
+    const held = previous[id];
+    let features = 0;
+    if (detailed || distance <= range + (held & roadModel ? 0.65 : 0))
+      features |= roadModel;
+    if (distance < 15 + (held & backNumber ? 1 : 0)) features |= backNumber;
+    if (rear && distance < 10 + (held & rearFace ? 0.75 : 0)) features |= rearFace;
+    previous[id] = features;
+    return features;
+  };
+}

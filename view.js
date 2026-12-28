@@ -72,7 +72,7 @@ import { resort, island } from "./resort.js";
 import { streets } from "./street.js";
 import { elbowCue } from "./relay.js";
 import { loadSurvey } from "./survey.js";
-import { detailSelection, riderProjection } from "./render/riders/rider-detail.js";
+import { detailSelection, riderProjection, riderFeatures, roadModel, backNumber, rearFace } from "./render/riders/rider-detail.js";
 import { bankGround, bankGeometry, rockHeight } from "./road-bank.js";
 import { createValley, valleyShader } from "./valley.js";
 import { cutting } from "./cutting.js";
@@ -424,7 +424,8 @@ function rider(batch, r, race, legs, arms, exchange, detailed, cast, turn, poses
     sz = body.sz;
   const bikeRoll = lean + body.rock + (r.bank || 0) + (r.windLean || 0);
   const across = Math.sin(bikeRoll);
-  const distant = Math.abs(s - focus) > (soft ? 5 : 23);
+  const features = batch.features(r.id, Math.abs(s - focus), detailed, race.rear);
+  const distant = !(features & roadModel);
   base.updateMatrix();
   const closeBike = r.id === batch.closeBike;
   const reflect = batch.mirror && Math.abs(r.s - race.p.s) < 15;
@@ -566,7 +567,7 @@ function rider(batch, r, race, legs, arms, exchange, detailed, cast, turn, poses
     twist,
     counter,
   );
-  if (Math.abs(s - focus) < 15) batch.addPart("number", r.id, jersey);
+  if (features & backNumber) batch.addPart("number", r.id, jersey);
   for (let side of [-1, 1]) {
     const leg = pedalStroke(
       t,
@@ -801,7 +802,7 @@ function rider(batch, r, race, legs, arms, exchange, detailed, cast, turn, poses
   const shell = detailed ? "shell" : "helmet";
   const face = !r.id
     ? "head"
-    : detailed || pose || (race.rear && Math.abs(s - focus) < 10)
+    : detailed || pose || (features & rearFace)
       ? "packHead"
       : null;
   if (!face) {
@@ -2074,9 +2075,8 @@ export async function create(mode = "auto", initial = 0, progress) {
   const centre = {};
   const poses = new Float64Array(4 * lightHits.length);
   const riderBounds = new T.Sphere(new V(), 1.9);
-  const selectBike = bikeSelection();
+  let selectBike, selectDetail;
   const detailRange = soft ? 4.35 : 9;
-  const selectDetail = detailSelection(legs.rivals, detailRange);
   const projected = riderProjection();
   const projectionView = new T.Matrix4();
   const arms = armSurface(soft, 2 * (legs.rivals + 1));
@@ -2186,6 +2186,9 @@ export async function create(mode = "auto", initial = 0, progress) {
   let track, clearance, steering, yaw, bank, close, pressure, wide, checkSide, fov;
   function resetRide() {
     bikes.surface.reset();
+    bikes.features = riderFeatures(soft);
+    selectBike = bikeSelection();
+    selectDetail = detailSelection(legs.rivals, detailRange);
     track = trackingCamera();
     clearance = chaseClearance();
     steering = chaseSteering();
