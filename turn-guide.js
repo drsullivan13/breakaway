@@ -51,19 +51,27 @@ finish();
 export function turnGuide(r) {
   const { s, x, v, finish } = r.p;
   if (finish || r.rear) return null;
-  const bend = corners.find((c) => c.apex + 4 >= s);
+  let lo = 0,
+    hi = corners.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (corners[mid].apex + 4 < s) lo = mid + 1;
+    else hi = mid;
+  }
+  const bend = corners[lo];
   if (!bend || bend.apex > r.practiceEnd) return null;
   const distance = bend.apex - s;
   if (distance > 150) return null;
   const grip = roadGrip(r.weather),
     target = grip * bendLimit(bend.apex, x);
-  const approach = grip * bendLimit(Math.min(bend.apex, s + v * 1.2), x);
+  const preview = Math.min(bend.apex, s + v * 1.2);
   const phase =
     distance <= 4
       ? "Apex"
       : r.braking > 0.15
         ? "Braking"
-        : v > target + 0.6 && v >= approach - 0.25
+        : v > target + 0.6 &&
+            (preview === bend.apex || v >= grip * bendLimit(preview, x) - 0.25)
           ? "Ease off"
           : bend.hairpin
             ? "Hairpin"

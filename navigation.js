@@ -20,101 +20,149 @@ export function navigatorFor(host) {
     );
   layout();
   compact.addEventListener("change", layout);
-  let last = -Infinity, zoom = 0.33;
-  function updateTurn(cue, point) {
-    card.hidden = !cue;
+  let last = -Infinity,
+    zoom = 0.33;
+  let previous;
+  function updateTurn(cue) {
     if (!cue) {
-      arc.removeAttribute("d");
+      if (previous) card.hidden = true;
+      previous = null;
       return;
     }
     const { bend, phase, metres } = cue;
-    const tone =
-      phase === "Braking"
-        ? "#ff875f"
-        : phase === "Ease off"
-          ? "#ffc44d"
-          : "#ffda16";
-    for (const el of [card, host]) el.style.setProperty("--cue", tone);
-    let route = "M" + point(bend.start);
-    for (let k = bend.start + 5; k <= bend.end; k += 5) route += "L" + point(k);
-    arc.setAttribute("d", route);
-    arrow.setAttribute(
-      "d",
-      bend.hairpin
-        ? "M28 31V15a10 10 0 0 0-20 0v10M2 19l6 7 7-7"
-        : "M28 31V18Q28 11 21 11H5m7-7-7 7 7 7",
-    );
-    arrow.setAttribute(
-      "transform",
-      bend.side === "right" ? "translate(36 0) scale(-1 1)" : "",
-    );
-    caption.textContent = metres ? phase + " · " + metres + " m" : phase;
-    speed.textContent = cue.speed;
+    const changed = previous?.bend !== bend;
+    if (
+      !changed &&
+      phase === previous.phase &&
+      metres === previous.metres &&
+      cue.speed === previous.speed
+    )
+      return;
+    if (!previous) card.hidden = false;
+    if (changed) {
+      arrow.setAttribute(
+        "d",
+        bend.hairpin
+          ? "M28 31V15a10 10 0 0 0-20 0v10M2 19l6 7 7-7"
+          : "M28 31V18Q28 11 21 11H5m7-7-7 7 7 7",
+      );
+      arrow.setAttribute(
+        "transform",
+        bend.side === "right" ? "translate(36 0) scale(-1 1)" : "",
+      );
+    }
+    if (phase !== previous?.phase) {
+      const tone =
+        phase === "Braking"
+          ? "#ff875f"
+          : phase === "Ease off"
+            ? "#ffc44d"
+            : "#ffda16";
+      card.style.setProperty("--cue", tone);
+      host.style.setProperty("--cue", tone);
+    }
+    if (phase !== previous?.phase || metres !== previous?.metres)
+      caption.textContent = metres ? phase + " · " + metres + " m" : phase;
+    if (cue.speed !== previous?.speed) speed.textContent = cue.speed;
     card.setAttribute(
       "aria-label",
-      bend.side +
-        " " +
-        (bend.hairpin ? "hairpin" : "bend") +
-        ", " +
-        metres +
-        " metres to apex, target " +
-        cue.speed +
-        " kilometres per hour, " +
-        phase,
+      `${bend.side} ${bend.hairpin ? "hairpin" : "bend"}, ${metres} metres to apex, target ${cue.speed} kilometres per hour, ${phase}`,
+    );
+    previous = cue;
+  }
+
+  // Keep the map transform separate from the card. Nearby riders still
+  // move while the player is stopped, and braking can change in place.
+  let station, mapZoom, highlighted, x, z, sin, cos;
+  let lastField, lastTeam, lastPath, lastArc;
+  let roadIndex = -1;
+  function point(k) {
+    const u = at(k, 0) - x,
+      v = at(k, 1) - z;
+    return (
+      Math.round(72 + zoom * (u * cos - v * sin)) +
+      " " +
+      Math.round(92 + zoom * (u * sin + v * cos))
     );
   }
   return (r, now) => {
     if (now - last < 130) return;
     const elapsed = now - last;
     last = now;
-    const s = r.p.s,
-      d = direction(s),
-      x = at(s, 0),
-      z = at(s, 1);
-    const sin = Math.sin(d),
-      cos = Math.cos(d);
+    const s = r.p.s;
     const cue = turnGuide(r);
+    updateTurn(cue);
     // Magnify the last approach to keep the two arms of a switchback
     // distinct. Track the apex without moving the rider marker.
     const targetZoom = cue
       ? Math.min(1.8, 61 / Math.max(1, cue.bend.apex - s + 20))
       : 0.33;
     // Ease back to the wider map on exit, even at low frame rates.
-    zoom = targetZoom + Math.max(0, zoom - targetZoom) * Math.exp(-elapsed / 280);
-    function point(k) {
-      const u = at(k, 0) - x,
-        v = at(k, 1) - z;
-      return (
-        Math.round(72 + zoom * (u * cos - v * sin)) +
-        " " +
-        Math.round(92 + zoom * (u * sin + v * cos))
-      );
-    }
-    updateTurn(cue, point);
+    zoom =
+      targetZoom + Math.max(0, zoom - targetZoom) * Math.exp(-elapsed / 280);
     if (compact.matches) return;
-    let path = "M" + point(s - 65);
-    for (let i = -60; i <= 260; i += 5) path += "L" + point(s + i);
-    outline.setAttribute("d", path);
-    ahead.setAttribute("d", path);
+    const moved = station !== s;
+    const redraw = moved || mapZoom !== zoom;
+    if (moved) {
+      station = s;
+      const d = direction(s);
+      sin = Math.sin(d);
+      cos = Math.cos(d);
+      x = at(s, 0);
+      z = at(s, 1);
+      const names = places.names;
+      if (
+        roadIndex < 0 ||
+        s < names[roadIndex][0] ||
+        s >= names[roadIndex + 1]?.[0]
+      ) {
+        roadIndex = names.findLastIndex(([at]) => at <= s);
+        tag.textContent = names[roadIndex]?.[1] ?? "";
+      }
+    }
+    const hide = !tag.textContent || !!cue;
+    if (tag.hidden !== hide) tag.hidden = hide;
+    if (redraw) {
+      mapZoom = zoom;
+      let path = "M" + point(s - 65);
+      for (let i = -60; i <= 260; i += 5) path += "L" + point(s + i);
+      if (lastPath !== path) {
+        outline.setAttribute("d", path);
+        ahead.setAttribute("d", path);
+        lastPath = path;
+      }
+    }
+    const bend = cue?.bend;
+    if (bend && (redraw || highlighted !== bend)) {
+      let route = "M" + point(bend.start);
+      for (let k = bend.start + 5; k <= bend.end; k += 5)
+        route += "L" + point(k);
+      if (lastArc !== route) arc.setAttribute("d", route);
+      lastArc = route;
+    } else if (!bend && highlighted) {
+      arc.removeAttribute("d");
+      lastArc = null;
+    }
+    highlighted = bend;
     let field = "",
       mates = "";
     for (const q of r.group) {
+      const gap = q.s - s;
       if (
         q === r.p ||
         q.finish ||
         q.s < 0 ||
-        q.s - s > 260 ||
-        q.s - s < -65 ||
-        Math.abs(q.s - s) < 18
+        gap > 260 ||
+        gap < -65 ||
+        Math.abs(gap) < 18
       )
         continue;
       if (q.team === 0) mates += "M" + point(q.s) + "h.1";
       else field += "M" + point(q.s) + "h.1";
     }
-    others.setAttribute("d", field);
-    team.setAttribute("d", mates);
-    const label = places.names.findLast(([at]) => at <= s)[1];
-    tag.hidden = !label || !card.hidden;
-    tag.textContent = label;
+    if (field !== lastField) others.setAttribute("d", field);
+    if (mates !== lastTeam) team.setAttribute("d", mates);
+    lastField = field;
+    lastTeam = mates;
   };
 }

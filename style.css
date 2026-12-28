@@ -1277,6 +1277,12 @@ dialog.finished {
   #bottom .panel:has(.wind) #meters {font-size:10px;line-height:1.25;}
   #bottom .panel:has(.wind) #speed small {font-size:9px;letter-spacing:.25px;}
 }
+/* Fit the turn cue above both control rows with crosswind drafting on. */
+@media (max-height:360px) {
+  #bottom .panel:has(.wind) {padding-block:4px;}
+  #bottom .panel:has(.wind) #speed {line-height:1;}
+  #bottom .panel:has(.wind) #speed small {margin-block:1px;}
+}
 #save-warning {
   color: #ffde84;
   background: #ffbd2315;

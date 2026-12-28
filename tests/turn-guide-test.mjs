@@ -48,6 +48,8 @@ for (const b of corners) {
 const stations = new Set();
 for (let s = 0; s <= 65000; s += 2) {
   const c = cue(s);
+  const expected = corners.find((bend) => bend.apex + 4 >= s);
+  assert.equal(c?.bend, expected?.apex <= s + 150 ? expected : undefined);
   if (!c) continue;
   assert(Math.abs(c.metres - (c.bend.apex - s)) <= 4);
   assert(c.metres >= 0 && c.metres <= 150);
