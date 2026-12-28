@@ -652,11 +652,12 @@ export function pavement(
     p = new T.Vector3();
   const profile = [
     [0.006, -0.12, 0.32],
-    [0.006, 0.102, 0.64],
-    [0.158, 0.115, 1],
+    // Spend the former apron seam row on the exposed kerb chamfer.
+    [0.006, 0.09, 0.63],
+    [0.024, 0.11, 1],
+    [0.158, 0.115, 0.84],
     innerSlab,
     outerSlab,
-    [1.34, 0.133, 0.46],
     [1.35, 0.135, 0.69],
     [1.36, -1.5, 0.21],
   ];
@@ -686,7 +687,9 @@ export function pavement(
         }
         pos.push(p.x, p.y, p.z);
         colors.push(v * 0.72 * light, v * 0.69 * light, v * 0.63 * light);
-        uv.push(u, s / 2);
+        // Unfold the vertical face and bevel in metres. Keep the slab
+        // coordinates unchanged for grates, streetlights and aprons.
+        uv.push(j < 2 ? y - 0.093 : u, s / 2);
         lampDistance.push(distance);
         if (prev && j) {
           const a = i - profile.length;
@@ -734,12 +737,27 @@ export function pavingMaterial(grain) {
      diffuseColor.rgb*=.36+.45*smoothstep(.012,.045,d2)+.19*smoothstep(.014,.26,d2);
      float grit=texture2D(pavingGrain,st*vec2(.28,.56)).r;
      diffuseColor.rgb*=clamp(.59+grit*2.7,.58,1.2);
-     float slab=st.x<.18?2.:1.;
-     float edge=abs(fract(st.y*slab+.5)-.5);
+     // One-metre kerbstones and two-metre slabs. Resolve mortar and
+     // aggregate to their average tone before individual joints alias.
+     float slab=st.x<.17?2.:1.;
      vec2 pixel=fwidth(st);
-     float joint=smoothstep(0.,.009+pixel.y,edge);
-     float shade=fract(sin(mod(floor(st.y*slab),125.)*31.73)*4291.);
-     diffuseColor.rgb*=(.59+.36*joint)*(.78+.22*shade);
+     float span=pixel.y*slab;
+     float along=st.y*slab;
+     float edge=abs(fract(along+.5)-.5);
+     float joint=smoothstep(0.,.008+span,edge);
+     float shade=fract(sin(mod(floor(along),125.)*31.73)*4291.);
+     float detail=(.46+.5*joint)*(.81+.19*shade);
+     diffuseColor.rgb*=mix(detail,.86,smoothstep(.035,.26,span));
+     if(st.x<.18){
+       // Staining at the gutter, worn top lip and dirt in the back
+       // seam share the grain lookup used for the rest of the slab.
+       float clear=smoothstep(-.10,-.015,st.x+.075*(grit-.15));
+       float lip=1.-smoothstep(.002,.019+pixel.x,abs(st.x-.013));
+       float seam=1.-smoothstep(.001,.012+pixel.x,abs(st.x-.167));
+       float close=1.-smoothstep(.01,.09,pixel.x);
+       diffuseColor.rgb*=mix(vec3(.45,.41,.35),vec3(1.),clear)
+           *(1.+close*(.24*lip-.52*seam));
+     }
      if(st.x>1.34){
        vec2 cell=vec2((st.x-1.34)*2.,st.y*6.);
        cell.x+=.5*mod(floor(cell.y),2.);

@@ -71,6 +71,19 @@ for (const soft of [true, false]) {
       const { lampDistance, uv } = g.attributes;
       if (lampDistance) {
         assert.equal(lampDistance.array.byteLength, pos.count);
+        // Eight profile vertices per row. The face, chamfer and cap
+        // must all advance the texture by their length in metres.
+        assert.equal(pos.count % 8, 0);
+        const a = new T.Vector3(), b = new T.Vector3();
+        for (let row = 0; row < pos.count; row += 8) {
+          assert(uv.getX(row) < -0.2 && uv.getX(row + 2) > 0);
+          for (let i = row; i < row + 3; i++) {
+            a.fromBufferAttribute(pos, i);
+            b.fromBufferAttribute(pos, i + 1);
+            const width = uv.getX(i + 1) - uv.getX(i);
+            assert(Math.abs(a.distanceTo(b) - width) < 0.005);
+          }
+        }
         for (let i = 0; i < pos.count; i++) {
           if (lampDistance.getX(i) || Math.abs(uv.getX(i) - 0.175) > 1e-6) continue;
           const s = uv.getY(i) * 2;
