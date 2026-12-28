@@ -1,5 +1,6 @@
 // Keep the steering origin under the initial contact. A centred drag
 // releases the bars even while the same thumb is working the brake.
+import { trafficEdges } from "./draft-meter.js";
 import { clamp, shoulder } from "./race.js";
 
 export function lineControl(hud, guide, current) {
@@ -104,16 +105,21 @@ export function lineControl(hud, guide, current) {
   }
   // Pointer events and the render loop can present the same line. Compare
   // screen coordinates before formatting CSS or touching the indicator.
+  const edges = trafficEdges(guide);
   let left, width, target, position;
   function update() {
     if (!race || race.pointerSteer === null) return;
     const limit = Math.min(2.68, shoulder(race.p.s) - 0.61);
     const zone = race.shelterBand;
-    const hidden = !zone || !!zone.status || !!race.rear;
+    const lane = race.rear ? null : race.trafficLane;
+    edges(lane);
+    const low = lane && zone ? Math.max(lane.low, zone.low) : zone?.low;
+    const high = lane && zone ? Math.min(lane.high, zone.high) : zone?.high;
+    const hidden = !zone || !!zone.status || !!race.rear || low >= high;
     if (band.hidden !== hidden) band.hidden = hidden;
     if (!hidden) {
-      const offset = (60 * zone.low) / limit;
-      const span = (60 * (zone.high - zone.low)) / limit;
+      const offset = (60 * low) / limit;
+      const span = (60 * (high - low)) / limit;
       if (left !== offset) band.style.left = "calc(50% + " + (left = offset) + "px)";
       if (width !== span) band.style.width = (width = span) + "px";
     }

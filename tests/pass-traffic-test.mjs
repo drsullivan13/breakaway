@@ -79,3 +79,27 @@ for (const dt of [1 / 60, 0.05, 0.1, 0.125]) {
 console.log(
   "Fast rear approaches, blocked exits and clear lanes passed on both sides",
 );
+
+// A faster rider still four metres behind can occupy the entire route
+// to a draft before the adjacent rider check would see them.
+for (const side of [-1, 1]) {
+  const r = race();
+  r.direct = true;
+  r.group.splice(3);
+  const [, front, closing] = r.group;
+  Object.assign(r.p, { s: 14400, v: 6.6, x: 0 });
+  Object.assign(front, { s: 14403, v: 6.6, x: side * 0.8 });
+  Object.assign(closing, { s: 14396, v: 10, x: side * 0.75 });
+  const air = { along: 6.6, slope: 0 };
+  r.tick(1 / 60);
+  const edge = side > 0 ? r.trafficLane.high : r.trafficLane.low;
+  assert(Math.abs(edge - side * 0.09) < 1e-6);
+  const guide = r.draftGuide(air);
+  assert.equal(guide.status, "Traffic");
+  assert.equal(r.windHint(air, guide), "Traffic");
+  assert.equal(JSON.parse(r.checkpoint()).inventory.trafficLane, undefined);
+  closing.s -= 20;
+  r.tick(1 / 60);
+  assert.equal(r.trafficLane, null);
+  assert.equal(r.draftGuide(air).status, "");
+}

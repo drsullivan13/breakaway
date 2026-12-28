@@ -1128,12 +1128,19 @@ main:has(#continue[hidden]) #start,
   box-shadow: 0 3px 10px #0005;
   border-radius: 17px;
 }
-#line-guide::before {
+.draft-scale::before, #line-guide::before {
   content: "";
   position: absolute;
+  inset: -2px 0;
+  border-radius: 2px;
+  --lane-shading: linear-gradient(to right, #ff9347 var(--lane-left,0%),
+    transparent var(--lane-left,0%) var(--lane-right,100%), #ff9347 var(--lane-right,100%));
+  background: var(--lane-shading);
+}
+#line-guide::before {
   inset: 14px 15px 6px;
   border-inline: 2px solid #fff9;
-  background: linear-gradient(#ffffff52,#ffffff52) center / 100% 2px no-repeat,
+  background: var(--lane-shading), linear-gradient(#ffffff52,#ffffff52) center / 100% 2px no-repeat,
     linear-gradient(#ffffff92,#ffffff92) center / 2px 8px no-repeat;
 }
 #line-guide b, #line-guide i {

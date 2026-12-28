@@ -298,6 +298,34 @@ try {
   assert.deepEqual(map.restored, map.solo);
   assert.deepEqual(map.spread, map.reference);
   assert.equal(map.spread[0].split("M").length, 3);
+  const traffic = await page.evaluate(async () => {
+    const { draftMeter } = await import("./draft-meter.js");
+    const host = document.createElement("div");
+    document.body.append(host);
+    const draw = draftMeter(host);
+    const lane = { low: -2, high: 0.2, limit: 2 };
+    draw(true, null, 0, lane);
+    const scale = host.querySelector(".draft-scale");
+    const band = scale.querySelector("em");
+    const right = band.hidden && host.textContent.includes("Right") &&
+      scale.style.getPropertyValue("--lane-right") === "55%";
+    lane.low = -0.2;
+    draw(true, null, 0, lane);
+    const boxed = host.textContent.includes("Both sides") &&
+      scale.style.getPropertyValue("--lane-left") === "45%";
+    const observer = new MutationObserver(() => {});
+    observer.observe(host, { subtree: true, attributes: true, childList: true, characterData: true });
+    for (let i = 0; i < 1000; i++) draw(true, null, 0, lane);
+    const writes = observer.takeRecords().length;
+    observer.disconnect();
+    draw(true, { id: 8, gap: 3, low: -1, high: 1, limit: 2 }, 0, null);
+    const clear = !band.hidden && scale.style.getPropertyValue("--lane-left") === "0%" &&
+      scale.style.getPropertyValue("--lane-right") === "100%";
+    host.remove();
+    return { right, boxed, writes, clear };
+  });
+  assert.deepEqual(traffic, { right: true, boxed: true, writes: 0, clear: true });
+
   const profile = await page.evaluate(async () => {
     const { dashboard } = await import("./telemetry.js");
     const { race } = await import("./race.js");

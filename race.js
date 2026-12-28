@@ -415,6 +415,7 @@ export function race(saved, start = "rolling") {
     braking: 0,
     steer: 0,
     pointerSteer: null,
+    trafficLane: null,
     direct: false,
     vergeSide: 0,
     vergeImpulse: 0,
@@ -428,6 +429,7 @@ export function race(saved, start = "rolling") {
     bridgeTarget,
     draftGuide,
     windHint(air, guide) {
+      if (guide?.status === "Traffic") return "Traffic";
       if (air.along <= 0) return "No wake";
       if (Math.abs(air.slope) < 0.085) return "Sit behind";
       const q = byId[state.followId];
@@ -648,13 +650,14 @@ export function race(saved, start = "rolling") {
     )
       return null;
     const limit = lineLimit(p.s);
+    const lane = state.followId === null && state.trafficLane;
     const guide = {
       id: 0,
       gap: 0,
       limit,
       centre: 0,
-      low: -limit,
-      high: limit,
+      low: lane ? Math.max(-limit, lane.low) : -limit,
+      high: lane ? Math.min(limit, lane.high) : limit,
       status: "",
     };
     const following = state.followId !== null;
@@ -1112,6 +1115,7 @@ export function race(saved, start = "rolling") {
   });
   const windSample = {};
   const leverRamp = {};
+  const lane = { low: 0, high: 0, limit: 0 };
   // Reuse the scan result. The caller consumes it before the next rider.
   const contact = { sideLoad: 0, brakeGrip: 1, edgeSpeed: 0, edgeLoss: 0 };
   const traffic = {
@@ -2321,6 +2325,17 @@ export function race(saved, start = "rolling") {
       // achieved deceleration depends on the turn we are about to solve.
       r.tuck = me ? state.tuck : g < -0.025;
       const freeSteer = manual && state.direct && state.lineTarget === null;
+      // Keep the actual steering bounds for both displays, including
+      // overtakes from behind. No second neighbour scan or saved state.
+      if (me) {
+        state.trafficLane = null;
+        if (freeSteer && (low > -lateral || high < lateral)) {
+          lane.low = Math.max(-lateral, low);
+          lane.high = Math.min(lateral, high);
+          lane.limit = lateral;
+          state.trafficLane = lane;
+        }
+      }
       const ramp = freeSteer && intent && !traffic.emergency ? leverRamp : undefined;
       const pressure = me ? advanceLever(r, Number(state.brake), dt, ramp) : 0;
       const straight = pressure || traffic.emergency

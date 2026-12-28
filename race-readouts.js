@@ -130,8 +130,10 @@ export function raceReadouts(numbers, progress, speed, meters, clock) {
     power(
       label + " " + Math.round(r.sprinting && !r.brake ? 720 : r.power) + " W",
     );
-    const showDraft = !!r.shelterBand || (r.wind && !r.rear && r.bridgeId == null);
-    draft(showDraft, r.shelterBand, p.x);
+    const lane = !r.rear && !p.finish && r.followId == null && r.bridgeId == null
+      ? r.trafficLane : null;
+    const showDraft = !!lane || !!r.shelterBand || (r.wind && !r.rear && r.bridgeId == null);
+    draft(showDraft, r.shelterBand, p.x, lane);
     reading.altitude = altitude;
     return reading;
   };
