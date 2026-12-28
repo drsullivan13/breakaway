@@ -198,12 +198,11 @@ function crossGate(r, time, dt, startX, prior, speed) {
     }
   }
   r.finish = Math.max(Number.EPSILON, time - dt * (1 - fraction));
-  if (!r.id) {
-    // Keep the camera on the crossing while the results use the end marker.
-    r.finishStation = r.previous + fraction * (r.s - r.previous);
-    r.finishHeading = heading + fraction * (endHeading - heading);
-    r.x = startX + fraction * (r.x - startX);
-  }
+  // Preserve the crossing pose independently of the results marker.
+  r.finishStation = r.previous + fraction * (r.s - r.previous);
+  r.finishHeading = heading + fraction * (endHeading - heading);
+  r.finishSpeed = speed + fraction * (r.v - speed);
+  r.x = startX + fraction * (r.x - startX);
   r.s = length;
   r.v = 0;
   return true;

@@ -20,7 +20,7 @@ import { wheelRadius } from "./gearing.js";
 import { spokeLayer } from "./render/bikes/wheel-spokes.js";
 import { chaseRearLimit, chaseClearance, trackingCamera, riderHeading, chaseHeading, chaseAim } from "./tracking-camera.js";
 import { sampleRoadPose, alignRoadPose, sectionFrames } from "./road-pose.js";
-import { finishRoad, joinTrack, roadEnd } from "./finish-road.js";
+import { coastFinisher, finishRoad, joinTrack, roadEnd } from "./finish-road.js";
 import { bikeSelection } from "./render/bikes/rival-bike.js";
 import { resizeSectionInstances, uploadSpan } from "./instance-updates.js";
 import { setKitIndex, setTrim, setRiderColor } from "./render/riders/rider-color.js";
@@ -361,11 +361,11 @@ function rider(batch, r, race, legs, arms, exchange, detailed, cast, playerCurve
     c = kits[r.team % kits.length],
     skin = [0xc38359, 0xf1ae81, 0x945533, 0xd99567][r.id % 4],
     bike = teams[r.team][r.id % 2 ? 1 : 2];
-  const curvature = r === race.p ? playerCurve : rollBend(s, r.x, r.v, r.id);
+  const curvature = r === race.p ? playerCurve : r.coastBend ?? rollBend(s, r.x, r.v, r.id);
   // Align the wheels with actual travel while a rider changes line.
   const heading = r === race.p
     ? playerHeading
-    : riderHeading(r);
+    : r.coastHeading ?? riderHeading(r);
 
   const giving = r === exchange?.helper;
   const handSide =
@@ -2416,17 +2416,25 @@ export async function create(mode = "auto", initial = 0, progress) {
     }
     for (let i = riders.length - 1; i >= 0; i--) {
       let r = riders[rear ? riders.length - 1 - i : i];
-      const gap = sense * (r.s - s);
       if (r === exchange?.helper) continue;
+      if (r.finish && r !== p) {
+        if (rear || s < 64830) continue;
+        r = coastFinisher(r, p.finish || race.time);
+        if (!r) continue;
+      }
+      const gap = sense * (r.s - s);
       if (
         gap >= (rear ? -0.25 : trackSide ? -10 : -chaseRearLimit) &&
         gap < (rear ? 155 : 170) &&
         r.s >= (rear ? -29 : 0) &&
-        (!r.finish || r === p) &&
         riderInRange(visibleRiders, r, p, sense)
       ) {
         const slot = r.id * 4;
-        if (r !== p) {
+        if (r.s > 65000) {
+          finishRoad(base, r.s - 65000, r.x);
+          base.position.toArray(poses, slot);
+          poses[slot + 3] = base.rotation.y;
+        } else if (r !== p) {
           const { x: rx, z: rz } = roadXZ(r.s, centre);
           if (!trackSide || gap > 12) {
             const dx = rx + r.x * cos - px,
