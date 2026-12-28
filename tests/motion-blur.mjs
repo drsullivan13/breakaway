@@ -21,23 +21,29 @@ try {
   await page.goto("http://localhost:3000/blur.html");
   await page.evaluate(async () => {
     const T = await import("three");
-    const { lens, protectRider } = await import("/effects.js");
+    const { lens, protectRider, sceneryMotion } = await import("/effects.js");
     const renderer = new T.WebGLRenderer({ alpha: true, antialias: true });
-    renderer.setClearAlpha(1);
     renderer.setSize(512, 64);
     const gl = renderer.getContext();
     const scene = new T.Scene();
-    const camera = new T.OrthographicCamera(0, 512, 64, 0, 0.1, 10);
+    const camera = new T.PerspectiveCamera(90, 8, 0.1, 1000);
     const finish = lens(renderer, false);
     const geometry = new T.PlaneGeometry(4, 64);
     for (const x of [24, 488]) {
       const material = new T.MeshBasicMaterial({ color: 0x999999 });
       const stripe = new T.Mesh(geometry, material);
       if (x === 24) protectRider(material);
-      stripe.position.set(x, 32, -1);
+      else sceneryMotion(material);
+      stripe.position.set((x - 256) / 4, 0, -8);
+      stripe.scale.setScalar(0.25);
       scene.add(stripe);
     }
-    window.shot = (speed) => {
+    window.shot = (speed, distance = 8, background = 0.8) => {
+      renderer.setClearAlpha(background);
+      // Keep the stripe exactly four pixels wide as its depth changes.
+      const stripe = scene.children[1];
+      stripe.scale.setScalar(distance / 32);
+      stripe.position.set((488 - 256) * distance / 32, 0, -distance);
       renderer.render(scene, camera);
       finish(speed, null);
       const row = new Uint8Array(512 * 4);
@@ -53,11 +59,19 @@ try {
   assert.deepEqual(errors, []);
   assert(still[24] > 100 && still[488] > 100);
   assert.deepEqual(fast.slice(0, 64), still.slice(0, 64));
-  assert(fast[488] < still[488] - 30 && fast[484] > still[484] + 10);
+  assert(fast[488] < still[488] - 30);
+  assert.equal(fast[484], still[484], "sky stays sharp next to a near object");
+  const foreground = await page.evaluate(() => window.shot(1, 8, 1));
+  assert(foreground[484] > still[484] + 10);
+  const middle = await page.evaluate(() => window.shot(1, 24));
+  const far = await page.evaluate(() => window.shot(1, 240));
+  assert(middle[488] > fast[488] && middle[488] < still[488]);
+  assert.deepEqual(far, still);
+  assert.deepEqual(errors, []);
   await page.emulateMedia({ reducedMotion: "reduce" });
   assert.deepEqual(await page.evaluate(() => window.shot(1)), still);
   console.log(
-    "Rider edges, scenery motion, opaque output and reduced motion passed",
+    "Rider edges, near, middle and distant scenery motion, opaque output and reduced motion passed",
   );
 } finally {
   await browser.close();

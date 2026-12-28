@@ -218,16 +218,27 @@ export function trackingFlow(out, camera, sin, cos, slope) {
 // opaque alpha before the browser composites the canvas.
 const masked = new WeakSet();
 export function protectRider(material) {
+  motionMask(material, "rider", "0.");
+}
+
+// gl_FragCoord.w is reciprocal camera depth in the perspective race view.
+// Reserve the top fifth of alpha for scenery, above 3/4 MSAA coverage.
+// Preserve full foreground motion within 9 m and drop it by 120 m.
+export function sceneryMotion(material) {
+  motionMask(material, "scenery", ".8+.2*clamp((9.*gl_FragCoord.w-.075)/.925,0.,1.)");
+}
+
+function motionMask(material, name, alpha) {
   if (material.transparent || masked.has(material)) return;
   masked.add(material);
   const prior = material.onBeforeCompile;
   const key = material.customProgramCacheKey();
-  material.customProgramCacheKey = () => key + "-rider-mask";
+  material.customProgramCacheKey = () => key + "-" + name + "-mask";
   material.onBeforeCompile = function (shader, renderer) {
     prior.call(this, shader, renderer);
     shader.fragmentShader = shader.fragmentShader.replace(
       "#include <dithering_fragment>",
-      "#include <dithering_fragment>\ngl_FragColor.a=0.;",
+      `#include <dithering_fragment>\ngl_FragColor.a=${alpha};`,
     );
   };
 }
@@ -256,7 +267,7 @@ export function lens(renderer, soft) {
  // Reject samples landing on a rider, including partially covered edges.
  vec3 scenery(vec2 uv,vec3 fallback){
   vec4 tap=texture2D(frame,uv);
-  return mix(fallback,tap.rgb,smoothstep(.6,1.,tap.a));
+  return mix(fallback,tap.rgb,smoothstep(.75,.8,tap.a));
  }
  vec3 glare(vec2 uv){vec3 v=texture2D(frame,uv).rgb;return max(v-.77,0.);}
  void main(){
@@ -264,8 +275,9 @@ export function lens(renderer, soft) {
  vec4 centre=texture2D(frame,st);
  vec3 c=centre.rgb;
  float outer=smoothstep(.2,.6,length(r))*smoothstep(.1,.34,abs(r.x));
- vec2 offset=outer*speed*clamp(flow.xy+r*flow.z,vec2(-.55),vec2(.55))*.016;
- if(centre.a>.99 && dot(offset,offset)>.00015*.00015){
+ float motion=clamp(5.*centre.a-4.,0.,1.);
+ vec2 offset=outer*speed*motion*clamp(flow.xy+r*flow.z,vec2(-.55),vec2(.55))*.016;
+ if(dot(offset,offset)>.00015*.00015){
   c=(c*2.+scenery(st+offset,c)+scenery(st-offset,c)
      +scenery(st+offset*2.,c)+scenery(st-offset*2.,c))/6.;
  }

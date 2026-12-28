@@ -94,7 +94,7 @@ export function ribbon(map, road, stone = null, shade = null) {
 
 // SphereGeometry already encodes longitude and latitude. Reuse them to
 // avoid inverse trigonometric functions at every pixel, including on turns.
-export function skyMaterial(clouds) {
+export function skyMaterial(clouds, mask = false) {
   return new T.ShaderMaterial({
     uniforms: { clouds: { value: clouds }, weather: climate },
     side: T.BackSide,
@@ -118,7 +118,7 @@ export function skyMaterial(clouds) {
        c=mix(vec3(.89,.89,.88),c,smoothstep(-.12,.28,d.y));
        vec3 overcast=vec3(.66,.72,.79)*(.83+.24*c.g);
        overcast=mix(${mistRGB},overcast,smoothstep(.08,.52,d.y));
-       gl_FragColor=vec4(mix(c+vec3(.49,.34,.18)*pow(sun,16.)+pow(sun,450.),overcast,min(1.,weather)),1.);
+       gl_FragColor=vec4(mix(c+vec3(.49,.34,.18)*pow(sun,16.)+pow(sun,450.),overcast,min(1.,weather)),${mask ? ".8" : "1."});
      }`,
   });
 }

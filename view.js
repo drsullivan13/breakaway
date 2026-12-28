@@ -117,6 +117,7 @@ import {
   contact,
   lens,
   protectRider,
+  sceneryMotion,
   spray,
   surfaces,
 } from "./effects.js";
@@ -1233,6 +1234,7 @@ async function mountains(scene, baseMaps, volume) {
       );
   };
 
+  if (!soft) sceneryMotion(mat);
   const { cols, step, elevation, tile } = mountainGrid(heights, soft, at);
   const roadCells = routeCells(stageRoad, step * 28.06);
   for (let z = 128; z <= 896; z += 128)
@@ -2031,7 +2033,7 @@ export async function create(mode = "auto", initial = 0, progress) {
   clouds.wrapS = T.RepeatWrapping;
   const sky = new T.Mesh(
     new T.SphereGeometry(11300, soft ? 32 : 64, soft ? 16 : 32),
-    skyMaterial(clouds),
+    skyMaterial(clouds, !soft),
   );
   sky.renderOrder = 5;
   landscape.add(sky);
@@ -2101,6 +2103,13 @@ export async function create(mode = "auto", initial = 0, progress) {
   }
   const wet = reflections(soft);
   wet.receive(asphalt);
+  if (!soft) {
+    for (const m of [
+      paint, asphalt, grass, rock, materials.grove, materials.leaf0, materials.crown0,
+      materials.meadow, materials.stone, materials.wall, materials.paving,
+      materials.slate,
+    ]) if (m) sceneryMotion(m);
+  }
   const finishFrame = lens(renderer, soft);
   let previousWeather = -1;
   const chunks = new Map(),
