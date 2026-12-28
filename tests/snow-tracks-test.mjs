@@ -94,3 +94,62 @@ console.log(
   total / 240,
   "ms per CPU update",
 );
+
+// A wheel disappearing beyond the front of the mask must not leave a
+// connecting stripe when the player catches up. No history on first sight.
+const player = { id: 0, s: 100, x: 0, v: 8 };
+const rival = { id: 1, s: 175, x: 2, v: 12 };
+const pursuit = { p: player, group: [rival, player], time: 0, weather: 2 };
+const trail = snowTracks();
+trail.update(pursuit);
+const stripe = () =>
+  trail.texture.value.image.data.some(
+    (value, index) => index % 256 > 172 && value > 0,
+  );
+function step(s, lead, riders) {
+  pursuit.time++;
+  player.previous = player.s;
+  rival.previous = rival.s;
+  pursuit.maxAdvance = Math.max(s - player.s, lead - rival.s);
+  player.s = s;
+  rival.s = lead;
+  trail.update(pursuit, riders);
+}
+step(101, 190, [player]);
+step(102, 191);
+step(120, 192);
+assert(!stripe());
+step(121, 193);
+assert(stripe());
+
+// Compare the full scan with the sorted search, including the smaller
+// list supplied by the renderer every fifth step.
+const { frameRiders } = await import("../field-order.js");
+const spread = create();
+spread.weather = 2;
+for (const q of spread.group) q.s = 16600 + (80 - q.id) * 12;
+spread.p.s = 16600;
+const all = snowTracks(),
+  local = snowTracks(),
+  nearby = [];
+const reference = { ...spread, maxAdvance: null };
+for (let i = 0; i < 180; i++) {
+  spread.tick(0.1);
+  reference.time = spread.time;
+  all.update(reference);
+  local.update(spread, i % 5 ? undefined : frameRiders(spread, nearby));
+  assert.deepEqual(
+    local.texture.value.image.data,
+    all.texture.value.image.data,
+  );
+}
+// Out-of-range riders may be probed by previous station only.
+spread.tick(0.1);
+for (const q of [spread.group[0], spread.group.at(-1)])
+  Object.defineProperty(q, "s", {
+    get() {
+      throw Error("Read a distant tyre position");
+    },
+  });
+local.update(spread);
+console.log("Culled wheel re-entry and stepped snow masks passed");

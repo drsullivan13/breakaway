@@ -42,6 +42,19 @@ export function practiceOrder(group, front) {
   }
 }
 
+// Search positions from the beginning of the step, before overtakes.
+export function firstAtOrBehind(group, front) {
+  if (!group.length || group[0].previous <= front) return 0;
+  let lo = 0,
+    hi = group.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (group[mid].previous > front) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
 // The map extends 260 m ahead and 65 m behind. Rear view needs 155 m.
 // Previous stations stay sorted through overtakes. Include the longest
 // advance so even a rider passing the near boundary is still considered.
@@ -53,13 +66,7 @@ export function frameRiders(race, buffer) {
   const back = p.s - (race.rear ? 155.001 : 65.001) - maxAdvance;
   if (group[0].previous <= front && group.at(-1).previous >= back) return group;
 
-  let lo = 0,
-    hi = group.length;
-  while (lo < hi) {
-    const mid = (lo + hi) >>> 1;
-    if (group[mid].previous > front) lo = mid + 1;
-    else hi = mid;
-  }
+  const lo = firstAtOrBehind(group, front);
   // In a dense bunch a copy can cost more than the scans it saves.
   const middle = lo + (group.length >>> 1);
   if (middle < group.length && group[middle].previous >= back) return group;

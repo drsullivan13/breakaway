@@ -1,3 +1,4 @@
+import { firstAtOrBehind } from "./field-order.js";
 import * as T from "three";
 
 // A quarter metre per row and 32 samples per metre across the lane.
@@ -9,7 +10,8 @@ const width = 256,
 export function snowTracks() {
   const texture = { value: null },
     focus = { value: 0 };
-  let owner, time, first, data, lastS, lastX;
+  let owner, time, first, data, lastS, lastX, lastSeen;
+  let sample = 0;
   let source, region, occupiedLeft, occupiedRight;
   let full = false;
   // One rectangle covers every physics step since the last draw. Coordinates
@@ -36,6 +38,7 @@ export function snowTracks() {
     data = new Uint8Array(width * rows);
     lastS = new Float64Array(176);
     lastX = new Float32Array(176);
+    lastSeen = new Uint32Array(176);
     occupiedLeft = new Uint16Array(rows);
     occupiedRight = new Uint16Array(rows);
     region = new T.Box2();
@@ -47,7 +50,7 @@ export function snowTracks() {
     map.magFilter = map.minFilter = T.LinearFilter;
     texture.value = map;
   }
-  function update(race) {
+  function update(race, riders = race.group) {
     if (race.weather !== 2) {
       owner = null;
       return;
@@ -65,7 +68,8 @@ export function snowTracks() {
       data.fill(0);
       occupiedLeft.fill(width);
       occupiedRight.fill(0);
-      lastS.fill(NaN);
+      lastSeen.fill(0);
+      sample = 1;
     } else {
       for (let r = first; r < start; r++) {
         const row = r & (rows - 1);
@@ -83,12 +87,21 @@ export function snowTracks() {
     focus.value = race.p.s;
     owner = race;
     time = race.time;
-    for (const q of race.group) {
+    // Only connect consecutive samples. A culled rider can return inside
+    // the mask without ever being visited while outside it.
+    sample++;
+    const back = focus.value - 50;
+    const front = focus.value + 84;
+    // The first draw can follow a jump to a different station. Its old
+    // ordering belongs to the previous scene until physics runs again.
+    const sorted = !reset && race.maxAdvance != null;
+    const begin = sorted ? firstAtOrBehind(riders, front) : 0;
+    const cutoff = sorted ? back - race.maxAdvance - 0.001 : -Infinity;
+    for (let i = begin; i < riders.length; i++) {
+      const q = riders[i];
+      if (q.previous < cutoff) break;
+      if (q.s < back || q.s > front) continue;
       const id = q.id;
-      if (q.s < focus.value - 50 || q.s > focus.value + 84) {
-        lastS[id] = NaN;
-        continue;
-      }
       // Match the wheelbase and yaw limit used by the rendered bicycle.
       const yaw = Math.max(
         -0.26,
@@ -96,8 +109,9 @@ export function snowTracks() {
       );
       const s = (q.s - 0.51 * Math.cos(yaw)) * rate - 0.5;
       const x = (q.x - 0.51 * Math.sin(yaw)) * 32 + width / 2 - 0.5;
-      const old = lastS[id],
+      const old = lastSeen[id] === sample - 1 ? lastS[id] : NaN,
         left = lastX[id];
+      lastSeen[id] = sample;
       lastS[id] = s;
       lastX[id] = x;
       // Deposit once at each row centre. Pausing, camera moves and higher

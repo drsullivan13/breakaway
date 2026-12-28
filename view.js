@@ -2208,8 +2208,8 @@ export async function create(mode = "auto", initial = 0, progress) {
     team = race.support(), riders = race.group,
   ) {
     resize();
-    trails.update(race);
-    trails.flush(renderer);
+    trails.update(race, riders);
+    if (race.weather === 2) trails.flush(renderer);
     passing.value = race.p.s;
     animate.value = reduced.matches ? 0 : 1;
     courseWind.value = race.wind ?? 0;
