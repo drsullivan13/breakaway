@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { fetchAsset } from "./assets.mjs";
 import { pursuitTracker } from "../pursuit.js";
 global.fetch = fetchAsset;
-const { race, airflow } = await import("../race.js");
+const { race, airflow, roadDistance, length } = await import("../race.js");
 
 // A proxy counts all array probes including binary search, without timing
 // the browser or adding instrumentation to the game.
@@ -80,3 +80,20 @@ boundary.rear = true;
 assert.equal(pursuitTracker()(boundary, null)?.id, chaser.id);
 wheel.finish = 1;
 assert.equal(boundary.bridgeTarget(), far);
+
+// A rider three stations behind at the apex is still alongside. Both
+// preview and selected-wheel guidance must leave that rider a lane.
+for (let s = 0; s <= length - 5; s += 5)
+  assert((roadDistance(s + 5) - roadDistance(s)) * 0.82 > 2.05);
+Object.assign(p, { s: 25668, previous: 25668 });
+wheel.finish = 0;
+place(wheel, 6, 0, 0);
+place(passing, -3, 0, 0.75);
+boundary.group.splice(0, boundary.group.length, wheel, p, passing);
+boundary.maxAdvance = 0;
+boundary.rear = false;
+assert(Math.abs(boundary.gapMetres(passing)) < 2.05);
+for (const id of [null, wheel.id]) {
+  boundary.followId = id;
+  assert.equal(boundary.draftGuide(wind).high, passing.x - 0.65);
+}

@@ -27,7 +27,7 @@ export function descentPractice(r) {
   }
   // Separate the lead group so their braking cannot dictate turn entry.
   // Leave one selectable wheel on the left for assisted runs.
-  for (let i = 0; i < 5; i++) r.group[i].s += 52;
+  for (let i = 0; i < 5; i++) r.group[i].s += 68;
   r.group[5].s = descentStart + 12;
   r.group[5].x = -1.7;
   r.group[7].s = descentStart - 4;

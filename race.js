@@ -521,6 +521,15 @@ export function race(saved, start = "rolling") {
     p.passUntil = 0;
     if (message) say(message);
   }
+  function alongside(q, separation, metres) {
+    const d = Math.abs(separation);
+    if (d < 2.05) return true;
+    // Five stations cover at least 2.05 m even on the tightest inner arc.
+    if (d >= 5) return false;
+    const rear = separation > 0 ? p : q;
+    return rear.s >= 5 &&
+      Math.abs(metres ?? gapMetres(q)) * Math.min(1, arcScale(rear.s, rear.x)) < 2.05;
+  }
   function avoidWheel(guide, q) {
     if (q.x >= p.x) guide.high = Math.min(guide.high, q.x - 0.65);
     else guide.low = Math.max(guide.low, q.x + 0.65);
@@ -534,8 +543,7 @@ export function race(saved, start = "rolling") {
     let best = Infinity,
       pick = null;
     // On this stage even the shortest 20-station span exceeds 13 m.
-    // Keep clearance in station coordinates and score shelter in metres.
-    riderWindow(state, riders, guide ? -2.05 : 2, 20, nearby);
+    riderWindow(state, riders, guide ? -5 : 2, 20, nearby);
     for (let i = nearby.first; i < riders.length; i++) {
       const q = riders[i];
       if (q.previous < nearby.back) break;
@@ -547,7 +555,7 @@ export function race(saved, start = "rolling") {
         gap <= 13 &&
         !(q === helper && mission) &&
         q.id !== state.pacerExit?.id;
-      let blocker = guide && Math.abs(separation) < 2.05 ? q : null;
+      let blocker = guide && alongside(q, separation, separation > 0 ? gap : undefined) ? q : null;
       if (eligible) {
         const centre = q.x + (slope ? wake(gap, slope) : 0);
         const side = Math.abs(centre - p.x);
@@ -559,8 +567,8 @@ export function race(saved, start = "rolling") {
               : gap + side * 4 + edgeCost(q, offset, limit);
         if (cost < best) {
           if (guide) {
-            // At 2–2.05 m a displaced pick becomes a potential blocker.
-            blocker = pick && pick.s - p.s < 2.05 ? pick : null;
+            // A displaced pick may still be alongside on the inside arc.
+            blocker = pick && alongside(pick, pick.s - p.s, guide.gap) ? pick : null;
             guide.gap = gap;
             guide.centre = centre;
           }
@@ -609,7 +617,7 @@ export function race(saved, start = "rolling") {
     else if (left >= right) guide.status = "No room";
     else {
       if (following) {
-        riderWindow(state, riders, -2.05, 2.05, nearby);
+        riderWindow(state, riders, -5, 5, nearby);
         for (let i = nearby.first; i < riders.length; i++) {
           const other = riders[i];
           if (other.previous < nearby.back) break;
@@ -617,7 +625,7 @@ export function race(saved, start = "rolling") {
             other !== p &&
             other !== q &&
             !other.finish &&
-            Math.abs(other.s - p.s) < 2.05
+            alongside(other, other.s - p.s)
           )
             avoidWheel(guide, other);
         }
@@ -971,6 +979,7 @@ export function race(saved, start = "rolling") {
   // with the same instant across the road when sampling its wake.
   const entryX = new Float64Array(176);
   const entryMetres = new Float64Array(176);
+  const insideScale = new Float64Array(176);
   function driftFrom(ahead, behind, slope) {
     return slope ? wake(entryMetres[ahead.id] - entryMetres[behind.id], slope) : 0;
   }
@@ -992,7 +1001,13 @@ export function race(saved, start = "rolling") {
       const q = group[i];
       q.previous = q.s;
       entryX[q.id] = q.x;
-      entryMetres[q.id] = courseMetres(q.s);
+      const f = surveyIndex(q.s), cell = Math.floor(f);
+      entryMetres[q.id] = q.s < 0 ? q.s : interpolate(roadDistances, cell, f - cell);
+      // The grid and shortened first cell use unit travel scale.
+      // Elsewhere keep at least the existing spacing on wider lines.
+      insideScale[q.id] = cell
+        ? clamp(1 + q.x * interpolate(bends, cell, f - cell), 0.82, 1)
+        : 0;
       fastest = Math.max(fastest, q.v);
       if (q === p) state.rank = i + 1;
       if (!q.team || q.finish) continue;
@@ -1089,7 +1104,7 @@ export function race(saved, start = "rolling") {
     // Delay the Wasm call until there is a wheel worth scoring.
     let offset;
     const canDraft = !airState || airState.along > 0;
-    const metres = entryMetres[r.id];
+    const metres = entryMetres[r.id], arc = insideScale[r.id];
     // A wake can extend past the usual flank only on its downwind side.
     // Bound the signed lateral gap once for all wheels in this scan.
     const minOffset = slope < 0 ? -flankReach - maxDrift : -flankReach;
@@ -1119,12 +1134,13 @@ export function race(saved, start = "rolling") {
       const d = q.previous - r.s;
       if (d > scanDistance) break;
       const gap = entryMetres[q.id] - metres;
-      if (d > 13 && gap >= 13 && (tow || blocking || !r.team)) break;
+      const room = arc ? Math.min(d, gap * arc) : d;
+      if (room > 13 && (tow || blocking || !r.team)) break;
       const dx = r.x - q.x;
       const w = Math.abs(dx);
       // Reuse this gap and lateral separation for steering. The clearance
       // window ends at 7 m, before any early exit for drafting at 13 m.
-      if (d < 7 && needsClearance(d, w, v - q.v, extended)) {
+      if (room < 7 && needsClearance(room, w, v - q.v, extended)) {
         reserveLane(r.x, q.x);
         // Stagger adjacent wheels before a narrowing verge forces a merge.
         if (
@@ -1136,7 +1152,7 @@ export function race(saved, start = "rolling") {
         ) {
           traffic.mergeLimit = Math.min(
             traffic.mergeLimit,
-            Math.max(0, q.v + (d - 2.25) * 0.72),
+            Math.max(0, q.v + (room - 2.25) * 0.72),
           );
         }
       }
@@ -1189,37 +1205,37 @@ export function race(saved, start = "rolling") {
         const approach = Math.max(0, v - q.v);
         // Use start-of-step speeds for both riders. The leader has
         // already moved, so using its final speed amplifies braking.
-        if (d < 13 && (applied[q.id] > 1 || v > q.v + 0.35)) {
+        if (room < 13 && (applied[q.id] > 1 || v > q.v + 0.35)) {
           const closing = Math.max(0, v - entrySpeed[q.id]);
           // Budget space for the next step and a standing wheel. Start
           // matching speed while there is still room to pass.
-          const safeGap = d - Math.min(0.55, 0.16 * closing);
+          const safeGap = room - Math.min(0.55, 0.16 * closing);
           emergency = Math.max(
             emergency,
             wheelBrake(v, entrySpeed[q.id], safeGap, applied[q.id]),
           );
         }
         // Leave room to coast when the next wheel reaches the exit first.
-        if (!unassisted && cornering && d < 8)
+        if (!unassisted && cornering && room < 8)
           limit = Math.min(
             limit,
             Math.max(
               0,
               q.v +
-                (d - 3.5 - (1 - traction)) * 0.49 -
-                braking[q.id] * clamp((5 - d) * 0.15, 0, 0.3),
+                (room - 3.5 - (1 - traction)) * 0.49 -
+                braking[q.id] * clamp((5 - room) * 0.15, 0, 0.3),
             ),
           );
         // Stay off the pedals while rolling up to a nearly stopped wheel.
         // Allow just enough speed to close the last few centimetres.
-        if (q.v < 2 && d < 2.6 && v > q.v)
-          limit = Math.min(limit, Math.max(0, q.v + (d - 2.2) * 0.8));
-        if (!obstacle && d < 2.45 + approach * 1.25) obstacle = q;
+        if (q.v < 2 && room < 2.6 && v > q.v)
+          limit = Math.min(limit, Math.max(0, q.v + (room - 2.2) * 0.8));
+        if (!obstacle && room < 2.45 + approach * 1.25) obstacle = q;
         // Allow a longer braking margin when the tyres have less grip,
         // including while peeling out of a slowing line to pass.
-        if (d < 2.25 + margin + approach * 0.45) {
+        if (room < 2.25 + margin + approach * 0.45) {
           blocking = true;
-          limit = Math.min(limit, Math.max(0, q.v + (d - 2.16 - margin) * 2));
+          limit = Math.min(limit, Math.max(0, q.v + (room - 2.16 - margin) * 2));
           target = r.x;
           continue;
         }
@@ -2164,13 +2180,18 @@ export function race(saved, start = "rolling") {
       limit = Math.min(limit, traffic.mergeLimit);
       // Riders behind still have their start-of-step speeds. Once even
       // the fastest cannot close this gap, no later wheel can reach us.
-      const rearRange = Math.max(passingRange, closingRange(fastest - v));
+      const rearRange = Math.min(7, Math.max(passingRange, closingRange(fastest - v)));
       for (let j = i + 1; j < group.length; j++) {
         const q = group[j];
         // Keep the passing lane open when another rider has already
         // pulled alongside and is closing from just over a bike length.
-        const gap = r.s - q.previous;
-        if (gap >= 7 || gap > rearRange) break;
+        const d = r.s - q.previous;
+        const metres = entryMetres[r.id] - entryMetres[q.id];
+        // A farther bike can still be on a tighter arc.
+        if (d > rearRange && metres * 0.82 > rearRange) break;
+        const arc = insideScale[q.id];
+        const gap = arc ? Math.min(d, metres * arc) : d;
+        if (gap >= 7 || gap > rearRange) continue;
         const side = Math.abs(q.x - r.x);
         const passing =
           gap < passingRange && q.passId === r.id && q.v > v && side >= 0.64;
@@ -2423,14 +2444,28 @@ export function race(saved, start = "rolling") {
       // A wheel moving onto our path may be on a wider arc. Compare
       // actual station advances after steering, including both arc lengths.
       if ((extended || blocking || traffic.emergency) && dt > 0) {
-        for (
-          let j = i - 1;
-          j >= firstActive && group[j].previous - r.s < 4;
-          j--
-        ) {
+        const arc = insideScale[r.id];
+        const clearance = arc ? 2.05 / arc : 0;
+        const reach = r.s + (travelSpeed * dt) / scale;
+        const threshold = arc ? courseMetres(reach) + clearance : -Infinity;
+        const scanEnd = arc ? reach + 2.05 : r.s + 4;
+        for (let j = i - 1; j >= firstActive; j--) {
           const q = group[j];
+          if (q.previous >= scanEnd && entryMetres[q.id] >= threshold) break;
           if (!q.finish && Math.abs(x - q.x) < 0.65) {
-            const free = Math.max(0, ((q.s - r.s - 2.05) * scale) / dt);
+            let stop = q.s - 2.05;
+            if (arc && entryMetres[q.id] < threshold) {
+              const front = courseMetres(q.s);
+              if (front < threshold) {
+                // The buffer fits within one survey interval on this
+                // stage. Walk back locally instead of searching the route.
+                const target = front - clearance;
+                let cell = Math.floor(q.s / 5);
+                while (cell > 0 && roadDistances[cell] > target) cell--;
+                stop = Math.min(stop, stationInCell(cell, target));
+              }
+            }
+            const free = Math.max(0, ((stop - r.s) * scale) / dt);
             if (travelSpeed > free) {
               // A blocked wheel also shortens the diagonal part of the step.
               if (freeSteer && lateralFraction && r.crossSpeed)
@@ -2659,7 +2694,10 @@ export function stationAfter(s, metres) {
     if (roadDistances[mid] <= target) lo = mid;
     else hi = mid;
   }
-  return 5 * (lo + (target - roadDistances[lo]) / (roadDistances[hi] - roadDistances[lo]));
+  return stationInCell(lo, target);
+}
+function stationInCell(i, target) {
+  return 5 * (i + (target - roadDistances[i]) / (roadDistances[i + 1] - roadDistances[i]));
 }
 export function arcScale(s, x) {
   return clamp(1 + x * roadBend(s), 0.82, 1.18);
