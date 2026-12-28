@@ -72,6 +72,8 @@ The first terrain transition spans 3.30–3.85 km in High and 2.08–2.31 km in 
 
 A 256 KiB single-channel texture adds tree crown lighting to wooded slopes. It comes from the IGN aerial photograph in valley/41-16.jpg. The shader estimates forest cover from colour, slope and elevation and reuses the detail at two scales. The individual tree positions on those slopes are illustrative. The effect fades in from 125 m, fades out by 4.9 km and switches off in snow. On steep roadside cuts the renderer also uses elevation to map rock detail. Each end of a near grass patch follows the road verge triangles where they extend under the plant.
 
+Long triangles in the distant mountain meshes can cross switchbacks even where the detailed ground stays below the asphalt. Run `node tools/mountain-cut.mjs` after changing the stage or terrain to regenerate the elevation corrections, then rebuild. Run `node tests/mountain-cut-test.mjs` to sample five lines every half metre on both rendered grids, including refined crests in High mode.
+
 Run `node tests/skyline-test.mjs` for mesh coverage, boundary stitching, triangle counts and elevation comparisons. Run `node tests/woodlight-test.mjs` for texture wrapping and failure handling, and `node tests/verge-height-test.mjs` for 4,800 grass contact checks. With the server running, `node tests/skyline-view.mjs` stages a rider in pack camera view across six locations and weather combinations in both graphics modes. An optional first argument points to a previous engine.js for comparison.
 
 ## Loading the stage
@@ -121,6 +123,8 @@ The game downloads the 18.5-second cheering loop only after you opt in. Crowd vo
 The chase camera follows the bike’s heading up to 0.16 radians either side of the road heading, with at most 0.024 radians of lag. It lowers and widens as speed builds unless reduced motion is enabled. Its aim follows the combined lean from the bend and manual steering at a reference height of 54 cm. The approximation ignores pedal rock and keeps the aim correction within 0.085 radians. Run `node tests/combined-grip-test.mjs` to check braking and lean through reversals in three weather conditions and measure camera heading lag over the stage.
 
 In close traffic the Chase view rises behind the rider to help you see the line ahead. It checks riders up to four metres behind and seven metres ahead, then settles back down more slowly as gaps open. There is no extra sideways camera movement. Reduced motion disables this lift. Run `node tests/tracking-camera-test.mjs` to check mirrored passes, the transition at 8–120 Hz, rear-view return and the search over the sorted field.
+
+Chase, Wide, Over shoulder and rear view use the streamed road edges to limit camera offset on bends. The clearance target increases over the ten metres approaching crowd barriers. Run `node tests/camera-road-test.mjs` to check offset bounds and barrier clearance along the stage.
 
 Select the camera in Controls or while paused. C cycles through Chase, Over shoulder, Wide and Side tracking during the race. The closer view follows from the right and moves inward near barriers. When a rider approaches from behind on that side, the camera moves up and toward the centre to keep your rider visible. Wide gives a higher view of the riders ahead.
 

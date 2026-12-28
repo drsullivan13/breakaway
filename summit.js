@@ -7,6 +7,20 @@ const zones = [
 export function spectatorZone(s) {
   return zones.some(([start, end]) => s >= start && s < end);
 }
+// Blend in the extra camera clearance before reaching either end of a
+// barrier, including when the lens is ahead of a rider looking back.
+export function railProximity(s, back) {
+  const low = Math.min(s, s - back), high = Math.max(s, s - back);
+  for (let i = 0; i < zones.length; i++) {
+    const gap = Math.max(zones[i][0] - high, low - zones[i][1]);
+    if (gap <= 0) return 1;
+    if (gap < 10) {
+      const t = 1 - gap / 10;
+      return t * t * (3 - 2 * t);
+    }
+  }
+  return 0;
+}
 export function crowdLevel(s) {
   for (const [start, end, gate] of zones) {
     if (s <= start - 65) break;

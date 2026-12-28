@@ -1,3 +1,5 @@
+import { cutMountains } from "./mountain-cut.js";
+import { cameraOffset } from "./camera-road.js";
 import { armKit } from "./render/riders/arm-kit.js";
 import { clearMeadow } from "./road-clearance.js";
 import { regularGrid, mountainGrid } from "./terrain-grid.js";
@@ -1174,6 +1176,7 @@ async function mountains(scene, baseMaps, volume) {
     };
   }
   const heights = new Int16Array(raw);
+  cutMountains(heights, soft);
   const mat = new T.MeshBasicMaterial({
     vertexColors: true,
     map: ortho,
@@ -2263,11 +2266,13 @@ export async function create(mode = "auto", initial = 0, progress) {
     pressure +=
       (blocked - pressure) * (1 - Math.exp(-dt * (blocked > pressure ? 9 : 3)));
     // Keep the rider in view near the outside rail and during a close pass.
-    const offset =
+    const desired =
       close *
       (1 - 0.78 * pressure) *
       Math.min(portrait ? 0.61 : 1.28, Math.max(0, shoulder(s) - p.x - 0.55));
-    const look = Math.atan2(offset, back) * (portrait ? 0.8 : 0.55);
+    const offset = rear || race.camera === "track" ? desired :
+      cameraOffset(chunks, s, base.position, yawSin, yawCos, back, desired);
+    const look = Math.atan2(offset, back) * (offset < 0 || desired === 0 ? 1 : portrait ? 0.8 : 0.55);
     const height = 1.93 - close * (0.49 - 0.24 * pressure) + wide * 0.86 -
       rush * (portrait ? 0.29 : 0.42) -
       (0.32 - 0.09 * close + 0.22 * (1 - close - wide)) * speed;
@@ -2301,7 +2306,8 @@ export async function create(mode = "auto", initial = 0, progress) {
       // Cut directly to a leading camera. Keep tracking the forward
       // rig above so releasing the button restores the current line.
       const front = portrait ? 4.25 : 3.18;
-      const lateral = -checkSide * (portrait ? 0.81 : 1.43);
+      const lateral = cameraOffset(chunks, s, base.position, yawSin, yawCos,
+        -front, -checkSide * (portrait ? 0.81 : 1.43));
       cam.position
         .copy(base.position)
         .add(
