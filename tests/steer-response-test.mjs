@@ -1,3 +1,4 @@
+import { physicsSteps } from "../race-clock.js";
 import { raceInputs } from "../race-controls.js";
 import { steerBike } from "../handling.js";
 import { fetchAsset } from "./assets.mjs";
@@ -249,3 +250,44 @@ for (const hz of [8, 24, 48, 60, 72, 120, 144, 240]) {
 }
 assert(maxSpeedError < 0.00003 && maxLineError < 0.00001);
 console.log("Manual correction and coast", { maxSpeedError, maxLineError });
+
+// The same 60 ms correction may straddle several frames or occur
+// entirely inside one. Use the real frame subdivision and input path.
+function timedRun(hz, events, analog, brake) {
+  const r = solo(12, 14610);
+  r.direct = true;
+  const keys = raceInputs();
+  let index = 0;
+  for (let frame = 1; frame <= hz; frame++) {
+    const now = frame * 1000 / hz;
+    while (index < events.length && events[index][0] <= now) {
+      const [time, value] = events[index++];
+      if (analog) {
+        keys.timing.change(value, time);
+        r.pointerSteer = value || null;
+      } else if (value) {
+        keys.press("key", value < 0 ? "ArrowLeft" : "ArrowRight", time);
+      } else keys.release("key", time);
+    }
+    const steps = physicsSteps(1 / hz, 1), step = 1 / hz / steps;
+    keys.firstStep(r, step, brake, null, false, now, 1 / hz);
+    for (let i = 1; i < steps; i++) r.tick(step);
+    r.steerTiming = null;
+  }
+  assert.equal(r.steer, 0);
+  return r.p;
+}
+const tap = [[23, 1], [83, 0]];
+const reverse = [...tap, [89, -1], [121, 0]];
+const thumb = [[17, -0.35], [52, -0.87], [90, 0.6], [112, 0]];
+for (const [events, analog, brake] of [[tap, false, 0], [reverse, false, 0], [thumb, true, 0.3]]) {
+  const reference = timedRun(240, events, analog, brake);
+  let spread = 0;
+  for (const hz of [8, 10, 24, 30, 48, 60, 90, 120, 144]) {
+    const p = timedRun(hz, events, analog, brake);
+    spread = Math.max(spread, Math.abs(p.x - reference.x));
+    if (!analog) assert.equal(p.x, timedRun(hz, events, true, brake).x);
+  }
+  console.log("Timed steering", { x: reference.x, spread });
+  assert(spread < 0.001);
+}

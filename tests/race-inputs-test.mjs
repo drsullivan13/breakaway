@@ -77,3 +77,30 @@ input.press(9, "Space");
 input.clear();
 assert.deepEqual(frame(), [0, 0, false]);
 console.log("Shared holds, tap priority, countdown and pause passed.");
+
+// Measure subframe input with the animation timestamp just behind the
+// newest event. A duplicate source must not restart or shorten the hold.
+const timed = raceInputs();
+const sim = { direct: true, tick() {} };
+timed.press("A", "ArrowLeft", 24);
+timed.press(1, "ArrowLeft", 33);
+timed.release("A", 40);
+timed.release(1, 84);
+timed.firstStep(sim, 0.02, 0, null, false, 81, 0.08);
+const timeline = sim.steerTiming;
+assert(Math.abs(timeline.sample(0) - 0.02) < 1e-10);
+assert.equal(timeline.value, 0);
+assert(Math.abs(timeline.sample(0.02) - 0.06) < 1e-10);
+assert.equal(timeline.value, -1);
+assert.equal(timeline.sample(0.08), Infinity);
+assert.equal(timeline.value, 0);
+
+// A burst cannot grow the queue or replay a correction after pausing.
+for (let i = 1; i <= 100; i++) timed.timing.change(i % 2, i);
+const burst = timed.timing.frame(0, 100, 0.1);
+assert(Math.abs(burst.sample(0) - 0.085) < 1e-10);
+assert.equal(burst.sample(0.1), Infinity);
+assert.equal(burst.value, 0);
+timed.timing.change(-1, 102);
+timed.clear();
+assert.equal(timed.timing.frame(0, 110, 0.01), null);

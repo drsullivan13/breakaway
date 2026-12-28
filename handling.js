@@ -204,42 +204,51 @@ const steeringDecay = Math.exp(-10 * steeringStep);
 // Positive steer points right. In road coordinates a straight-running bike
 // picks up outward velocity as the road turns underneath it. Only the bars
 // generate a cornering force. At the verge the rider must turn back in.
-export function steerBike(r, steer, held, low, high, grip, curve, wind, brake, dt, contact, roadLimit = Infinity, ramp) {
+export function steerBike(r, steer, held, low, high, grip, curve, wind, brake, dt, contact, roadLimit = Infinity, ramp, timing) {
   const speed = r.v;
   let impulse = 0, drive = 0, damping = 0, limit = 0;
-  const direction = held > 0 ? Math.sign(steer) : 0;
-  const boundary = direction > 0 ? high : -low;
-  const constrained = boundary < roadLimit;
+  const start = timing?.elapsed ?? 0;
+  if (timing) timing.elapsed += dt;
+  let direction, boundary, magnitude;
   const tyre = 7.8 * grip * grip;
   const baseGrip = brake ? brakeFraction(tyre, wind) : 1;
   let gripChange = 0;
-  const varying = brake && ramp?.tau && (dt > steeringStep || held < dt);
+  const varying = brake && ramp?.tau && (dt > steeringStep || held < dt || timing);
   let offset = varying ? ramp.offset : 0;
-  const magnitude = Math.abs(steer);
   const maximum = Math.min(4.5 * grip * grip, speed * 1.3);
-  // Scale damping so a partial drag cannot overtake a full key press.
-  if (direction) damping = 2.5 * direction * Math.sqrt(magnitude);
   const max = speed * 0.38;
   let steerLoad = r.steerLoad ?? 0;
   contact.edgeSpeed = contact.edgeLoss = 0;
   let across = r.crossSpeed;
   let x = r.x;
   for (let t = 0; t < dt;) {
-    const active = direction && t < held;
-    const h = Math.min(steeringStep, dt - t, t < held ? held - t : Infinity);
+    // Split only the player's steering integration at input changes.
+    // Other riders and the longitudinal solver keep their usual cadence.
+    const until = timing ? timing.sample(start + t) : t < held ? held - t : Infinity;
+    const changed = t === 0 || (timing && steer !== timing.value);
+    if (changed) {
+      if (timing) steer = timing.value;
+      direction = Math.sign(steer);
+      magnitude = Math.abs(steer);
+      // Scale damping so a partial drag cannot overtake a full key press.
+      damping = direction ? 2.5 * direction * Math.sqrt(magnitude) : 0;
+      boundary = direction > 0 ? high : -low;
+    }
+    const active = direction && (timing || t < held);
+    const h = Math.min(steeringStep, dt - t, until);
     const outward = curve * Math.max(0, speed * speed - across * across);
     let command = 0;
+    let weight = 1;
+    // Advance pressure through neutral intervals too. A correction
+    // can start halfway through a squeeze.
+    if (varying && (active || timing)) {
+      const fraction = h === steeringStep ? ramp.step : -Math.expm1(-h / ramp.tau);
+      const change = offset * fraction;
+      weight = ramp.target + change * (ramp.tau / h);
+      offset -= change;
+    }
     if (active) {
-      // A short turn may coincide with just the start or end of a
-      // squeeze. Integrate the exponential over this steering step.
-      let weight = 1;
-      if (varying) {
-        const fraction = h === steeringStep ? ramp.step : -Math.expm1(-h / ramp.tau);
-        const change = offset * fraction;
-        weight = ramp.target + change * (ramp.tau / h);
-        offset -= change;
-      }
-      if (varying || t === 0) {
+      if (varying || changed) {
         const braking = Math.min(tyre, 0.8 * brake * weight);
         const room = Math.max(0, Math.sqrt(tyre * tyre - braking * braking) + direction * wind);
         drive = Math.min(room, maximum) * magnitude;
@@ -249,7 +258,7 @@ export function steerBike(r, steer, held, low, high, grip, curve, wind, brake, d
       // Solve the linear response directly, then apply grip and clearance.
       const mid = across + 0.5 * h * outward;
       let request = Math.min(limit, (drive - damping * mid) / (1 + 0.5 * h * Math.abs(damping)));
-      if (constrained) {
+      if (boundary < roadLimit) {
         // Project the shoulder over the 0.2 s roll response. Preserve
         // the force opposing road curvature, but never add steering.
         const space = boundary - direction * x - 0.2 * Math.max(0, direction * across);
@@ -276,7 +285,7 @@ export function steerBike(r, steer, held, low, high, grip, curve, wind, brake, d
       if (x <= low) across = Math.max(0, across);
       if (x >= high) across = Math.min(0, across);
     }
-    if (active) {
+    if (active || timing) {
       // The fork responds three times faster than body roll.
       const decay = h === steeringStep ? steeringDecay : Math.exp(-10 * h);
       steerLoad = (steerLoad + command) * decay * decay * decay - command;
@@ -286,7 +295,7 @@ export function steerBike(r, steer, held, low, high, grip, curve, wind, brake, d
   }
   // The released bars and body have a constant zero target. Solve once
   // for the whole interval, keeping tyre and edge contact at 120 Hz.
-  const released = direction ? dt - held : dt;
+  const released = timing ? 0 : direction ? dt - held : dt;
   if (released > 0 && (steerLoad || r.bank || r.bankRate)) {
     const decay = Math.exp(-10 * released);
     steerLoad *= decay * decay * decay;

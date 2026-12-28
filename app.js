@@ -35,6 +35,7 @@ let r,
 const keys = raceInputs();
 const line = lineControl($("#hud"), $("#line-guide"), () =>
   playing && !keys.has("ArrowLeft") && !keys.has("ArrowRight") ? r : null,
+  keys.timing,
 );
 const view = import("./engine.js");
 // Report a preload failure when Start or Continue is selected.
@@ -342,8 +343,8 @@ function setRate(value) {
 }
 $("#rate").onclick = () =>
   setRate(rate === 1 ? 4 : rate === 4 ? 12 : rate === 12 ? 30 : 1);
-function press(source, code, expected) {
-  if (!playing || !keys.press(source, code)) return;
+function press(source, code, expected, time) {
+  if (!playing || !keys.press(source, code, time)) return;
   if (
     code === "ArrowLeft" ||
     code === "ArrowRight" ||
@@ -378,10 +379,10 @@ window.onkeydown = (e) => {
     stop();
   } else if (playing) {
     e.preventDefault();
-    if (!e.repeat) press(e.code, desktop[e.code] ?? e.code);
+    if (!e.repeat) press(e.code, desktop[e.code] ?? e.code, undefined, e.timeStamp);
   }
 };
-window.onkeyup = (e) => keys.release(e.code);
+window.onkeyup = (e) => keys.release(e.code, e.timeStamp);
 const buttons = [...document.querySelectorAll("[data-code]")];
 const refreshControls = raceControls(buttons, $("#notice"));
 for (let b of buttons) {
@@ -391,12 +392,13 @@ for (let b of buttons) {
       e.pointerId,
       b.dataset.code,
       b.id === "bridge" ? Number(b.dataset.target) : undefined,
+      e.timeStamp,
     );
   };
   b.onlostpointercapture =
     b.onpointercancel =
     b.onpointerup =
-      (e) => keys.release(e.pointerId);
+      (e) => keys.release(e.pointerId, e.timeStamp);
   b.oncontextmenu = (e) => e.preventDefault();
 }
 // A tab can lose focus while the renderer is still loading. Remember
@@ -478,13 +480,14 @@ function frame(now) {
   );
   const steps = physicsSteps(simulated, rate);
   const step = simulated / steps;
-  keys.firstStep(r, step, line.braking, pulse, line.sprinting);
+  keys.firstStep(r, step, line.braking, pulse, line.sprinting, now, rate === 1 ? simulated : 0);
   for (let i = 1; i < steps; i++) {
     // Preserve the line through bends even at 30x. Only the final draw
     // uploads the snow mask, regardless of the number of simulation steps.
     if (r.weather === 2) draw.sampleSnow(r);
     r.tick(step);
   }
+  r.steerTiming = null;
   const rear = keys.has("KeyL");
   if (!!r.rear !== rear) {
     r.rear = rear;

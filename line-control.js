@@ -3,7 +3,7 @@
 import { trafficEdges } from "./draft-meter.js";
 import { clamp, shoulder } from "./race.js";
 
-export function lineControl(hud, guide, current) {
+export function lineControl(hud, guide, current, timing) {
   let id = null,
     touch,
     effort = 0,
@@ -196,6 +196,7 @@ export function lineControl(hud, guide, current) {
     // reaches the same maximum steering force as a held key.
     const amount = clamp((sideways - 7) / travel, 0, 1);
     race.pointerSteer = Math.sign(dx) * amount * (0.45 + 0.55 * amount);
+    timing?.change(race.pointerSteer, event.timeStamp);
     update();
   });
   hud.addEventListener("pointerup", (event) => {
@@ -203,6 +204,7 @@ export function lineControl(hud, guide, current) {
     // A steady hold has already been applied. Preserve only new axes
     // and reversals that began after the last simulation sample.
     const steer = race.pointerSteer ?? 0;
+    if (steer) timing?.change(0, event.timeStamp);
     pulse.steer = steer * lastSteer > 0 ? 0 : steer;
     pulse.brake = lastBrake ? 0 : braking;
     pulse.sprint = sprinting && !lastSprint;
@@ -212,7 +214,10 @@ export function lineControl(hud, guide, current) {
   });
   for (const name of ["pointercancel", "lostpointercapture"])
     hud.addEventListener(name, (e) => {
-      if (e.pointerId === id) reset();
+      if (e.pointerId === id) {
+        timing?.reset();
+        reset();
+      }
     });
   window.addEventListener("resize", reset);
   return {

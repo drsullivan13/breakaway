@@ -1,8 +1,10 @@
+import { steeringTiming } from "./steering-timing.js";
 import { bib } from "./teams.js";
 
 // A physical key and a pointer can own the same action. Only the first
 // press fires it, and the last release ends the hold.
 export function raceInputs() {
+  const timing = steeringTiming();
   const sources = new Map();
   const holds = new Map();
   const has = (code) => holds.has(code);
@@ -11,12 +13,14 @@ export function raceInputs() {
     brakeTap = 0,
     sprintTap = false;
 
-  function press(source, code) {
+  function press(source, code, time) {
     if (sources.has(source)) return false;
     sources.set(source, code);
     const count = holds.get(code) ?? 0;
     holds.set(code, count + 1);
     if (count) return false;
+    if (code === "ArrowLeft" || code === "ArrowRight")
+      timing.change(+has("ArrowRight") - has("ArrowLeft"), time);
     if (code === "ArrowLeft") leftTap = true;
     if (code === "ArrowRight") rightTap = true;
     if (code === "Space") brakeTap = 1;
@@ -25,12 +29,15 @@ export function raceInputs() {
     return true;
   }
 
-  function release(source) {
+  function release(source, time) {
     const code = sources.get(source);
     if (!sources.delete(source)) return;
     const count = holds.get(code);
-    if (count === 1) holds.delete(code);
-    else holds.set(code, count - 1);
+    if (count === 1) {
+      holds.delete(code);
+      if (code === "ArrowLeft" || code === "ArrowRight")
+        timing.change(+has("ArrowRight") - has("ArrowLeft"), time);
+    } else holds.set(code, count - 1);
   }
 
   function clearTaps() {
@@ -38,13 +45,15 @@ export function raceInputs() {
     brakeTap = 0;
   }
 
-  // A press and release between frames gets one step, even at 30×.
+  // Untimed taps and fast-forward get one step. Direct steering at
+  // 1× uses the event times within the simulated interval.
   // A zero step during countdown consumes taps without moving the field.
-  function firstStep(r, step, lever, pulse, thumbSprint = false) {
+  function firstStep(r, step, lever, pulse, thumbSprint = false, now, seconds) {
     const left = has("ArrowLeft"),
       right = has("ArrowRight");
     const digital = left || right;
     const steer = digital ? +right - left : (r.pointerSteer ?? 0);
+    r.steerTiming = timing.frame(steer, now, r.direct ? seconds : 0);
     const brake = Math.max(lever, has("Space") ? 1 : has("KeyX") ? 0.25 : 0);
     const sprint = thumbSprint || has("Sprint");
     if (step > 0) {
@@ -67,9 +76,10 @@ export function raceInputs() {
   function clear() {
     sources.clear();
     holds.clear();
+    timing.reset();
     clearTaps();
   }
-  return { has, press, release, clear, firstStep };
+  return { has, press, release, clear, firstStep, timing };
 }
 
 // Only these controls have variable labels. Keep their last inputs so an

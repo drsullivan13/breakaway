@@ -2336,7 +2336,7 @@ export function race(saved, start = "rolling") {
           state.trafficLane = lane;
         }
       }
-      const ramp = freeSteer && intent && !traffic.emergency ? leverRamp : undefined;
+      const ramp = freeSteer && (intent || state.steerTiming) && !traffic.emergency ? leverRamp : undefined;
       const pressure = me ? advanceLever(r, Number(state.brake), dt, ramp) : 0;
       const straight = pressure || traffic.emergency
         ? brakeLimit(traction, r.tuck ? r.posture : 0)
@@ -2348,9 +2348,9 @@ export function race(saved, start = "rolling") {
         x = steerBike(
           r, intent, held, Math.max(-lateral, low), Math.min(lateral, high),
           traction, laneBend(bend, startX + 0.5 * dt * prior), crossLoad,
-          requestedBrake, dt, contact, lateral, ramp,
+          requestedBrake, dt, contact, lateral, ramp, state.steerTiming,
         );
-        vergeContact(state, x, lateral, intent, v, contact.edgeSpeed);
+        vergeContact(state, x, lateral, state.steerTiming?.value ?? intent, v, contact.edgeSpeed);
         if (state.vergeSide) {
           limit = 0;
           watts = 0;
