@@ -1,4 +1,5 @@
 import { clearMeadow } from "./road-clearance.js";
+import { regularGrid, mountainGrid } from "./terrain-grid.js";
 import { terrainRange } from "./terrain-range.js";
 import { steeringRig } from "./steering.js";
 import { frameFinish } from "./frame-finish.js";
@@ -1003,15 +1004,7 @@ async function localTerrain(scene, canopy, volume) {
     cols = 48 / step + 1;
   const reduced = coarse(cols, soft ? 4 : 2);
   const full = (cols - 1) ** 2 * 6;
-  const grid = new Uint16Array(full + reduced.count);
-  let cursor = 0;
-  for (let row = 1; row < cols; row++)
-    for (let column = 1; column < cols; column++) {
-      const q = row * cols + column;
-      grid.set([q - cols - 1, q - 1, q, q - cols - 1, q, q - cols], cursor);
-      cursor += 6;
-    }
-  grid.set(reduced.array, full);
+  const grid = regularGrid(cols, reduced.array);
   let lastA, lastB, selectGardens;
   return function update(x, z) {
     let a = Math.floor(x / 192),
@@ -1279,73 +1272,38 @@ async function mountains(scene, baseMaps, volume) {
       );
   };
 
-  const roadCells = routeCells(stageRoad, soft ? 112.24 : 56.12);
-  for (let z = 0; z < 1279; z += 128)
-    for (let x = 0; x < 2559; x += 128) {
-      if (x < 350 || x > 2200 || z < 100 || z > 900) continue;
-      let pos = [],
-        indices = [],
-        colors = [],
-        uv = [],
-        step = soft ? 4 : 2,
-        cols = 128 / step + 1;
-      for (let k = 0; k <= 128; k += step)
-        for (let j = 0; j <= 128; j += step) {
-          let y = heights[(z + k) * 640 + (x + j) / 2],
-            i = pos.length / 3;
-          uv.push((x + j - 255.5) / 2048, 1 - (z + k + 0.5) / 1024);
-          pos.push((x + j) * 28.06, y, (z + k) * 28.06);
-          color
-            .set(
-              y > 2520
-                ? 0xb4b3aa
-                : y > 2080
-                  ? 0x8a8874
-                  : y > 1660
-                    ? 0x73804a
-                    : 0x335331,
-            )
-            .multiplyScalar(0.74 + 0.4 * Math.random());
-          colors.push(color.r, color.g, color.b);
-          if (k && j)
-            indices.push(i - cols - 1, i - 1, i, i - cols - 1, i, i - cols);
-        }
-      let land = mesh(pos, indices, uv, distant ?? mat, colors);
-      const fine = land.geometry.index,
-        elevation = Float32Array.from(
-          { length: cols * cols },
-          (_, i) => pos[i * 3 + 1],
-        ),
-        far = new T.BufferAttribute(skyline(elevation, cols), 1);
-      let mid;
-      const cx = (x + 64) * 28.06,
-        cz = (z + 64) * 28.06;
-      // Skip preprocessing tiles which can never enter the middle band.
-      for (let s = 0; s <= 65000; s += 500) {
-        if (Math.max(Math.abs(cx - at(s, 0)), Math.abs(cz - at(s, 1))) > 5900)
-          continue;
-        mid = new T.BufferAttribute(
-          contour(elevation, cols)(soft ? 28 : 12),
-          1,
-        );
-        break;
+  const { cols, step, elevation, tile } = mountainGrid(heights, soft, at);
+  const roadCells = routeCells(stageRoad, step * 28.06);
+  for (let z = 128; z <= 896; z += 128)
+    for (let x = 384; x <= 2176; x += 128) {
+      const { geometry, detailed } = tile(x, z);
+      const land = new T.Mesh(geometry, distant ?? mat);
+      const far = new T.BufferAttribute(skyline(elevation, cols), 1);
+      if (detailed) {
+        const mid = new T.BufferAttribute(contour(elevation, cols)(soft ? 28 : 12), 1);
+        alignFaces(geometry.index.array, mid.array, cols, x / step, z / step, roadCells);
+        const delta = offsets(elevation, cols, mid.array, far.array);
+        geometry.setAttribute("ridgeDelta", new T.BufferAttribute(delta, 2));
+        if (crests) refineCrests(geometry, crests, x, z);
+        const close = terrainRange(geometry, geometry.index);
+        const middle = terrainRange(geometry, mid);
+        const distantRange = terrainRange(geometry, far);
+        const cx = (x + 64) * 28.06, cz = (z + 64) * 28.06;
+        land.onBeforeRender = (_, scene, camera) => {
+          const d = Math.max(
+            Math.abs(cx - camera.position.x),
+            Math.abs(cz - camera.position.z),
+          );
+          if (d < (soft ? middleDistance : crestDistance)) close(volume);
+          else if (d < farDistance) middle(volume);
+          else distantRange(volume);
+        };
+      } else {
+        // Beyond the camera's reach, only skyline faces need clipping bounds.
+        geometry.setIndex(far);
+        const distantRange = terrainRange(geometry, far);
+        land.onBeforeRender = () => distantRange(volume);
       }
-      alignFaces(fine.array, mid?.array, cols, x / step, z / step, roadCells);
-      const delta = offsets(elevation, cols, mid?.array, far.array);
-      land.geometry.setAttribute("ridgeDelta", new T.BufferAttribute(delta, 2));
-      if (crests && mid) refineCrests(land.geometry, crests, x, z);
-      const close = terrainRange(land.geometry, land.geometry.index);
-      const middle = mid && terrainRange(land.geometry, mid);
-      const distantRange = terrainRange(land.geometry, far);
-      land.onBeforeRender = (_, scene, camera) => {
-        const d = Math.max(
-          Math.abs(cx - camera.position.x),
-          Math.abs(cz - camera.position.z),
-        );
-        if (d < (soft ? middleDistance : crestDistance)) close(volume);
-        else if (d < farDistance && middle) middle(volume);
-        else distantRange(volume);
-      };
       land.renderOrder = 2;
       scene.add(land);
     }
