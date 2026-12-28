@@ -11,6 +11,8 @@ export function lineControl(hud, guide, current) {
     startX,
     startY,
     travel,
+    brakeStart,
+    brakeTravel,
     race;
   // Only a completed gesture can leave a pulse. Keep one slot, so a
   // stalled frame never replays a queue of outdated steering commands.
@@ -129,6 +131,12 @@ export function lineControl(hud, guide, current) {
     startX = event.clientX;
     startY = event.clientY;
     travel = clamp(innerWidth * 0.125, 40, 64);
+    // Fix the lever range at touch-down. Leave space for the phone's
+    // home indicator when possible, and keep even the shortest pull
+    // beyond the 32 px steering drift band with 16 px of modulation.
+    const full = touch ? clamp(Math.floor(innerHeight - startY) - 24, 52, 132) : 120;
+    brakeStart = touch ? Math.round(full * 0.7) : 24;
+    brakeTravel = full - brakeStart;
     hud.setPointerCapture(id);
   });
   hud.addEventListener("pointermove", (event) => {
@@ -138,9 +146,7 @@ export function lineControl(hud, guide, current) {
     const sideways = Math.abs(dx), vertical = Math.abs(dy);
     // Leave room to ease off with a thumb before engaging the lever.
     // A mouse or pen has no vertical effort control.
-    const pressure = touch
-      ? clamp((dy - 92) / 40, 0, 1)
-      : clamp((dy - 24) / 96, 0, 1);
+    const pressure = clamp((dy - brakeStart) / brakeTravel, 0, 1);
     if (!braking && pressure) race.action("Space");
     braking = pressure;
     if (touch) {

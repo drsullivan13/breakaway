@@ -167,6 +167,35 @@ try {
     assert(resumed.samples.length);
     for (const step of resumed.samples)
       assert.deepEqual(step, [null, 0, 0, resumed.before]);
+    // Landscape leaves open road below the old 132 px brake reach.
+    // Exercise actual touch capture over the action row on the way down.
+    await page.tap("#pause");
+    await page.selectOption("#touch-layout", "thumb");
+    await page.tap("#resume");
+    await menu.waitFor({ state: "hidden" });
+    for (const [width, height, room, half, full] of [
+      [844, 390, 70, 44, 52],
+      [568, 320, 104, 68, 80],
+      [844, 390, 180, 112, 132],
+    ]) {
+      await page.setViewportSize({ width, height });
+      await page.waitForFunction((h) => innerHeight === h, height);
+      const x = width / 2, y = height - room;
+      const before = await watts();
+      await touch("Start", x, y);
+      for (const [side, pull, expected] of [
+        [-1, 32, 0], [1, half, 0.5], [-1, full, 1], [1, 32, 0],
+      ]) {
+        await touch("Move", x + 80 * side, y + pull);
+        await page.waitForFunction((s) => window.sim.pointerSteer === s, side);
+        assert.deepEqual(await sample(), [side, expected, null], width + "px, pull " + pull);
+      }
+      await touch("End");
+      await page.waitForFunction(() => window.sim.pointerSteer === null);
+      assert.deepEqual(await sample(), [0, 0, null]);
+      assert.equal(await watts(), before);
+      assert.equal(await menu.count(), 0);
+    }
     await page.evaluate(() => {
       Object.defineProperty(document, "hidden", { value: true });
       document.dispatchEvent(new Event("visibilitychange"));
