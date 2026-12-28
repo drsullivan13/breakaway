@@ -18,34 +18,60 @@ function height(data, k, repairs) {
 }
 
 function tyre() {
-  return { x: 0, metres: 0, slopeX: 0, slopeZ: 0, lastX: 0, lastMetres: 0, lastHeight: 0 };
+  return {
+    x: 0, metres: 0, slopeX: 0, slopeZ: 0,
+    lastX: 0, lastMetres: 0, lastHeight: 0, residual: 0, pulse: 0,
+  };
 }
 
 // An edge gives a short pulse. A long flat repair should ride quietly.
 // Cover the swept path at low frame rates, with a hard cap during fast-forward.
 function cross(wheel, data, repairs, reset, dt) {
   const dx = wheel.x - wheel.lastX, ds = wheel.metres - wheel.lastMetres;
-  const steps = reset ? 1 : Math.min(32, Math.max(1, Math.ceil(Math.max(Math.abs(ds), Math.abs(dx)) * 16 - 1e-7)));
-  // Let earlier impacts decay before the current frame is presented.
-  const decay = steps > 1 ? Math.exp(-16 * dt / steps) : 1;
+  wheel.lastX = wheel.x;
+  wheel.lastMetres = wheel.metres;
+  if (reset) {
+    wheel.lastHeight = relief(data, wheel.x, wheel.metres, repairs);
+    wheel.residual = 0;
+    return 0;
+  }
+  // Keep the sampling grid attached to the wheel path across frames.
+  // A high-refresh display can present several frames between samples.
+  const distance = Math.sqrt(dx * dx + ds * ds);
+  const swept = wheel.residual + distance;
+  const count = Math.floor(swept * 16 + 1e-7);
+  if (!count) {
+    wheel.residual = swept;
+    return 0;
+  }
+  // Long fast-forward steps still cover the full path in bounded work.
+  const steps = Math.min(32, count);
+  const spacing = count > 32 ? distance / steps : 1 / 16;
+  const remaining = count > 32 ? 0 : Math.max(0, swept - steps * spacing);
+  wheel.residual = remaining;
+  const fade = 16 * dt / distance;
+  const decay = steps > 1 ? Math.exp(-fade * spacing) : 1;
   let peak = 0;
-  for (let i = 1; i <= steps; i++) {
-    const t = i / steps;
-    const h = relief(data, wheel.lastX + dx * t, wheel.lastMetres + ds * t, repairs);
+  for (let i = steps - 1; i >= 0; i--) {
+    const back = (remaining + i * spacing) / distance;
+    const h = relief(data, wheel.x - dx * back, wheel.metres - ds * back, repairs);
     peak = Math.max(peak * decay, Math.abs(h - wheel.lastHeight) - 0.045);
     wheel.lastHeight = h;
   }
-  wheel.lastX = wheel.x;
-  wheel.lastMetres = wheel.metres;
-  return reset ? 0 : peak;
+  return peak && remaining ? peak * Math.exp(-fade * remaining) : peak;
+}
+
+function response(previous, hit) {
+  const pulse = Math.max(previous, Math.min(1, hit));
+  return pulse < 0.001 ? 0 : pulse;
 }
 
 export function surfaceContact() {
   const front = tyre(), rear = tyre();
-  let lastTime, pulse = 0;
+  let lastTime;
   function reset() {
     lastTime = undefined;
-    pulse = 0;
+    front.pulse = rear.pulse = 0;
   }
   function update(race, data) {
     const { s, v } = race.p;
@@ -54,7 +80,7 @@ export function surfaceContact() {
       reset();
       return 0;
     }
-    if (dt === 0) return pulse;
+    if (dt === 0) return Math.max(front.pulse, rear.pulse);
     const restart = !(dt > 0 && dt <= 0.3) || Math.abs(front.metres - front.lastMetres) > 8;
     lastTime = race.time;
     // Blend out the repairs on the paved roundabout as in roadSurface.
@@ -62,11 +88,12 @@ export function surfaceContact() {
     const repairs = t * t * (3 - 2 * t);
     const fork = cross(front, data, repairs, restart, dt);
     const saddle = cross(rear, data, repairs, restart, dt);
-    const speed = Math.min(1, v / 12) * (race.weather === 2 ? 0.4 : 1);
-    const hit = speed * Math.max(fork, 0.72 * saddle);
-    pulse = restart || v < 0.5 ? 0 : Math.max(pulse * Math.exp(-16 * dt), Math.min(1, hit));
-    if (pulse < 0.001) pulse = 0;
-    return pulse;
+    const speed = v < 0.5 ? 0 : Math.min(1, v / 12) * (race.weather === 2 ? 0.4 : 1);
+    // Keep the reactions distinct. Only the sound mix needs a combined hit.
+    const decay = restart || v < 0.5 ? 0 : Math.exp(-16 * dt);
+    front.pulse = response(front.pulse * decay, speed * fork);
+    rear.pulse = response(rear.pulse * decay, speed * 0.72 * saddle);
+    return Math.max(front.pulse, rear.pulse);
   }
   return { front, rear, update, reset };
 }

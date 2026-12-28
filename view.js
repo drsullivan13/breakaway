@@ -405,8 +405,9 @@ function rider(batch, r, race, legs, arms, exchange, detailed, cast, turn, poses
     race.time,
     check,
     lean,
-    surface && animate.value ? batch.impact : 0,
+    surface && animate.value ? surface.front.pulse : 0,
     manual,
+    surface && animate.value ? surface.rear.pulse : 0,
   );
   const {
     sway,

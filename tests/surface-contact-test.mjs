@@ -76,3 +76,86 @@ const samples = [8, 15, 30, 60, 120].map(mean);
 console.log({ fork, rear, samples });
 assert(Math.min(...samples) > 0.04);
 assert(Math.max(...samples) < 1.25 * Math.min(...samples));
+
+// Replay an identical diagonal path. Compare both tyres at the same
+// instants, including frames with less than one sample of wheel travel.
+function path(speed, hz) {
+  const sim = { p: { v: speed }, weather: 0 };
+  const result = [];
+  contact.reset();
+  for (let i = 0; i <= hz * 8; i++) {
+    sim.time = i / hz;
+    sim.p.s = 61000 + speed * sim.time;
+    contact.front.x = contact.rear.x = -1.9 + 0.38 * sim.time;
+    contact.front.metres = sim.p.s + 0.51;
+    contact.rear.metres = sim.p.s - 0.51;
+    const sound = contact.update(sim, data);
+    assert.equal(sound, Math.max(contact.front.pulse, contact.rear.pulse));
+    if (i % (hz / 8) === 0)
+      result.push(contact.front.pulse, contact.rear.pulse);
+  }
+  return result;
+}
+let largest = 0;
+for (const speed of [2.25, 5, 11.7, 15.5]) {
+  const reference = path(speed, 8);
+  assert(Math.max(...reference) > 0.01);
+  for (const hz of [24, 48, 120, 144, 240]) {
+    const actual = path(speed, hz);
+    for (let i = 0; i < actual.length; i++)
+      largest = Math.max(largest, Math.abs(reference[i] - actual[i]));
+  }
+}
+console.log("Peak pulse difference at shared times", largest);
+assert(largest < 1e-7);
+
+// Seated riders rise at the chest, standing riders bend their knees.
+for (const stand of [0, 1]) {
+  rider.stand = stand;
+  const pose = (reach, rear) => balance(rider, 0, reach, 1, 0, 0, 0, 0, true, rear);
+  const neutral = pose(0, 0), hit = pose(0, 0.72);
+  if (stand) {
+    assert(hit.lift < neutral.lift && hit.lift > 0.046);
+    assert.equal(hit.pitch, neutral.pitch);
+  } else {
+    assert.equal(hit.lift, neutral.lift);
+    assert(hit.sy > neutral.sy && hit.sy - neutral.sy < 0.005);
+  }
+  assert.deepEqual(pose(1, 0), pose(1, 0.72));
+}
+
+// Count RG byte accesses without changing the renderer. At high refresh
+// a slow climb can skip reads, while fast-forward cannot exceed 32 taps.
+let reads = 0;
+const measured = new Proxy(strip, {
+  get(bytes, key) {
+    if (key !== "length") reads++;
+    return bytes[key];
+  },
+});
+contact.reset();
+const sim = { p: { s: 160, v: 2 }, weather: 0, time: 0 };
+function sample(distance) {
+  contact.front.x = contact.rear.x = -1.2;
+  contact.front.metres = 160.51 + distance;
+  contact.rear.metres = 159.49 + distance;
+  reads = 0;
+  contact.update(sim, measured);
+  return reads / 8;
+}
+assert.equal(sample(0), 2);
+sim.time = 1 / 144;
+assert.equal(sample(2 / 144), 0);
+sim.time = 0.25;
+assert.equal(sample(0.5), 16);
+assert(contact.front.pulse > 0 && contact.rear.pulse === 0);
+sim.time = 0.375;
+sim.p.v = 10;
+assert.equal(sample(1.75), 40);
+assert(contact.rear.pulse > contact.front.pulse);
+sim.time = 0.625;
+sim.p.v = 24;
+assert.equal(sample(7.75), 64);
+assert.equal(sample(7.75), 0);
+contact.reset();
+assert.equal(contact.front.pulse + contact.rear.pulse, 0);

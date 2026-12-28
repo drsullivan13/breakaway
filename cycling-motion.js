@@ -302,8 +302,9 @@ export function balance(
   time,
   glance = 0,
   lean = 0,
-  impact = 0,
+  frontImpact = 0,
   direct = r.steerLoad != null,
+  rearImpact = 0,
 ) {
   // Travel, rather than race time, keeps late starters planted through
   // the countdown and preserves the push-off when a checkpoint resumes.
@@ -370,9 +371,12 @@ export function balance(
   const brace = brakeBrace(r, tuck, stand, bend) *
     (1 - free) * (1 - reach) * (1 - Math.abs(glance));
   const rise = chestRise(brace, tuck);
+  // A seated rider follows the saddle. Out of the saddle, the legs
+  // absorb a rear-wheel hit while both shoes stay on the pedals.
+  const compression = rearImpact * (1 - reach) * (1 - free);
   const lift =
       saddleRise * (1 - plant) +
-      stand * (0.05 - 0.011 * pulse) +
+      stand * (0.05 - 0.011 * pulse - 0.006 * compression) +
       0.006 * transfer -
       0.066 * plant +
       0.037 * 4 * free * (1 - free),
@@ -381,8 +385,10 @@ export function balance(
     ? Math.sin(time * (2.8 + 0.01 * (r.id % 17)) + r.id) * 0.006
     : Math.sin(r.breathPhase) * (0.004 + 0.015 * r.breathLoad);
   const pitch =
-    // Flex the elbows over a seam while both gloves stay on the bars.
-    -0.976 - 0.025 * impact * (1 - reach) * (1 - free) +
+    // Flex the elbows at the fork, then raise the chest slightly as
+    // the same ridge reaches the saddle. Keep both hands on the bars.
+    -0.976 - 0.025 * frontImpact * (1 - reach) * (1 - free) +
+    0.012 * compression * (1 - stand) +
     rise +
     0.114 * (r.tops || 0) * (1 - reach) +
     0.23 * plant -
