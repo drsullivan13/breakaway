@@ -1,8 +1,15 @@
 import { turnGuide } from "./turn-guide.js";
 import { roadXZ, direction, places } from "./race.js";
+// Preserve dots overlapping the edge of the SVG, including the 3-unit
+// radius of the team stroke and its short horizontal segment.
+const width = 144,
+  height = 118,
+  margin = 4;
+const stride = width + 2 * margin;
+
 // Heading-up plan of the next 260 metres and local rider positions.
 export function navigatorFor(host) {
-  host.innerHTML = `<svg viewBox="0 0 144 118" aria-label="Bends ahead"><path id="outline" stroke="#121d2b" stroke-width="7"/><path id="ahead" stroke="white" stroke-width="3.2"/><path id="turn-arc" stroke="var(--cue)" stroke-width="4.6"/><path id="others" stroke="white" stroke-width="3.6"/><path id="team" stroke="#23dcec" stroke-width="6"/><path d="M72 82l-7 16 7-3 7 3Z" fill="#ffda16" stroke="#121d2b" stroke-width="1.5"/></svg><span></span>`;
+  host.innerHTML = `<svg viewBox="0 0 ${width} ${height}" aria-label="Bends ahead"><path id="outline" stroke="#121d2b" stroke-width="7"/><path id="ahead" stroke="white" stroke-width="3.2"/><path id="turn-arc" stroke="var(--cue)" stroke-width="4.6"/><path id="others" stroke="white" stroke-width="3.6"/><path id="team" stroke="#23dcec" stroke-width="6"/><path d="M72 82l-7 16 7-3 7 3Z" fill="#ffda16" stroke="#121d2b" stroke-width="1.5"/></svg><span></span>`;
   const [outline, ahead, arc, others, team] = host.querySelectorAll("path"),
     tag = host.querySelector("span");
   const card = document.createElement("div");
@@ -77,15 +84,30 @@ export function navigatorFor(host) {
   let lastField, lastTeam, lastPath, lastArc;
   let roadIndex = -1;
   const location = {};
-  function point(k) {
+  // Two bits per map position, one per colour. Reuse the same 4.8 KB
+  // across frames and build SVG strings only for distinct visible dots.
+  const dots = new Uint32Array(Math.ceil((stride * (height + 2 * margin)) / 16));
+  function point(k, layer = 0) {
+    if (k === station) return "72 92";
     roadXZ(k, location);
     const u = location.x - x,
       v = location.z - z;
-    return (
-      Math.round(72 + zoom * (u * cos - v * sin)) +
-      " " +
-      Math.round(92 + zoom * (u * sin + v * cos))
-    );
+    const px = Math.round(72 + zoom * (u * cos - v * sin));
+    const py = Math.round(92 + zoom * (u * sin + v * cos));
+    // Roads and turn highlights may cross the view even with both
+    // endpoints outside. Only clip and merge individual rider markers.
+    if (layer) {
+      if (
+        px < -margin || px >= width + margin ||
+        py < -margin || py >= height + margin
+      ) return "";
+      const cell = (py + margin) * stride + px + margin;
+      const word = cell >>> 4;
+      const mask = layer << ((cell & 15) * 2);
+      if (dots[word] & mask) return "";
+      dots[word] |= mask;
+    }
+    return px + " " + py;
   }
   return (r, now, riders = r.group) => {
     if (now - last < 130) return;
@@ -149,6 +171,7 @@ export function navigatorFor(host) {
     highlighted = bend;
     let field = "",
       mates = "";
+    dots.fill(0);
     for (const q of riders) {
       const gap = q.s - s;
       if (
@@ -160,8 +183,11 @@ export function navigatorFor(host) {
         Math.abs(gap) < 18
       )
         continue;
-      if (q.team === 0) mates += "M" + point(q.s) + "h.1";
-      else field += "M" + point(q.s) + "h.1";
+      const teammate = q.team === 0;
+      const pixel = point(q.s, teammate ? 2 : 1);
+      if (!pixel) continue;
+      if (teammate) mates += "M" + pixel + "h.1";
+      else field += "M" + pixel + "h.1";
     }
     if (field !== lastField) others.setAttribute("d", field);
     if (mates !== lastTeam) team.setAttribute("d", mates);

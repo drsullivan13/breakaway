@@ -250,6 +250,44 @@ try {
     detail: "#1 · 12 m",
     target: "16",
   });
+  const map = await page.evaluate(async () => {
+    const { navigatorFor } = await import("./navigation.js");
+    const { race } = await import("./race.js");
+    const r = race();
+    const host = document.createElement("aside");
+    const update = navigatorFor(host);
+    const others = host.querySelector("#others");
+    const team = host.querySelector("#team");
+    const rival = r.group.find((q) => q.team !== 0);
+    const mate = r.teammates[0];
+    let now = 0;
+    function draw(riders) {
+      update(r, (now += 200), riders);
+      return [others, team].map((path) => path.getAttribute("d"));
+    }
+    r.p.s = 3420;
+    for (const q of r.group) if (q !== r.p) q.s = r.p.s + 40;
+    const solo = draw([rival, mate]);
+    const observer = new MutationObserver(() => {});
+    observer.observe(host, { attributes: true, subtree: true });
+    const pack = draw(r.group);
+    const redundant = observer.takeRecords().length;
+    const cleared = draw([]);
+    const restored = draw(r.group);
+    // Non-adjacent duplicates must still coalesce when riders overtake.
+    const second = { ...rival, s: rival.s + 70 };
+    const spread = draw([rival, second, mate, rival, second]);
+    const reference = draw([rival, second, mate]);
+    return { solo, pack, redundant, cleared, restored, spread, reference };
+  });
+  assert.match(map.solo[0], /^M-?\d+ -?\d+h\.1$/);
+  assert.equal(map.solo[0], map.solo[1]);
+  assert.deepEqual(map.pack, map.solo);
+  assert.equal(map.redundant, 0);
+  assert.deepEqual(map.cleared, ["", ""]);
+  assert.deepEqual(map.restored, map.solo);
+  assert.deepEqual(map.spread, map.reference);
+  assert.equal(map.spread[0].split("M").length, 3);
   const profile = await page.evaluate(async () => {
     const { dashboard } = await import("./telemetry.js");
     const { race } = await import("./race.js");
