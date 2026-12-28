@@ -9,6 +9,7 @@ Run commands from the project root after `npm ci`. Node 22 or newer is recommend
 | `npm test -- --grid` | Full stage from the standing grid |
 | `npm run bench` | Four simulation scenarios, checkpoint digests and peak process memory |
 | `node tests/desktop-controls.mjs` | Desktop steering, effort and sprint in Chromium |
+| `node tests/race-controls-test.mjs` | Check that unchanged controls and elevation geometry avoid repeated DOM writes |
 
 Browser checks need a running `npm start` on port 3000. Set `CHROMIUM_PATH` if Chromium is installed outside /usr/bin. The browser helper runs without the Chromium sandbox for this isolated test environment. Use it only with trusted local pages. Some visual checks write captures to `../scratch`.
 

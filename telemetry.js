@@ -18,18 +18,18 @@ function gapLabel(r) {
 }
 export function dashboard(host) {
   host.innerHTML =
-    '<div><b></b><span></span></div><svg viewBox="0 0 240 50" aria-label="Elevation to next landmark"><path fill="#ffffff17"/><path fill="none" stroke="#e4edf7" stroke-width="2"/><path fill="none" stroke="#ffda16" stroke-width="2.5"/><circle fill="#ffda16" stroke="#0d1725" stroke-width="2" r="4.5"/></svg><div><span></span><button id="radio-open" aria-label="Open team radio" aria-haspopup="dialog" title="Team radio (G)">Radio <em></em>›</button></div>';
+    '<div><b></b><span></span></div><svg viewBox="0 0 240 50" aria-label="Elevation to next landmark"><path fill="#ffffff17"/><path fill="none" stroke="#e4edf7" stroke-width="2"/><clipPath id="ridden"><rect width="0" height="50"/></clipPath><path clip-path="url(#ridden)" fill="none" stroke="#ffda16" stroke-width="2.5"/><circle fill="#ffda16" stroke="#0d1725" stroke-width="2" r="4.5"/></svg><div><span></span><button id="radio-open" aria-label="Open team radio" aria-haspopup="dialog" title="Team radio (G)">Radio <em></em>›</button></div>';
   const [label, left, gap] = host.querySelectorAll("b,span"),
     info = host.querySelector("em");
   const [fill, line, progress] = host.querySelectorAll("path"),
+    clip = host.querySelector("rect"),
     dot = host.querySelector("circle");
   let last = -Infinity,
     leg = -1,
     start,
     end,
-    profile,
     y;
-  return (r, now) => {
+  return (r, now, team = r.support()) => {
     // The leader can move several metres between profile redraws at 30×.
     const leaderGap = r.practiceEnd && r.p.finish ? "Complete" : gapLabel(r);
     if (gap.textContent !== leaderGap) gap.textContent = leaderGap;
@@ -57,27 +57,28 @@ export function dashboard(host) {
       const min = Math.min(...h),
         max = Math.max(...h);
       y = (a) => 45 - (40 * (a - min)) / (max - min);
-      profile = h.map(
+      const profile = h.map(
         (a, k) => (k ? "L" : "M") + (4 + 2 * k) + " " + y(a).toFixed(1),
-      );
-      fill.setAttribute("d", profile.join("") + "V49H4Z");
-      line.setAttribute("d", profile.join(""));
+      ).join("");
+      fill.setAttribute("d", profile + "V49H4Z");
+      line.setAttribute("d", profile);
+      progress.setAttribute("d", profile);
     }
     const u = clamp((s - start) / (end - start), 0, 1),
       x = 4 + 232 * u,
       v = y(at(s));
-    progress.setAttribute(
-      "d",
-      profile.slice(0, 1 + Math.floor(u * 116)).join("") + "L" + x + " " + v,
-    );
+    // Preserve the profile geometry and reveal only the distance covered.
+    clip.setAttribute("width", x);
     dot.setAttribute("cx", x);
     dot.setAttribute("cy", v);
     left.textContent =
       r.practiceEnd || s >= 64000 ? Math.ceil(end - s) + " m" : dist(end - s);
-    const { helper, mission } = r.support();
+    const { helper, mission } = team;
     let count = 0;
-    for (const q of r.group)
-      if (q !== r.p && !q.team && !q.finish && Math.abs(q.s - s) <= 50) count++;
+    if (!helper) {
+      for (const q of r.teammates)
+        if (!q.finish && Math.abs(q.s - s) <= 50) count++;
+    }
     info.textContent = helper
       ? "#" +
         (helper.id + 1) +

@@ -315,8 +315,7 @@ class Batch extends T.Group {
     this.addPart(key, c);
   }
 }
-function handoff(race) {
-  const { mission, helper } = race.support();
+function handoff(race, { mission, helper }) {
   if (!mission?.elapsed || !helper || race.p.feed) return null;
   const { p } = race,
     s = (helper.s + p.s) * 0.5,
@@ -2288,7 +2287,7 @@ export async function create(mode = "auto", initial = 0, progress) {
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
   draw.sampleSnow = trails.update;
   return draw;
-  function draw(race, dt, adaptive = true, targetId = race.bridgeId) {
+  function draw(race, dt, adaptive = true, targetId = race.bridgeId, team = race.support()) {
     resize();
     trails.update(race);
     passing.value = race.p.s;
@@ -2478,7 +2477,7 @@ export async function create(mode = "auto", initial = 0, progress) {
           m.selectRocks(viewVolume, m.castShadow ? lightVolume : null);
     if (stones?.visible)
       stones.parts.scree.selectRocks(viewVolume, lightVolume);
-    const exchange = handoff(race);
+    const exchange = handoff(race, team);
     // On the first frame of a restored race the field is in bib order.
     // Reserve the nearest helper's model before the crowd uses the leg pool.
     let marked = null;

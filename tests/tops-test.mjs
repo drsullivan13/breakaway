@@ -74,7 +74,18 @@ for (const key of ["KeyF", "KeyD"])
 for (const change of [{ brake: true }, { tuck: true }, { power: 570 }]) {
   const r = race(JSON.parse(sim.checkpoint()));
   Object.assign(r, change);
-  for (let i = 0; i < 12; i++) r.tick(0.05);
+  if (change.power) {
+    // Crank torque builds before the rider reaches the surge threshold.
+    r.tick(0.05);
+    assert(r.p.watts > sim.p.watts && r.p.watts < 435);
+    assert.equal(r.p.stand, 0);
+    assert.equal(r.p.tops, 1);
+  }
+  for (let i = 0; i < 12; i++) {
+    r.tick(0.05);
+    if (change.power && i === 0) assert(r.p.watts > 435 && r.p.tops < 1);
+    if (r.p.tops > 0.5) assert.equal(r.p.stand, 0);
+  }
   assert.equal(r.p.tops, 0);
   if (change.power) assert.equal(r.p.stand, 1);
 }

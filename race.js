@@ -381,6 +381,7 @@ export function race(saved, start = "rolling") {
     msgTime = 4;
   }
   const byId = group.slice();
+  state.teammates = byId.filter((q) => q !== p && !q.team);
   let tapDirection = 0,
     tapRemaining = 0;
   function bridgeTarget() {

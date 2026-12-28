@@ -51,8 +51,7 @@ export function forecast(r) {
       availableFood(r) <= threshold ? 0 : remaining(r.food, foodRate(watts)),
   };
 }
-export function supplyAdvice(r, drink) {
-  const { supply, mission } = r.support();
+export function supplyAdvice(r, drink, { supply, mission } = r.support()) {
   const kind = drink ? "Water" : "Fuel";
   if (mission) return kind + " · delivery pending";
   if (!supply) return kind + " · no deliveries left";
@@ -61,7 +60,7 @@ export function supplyAdvice(r, drink) {
   );
   return kind + (teammate ? " · request supplies" : " · no helper available");
 }
-export function nutritionCue(r) {
+export function nutritionCue(r, team) {
   if (r.p.finish || r.p.feed) return "";
   const t = forecast(r);
   const thirsty = !r.pendingWater && (r.water < 0.24 || t.water <= 240);
@@ -76,7 +75,7 @@ export function nutritionCue(r) {
       return "Power limited · absorbing";
     return "";
   }
-  return supplyAdvice(r, water && (!fuel || t.water <= t.food));
+  return supplyAdvice(r, water && (!fuel || t.water <= t.food), team);
 }
 function estimate(t) {
   if (t <= 0) return "Power limited";

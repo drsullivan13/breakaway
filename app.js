@@ -1,3 +1,4 @@
+import { raceControls } from "./race-controls.js";
 import { windPractice, windResult } from "./wind-practice.js";
 import { draftMeter } from "./draft-meter.js";
 import { sprintPractice, practiceMenu } from "./finish-practice.js";
@@ -441,6 +442,7 @@ window.onkeydown = (e) => {
 };
 window.onkeyup = (e) => release(e.code);
 const buttons = [...document.querySelectorAll("[data-code]")];
+const refreshControls = raceControls(buttons, $("#notice"));
 for (let b of buttons) {
   b.onpointerdown = (e) => {
     b.setPointerCapture(e.pointerId);
@@ -543,7 +545,8 @@ function frame(now) {
   }
   const target = r.bridgeTarget();
   const cue = trackPursuit(r, target);
-  const point = draw(r, dt, true, cue?.id ?? null);
+  const team = r.support();
+  const point = draw(r, dt, true, cue?.id ?? null, team);
   displayPursuit(cue, point, innerWidth, innerHeight);
   const actionKey = target
     ? target.id * 4 +
@@ -570,10 +573,9 @@ function frame(now) {
     lastSave = now;
   }
   if (now >= next || p.finish) {
-    const { job, supply, mission } = r.support();
     next = now + 80;
     updateNavigation(r, now);
-    telemetry(r, now);
+    telemetry(r, now, team);
     updateHTML(
       "#numbers",
       `<span style="color:#ffda16">${r.rank}/176</span>　${r.practiceEnd || p.s >= 64000 ? Math.max(0, Math.ceil((r.practiceEnd ?? 65000) - p.s)) + " m" : (65 - p.s / 1000).toFixed(1) + " km"} left　${clock(r.time)}`,
@@ -594,77 +596,9 @@ function frame(now) {
       "#meters",
       `Water ${Math.round(availableWater(r) * 100)}%${r.pendingWater ? "↑" : ""}　Fuel ${Math.round(availableFood(r) * 100)}%${r.pendingFood ? "↑" : ""}<br>Reserve ${Math.round(p.reserve * 100)}%　${effortCue} ${Math.round(r.sprinting && !r.brake ? 720 : r.power)} W${r.wind && !r.rear && r.bridgeId == null ? draftMeter(r.shelterBand, p.x) : ""}`,
     );
-    const nutrition = nutritionCue(r);
-    $("#notice").textContent = r.msg || nutrition || (saveError ? "Unsaved ride · Pause for details" : "");
-    for (let b of buttons) {
-      let k = b.dataset.code;
-      b.classList.toggle(
-        "needed",
-        (k === "KeyD" && nutrition === "Drink now") ||
-          (k === "KeyF" && nutrition === "Eat a gel") ||
-          (k === "KeyB" && nutrition.endsWith("request supplies")),
-      );
-      b.classList.toggle(
-        "active",
-        k === "KeyW"
-          ? r.followId !== null
-          : k === "KeyT"
-            ? r.tuck
-            : k === "KeyR"
-              ? job === "pace"
-              : k === "KeyB"
-                ? job === "supply"
-                : keys.has(k),
-      );
-      if (k === "KeyA") {
-        const active = r.bridgeId !== null;
-        b.hidden = !target;
-        b.classList.toggle("active", active);
-        b.setAttribute("aria-pressed", String(active));
-        if (target) {
-          const bib = target.id === 16 ? 1 : target.id + 1;
-          const gap = Math.max(0, Math.round(target.s - p.s));
-          b.dataset.target = target.id;
-          b.textContent =
-            (active ? "Cancel" : target.attacking ? "Cover" : "Bridge") +
-            " #" +
-            bib +
-            " · " +
-            gap +
-            " m";
-          b.setAttribute(
-            "aria-label",
-            active
-              ? "Cancel chase"
-              : "Chase rider " + bib + " at up to 580 watts",
-          );
-        }
-      }
-      if (k === "KeyW") {
-        const active = r.followId !== null;
-        b.setAttribute("aria-pressed", String(active));
-        b.textContent = active
-          ? "#" + (r.followId === 16 ? 1 : r.followId + 1)
-          : "Wheel";
-      }
-      if (k === "KeyR" || k === "KeyB") {
-        b.setAttribute(
-          "aria-pressed",
-          String(job === (k === "KeyB" ? "supply" : "pace")),
-        );
-        if (k === "KeyB") {
-          b.textContent = mission ? "Cancel" : "Supply " + supply;
-          b.setAttribute(
-            "aria-label",
-            mission
-              ? "Cancel supply request"
-              : "Request supplies, " + supply + " deliveries left",
-          );
-        }
-      }
-      if (k === "KeyD" || k === "KeyF")
-        b.textContent = k === "KeyD" ? "Drink " + r.bottles : "Gel " + r.gels;
-    }
+    const nutrition = nutritionCue(r, team);
+    const message = r.msg || nutrition || (saveError ? "Unsaved ride · Pause for details" : "");
+    refreshControls(r, keys, target, team, nutrition, message);
   }
   if (p.finish) {
     if (!r.practiceEnd)
