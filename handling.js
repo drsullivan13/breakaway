@@ -135,7 +135,7 @@ export function rideLine(r, target, held, low, high, grip, load, braking, dt, co
 // Positive steer points right. In road coordinates a straight-running bike
 // picks up outward velocity as the road turns underneath it. Only the bars
 // generate a cornering force. At the verge the rider must turn back in.
-export function steerBike(r, steer, held, low, high, grip, curve, wind, brake, dt, contact) {
+export function steerBike(r, steer, held, low, high, grip, curve, wind, brake, dt, contact, roadLimit = Infinity) {
   const speed = r.v;
   const tyre = 7.8 * grip * grip;
   const braking = Math.min(tyre, 0.8 * brake);
@@ -153,6 +153,10 @@ export function steerBike(r, steer, held, low, high, grip, curve, wind, brake, d
   const damping = 2.5 * direction * Math.sqrt(magnitude);
   const drive = force * magnitude;
   const limit = room * magnitude;
+  // A reserved lane limits how far the rider can lean towards a neighbour.
+  // Leave the verge alone so missing a bend still takes the bike off line.
+  const boundary = direction > 0 ? high : -low;
+  const constrained = direction !== 0 && boundary < roadLimit;
   const max = speed * 0.38;
   let steerLoad = r.steerLoad ?? 0;
   let across = r.crossSpeed;
@@ -160,11 +164,20 @@ export function steerBike(r, steer, held, low, high, grip, curve, wind, brake, d
   for (let t = 0; t < dt;) {
     const active = t < held;
     const h = Math.min(1 / 120, dt - t, active ? held - t : Infinity);
-    const command = active && steer
-      ? direction * Math.max(0, Math.min(limit, drive - damping * across))
-      : 0;
-    impulse += command * h;
     const outward = curve * Math.max(0, speed * speed - across * across);
+    let command = 0;
+    if (active && steer) {
+      let request = Math.min(limit, drive - damping * across);
+      if (constrained) {
+        // Project the shoulder over the 0.2 s roll response. Preserve
+        // the force opposing road curvature, but never add steering.
+        const space = boundary - direction * x - 0.2 * Math.max(0, direction * across);
+        const hold = Math.max(0, -direction * outward);
+        request = Math.min(request, hold + (9.81 / 1.3) * Math.max(0, space));
+      }
+      command = direction * Math.max(0, request);
+    }
+    impulse += command * h;
     const next = Math.max(-max, Math.min(max, across + (outward + command) * h));
     x += (across + next) * h * 0.5;
     across = next;

@@ -153,3 +153,44 @@ for (const side of [-1, 1]) {
   assert(ahead.s - bike.s >= 2.05 && bike.v < 2 && along > 0);
   assert(Math.abs(bike.x / along - side * 0.1 / Math.sqrt(0.99)) < 0.001);
 }
+
+// Holding the bars into a neighbour on a straight should not bank the
+// bike into their shoulders, spend braking grip or interrupt a pedal stroke.
+for (const hz of [8, 24, 60, 120]) {
+  for (const sign of [-1, 1]) {
+    const sim = race();
+    sim.direct = true;
+    sim.power = 380;
+    sim.steer = sign;
+    const p = sim.p, q = sim.group[9];
+    sim.group.splice(0, sim.group.length, q, p);
+    Object.assign(p, { s: 14610, x: 0, v: 10, watts: 380 });
+    Object.assign(q, { s: 14610.4, x: sign * 0.66, v: 10 });
+    for (let i = 0; i < hz; i++) {
+      sim.tick(1 / hz);
+      assert(Math.abs(p.x - q.x) >= 0.659);
+      assert(Math.abs(p.bank) < 0.001 && Math.abs(p.steerLoad) < 0.001);
+      assert.equal(p.watts, 380);
+      assert.equal(sim.braking, 0);
+    }
+    sim.steer = -sign;
+    for (let i = 0; i < hz / 4; i++) sim.tick(1 / hz);
+    assert(p.x * sign < -0.08);
+
+    // A real bend still requires steering when side by side. A partial
+    // input must be allowed to run wide, with no extra force from the cap.
+    for (const amount of [0, 0.25, 1]) {
+      const rider = { v: 10, x: 0, bank: 0, crossSpeed: 0 };
+      const contact = {};
+      const dt = 1 / hz;
+      for (let i = 0; i < hz; i++)
+        rider.x = steerBike(rider, sign * amount, dt,
+          sign < 0 ? 0 : -3, sign > 0 ? 0 : 3, 1, -sign * 0.03, 0, 0, dt, contact, 3);
+      if (amount === 1) {
+        assert(Math.abs(rider.x) < 1e-9);
+        assert(Math.abs(contact.sideLoad + 3 * sign) < 1e-8);
+      } else assert(rider.x * sign < -0.15);
+    }
+  }
+}
+console.log("Side-by-side power, steering clearance and corner load passed");

@@ -62,7 +62,7 @@ try {
   await p.tap("#sound");
   await p.waitForFunction(
     () =>
-      window.sources.length === 7 &&
+      window.sources.length === 9 &&
       window.sources.every((s) => s.loop) &&
       window.sources.some(
         (s) => s.buffer.numberOfChannels === 2 && s.buffer.duration > 18,
@@ -102,7 +102,7 @@ try {
   assert(
     await p.evaluate(
       () =>
-        window.sources.length === 7 &&
+        window.sources.length === 9 &&
         window.gains[0].context.state === "running" &&
         window.gains.every((node) => node.gain.value > 0.5),
     ),

@@ -2186,7 +2186,7 @@ export function race(saved, start = "rolling") {
       if (freeSteer) {
         x = steerBike(
           r, intent, held, Math.max(-lateral, low), Math.min(lateral, high),
-          traction, curve, crossLoad, state.braking, dt, contact,
+          traction, curve, crossLoad, state.braking, dt, contact, lateral,
         );
         // A widening shoulder must not restart a bike that hit the edge.
         if (intent * state.vergeSide < 0) state.vergeSide = 0;

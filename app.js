@@ -512,7 +512,7 @@ function frame(now) {
   const refresh = now >= next || p.finish;
   const reading = refresh && refreshReadouts(r, line.effort, riders);
   line.update();
-  sound.update(r, draw.impact);
+  sound.update(r, draw.impact, riders);
   if (refresh) {
     next = now + 80;
     updateNavigation(r, now, riders);
