@@ -1,3 +1,4 @@
+import { orderField } from "./field-order.js";
 import { roadProfiles, tracks, spacing } from "./road-profiles.js";
 import { loadRoute } from "./stage-route.js";
 import {
@@ -1142,9 +1143,7 @@ export function race(saved, start = "rolling") {
       }
     }
     msgTime -= dt;
-    group.sort((a, b) =>
-      a.finish && b.finish ? a.finish - b.finish : b.s - a.s,
-    );
+    orderField(group);
     organize();
     const priorTurn = state.climbTurn;
     planClimb(state, byId, pilots);
@@ -2345,7 +2344,7 @@ export function race(saved, start = "rolling") {
   }
   if (state.grid && !state.time) {
     if (!saved) formGrid(group);
-    else group.sort((a, b) => b.s - a.s);
+    else orderField(group);
     state.rank = group.indexOf(p) + 1;
   } else if (!saved) {
     p.watts = 310;

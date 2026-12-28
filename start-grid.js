@@ -4,6 +4,7 @@ const gc = [
   16, 64, 104, 13, 32, 80, 144, 24, 120, 0, 8, 136, 72, 40, 52, 112, 56, 88,
   160, 152,
 ];
+const seeded = new Set([...gc, 1, 2]);
 const rows = [1, 2, 3, 4, 5, 5];
 
 // The painted boxes and the simulation share the same front positions.
@@ -20,25 +21,18 @@ export const frontGrid = rows.flatMap((size, row) =>
 export function formGrid(group) {
   const order = gc.map((id) => group[id]);
   const rest = group
-    .filter((q) => !gc.includes(q.id))
+    .filter((q) => !seeded.has(q.id))
     .sort(
       (a, b) =>
         b.strength - a.strength || ((a.id * 73) % 179) - ((b.id * 73) % 179),
     );
   // Two road captains start close enough to help, separated by other teams.
-  rest.splice(
-    rest.findIndex((q) => q.id === 1),
-    1,
-  );
-  rest.splice(
-    rest.findIndex((q) => q.id === 2),
-    1,
-  );
   rest.splice(2, 0, group[1]);
   rest.splice(13, 0, group[2]);
   order.push(...rest);
   order.forEach((q, rank) => {
-    const rear = rank - 20;
+    group[rank] = q;
+    const rear = rank - frontGrid.length;
     const position = frontGrid[rank] ?? {
       s:
         -10.5 -
@@ -59,7 +53,6 @@ export function formGrid(group) {
       draft: 0,
     });
   });
-  group.sort((a, b) => b.s - a.s);
 }
 
 export function launchPower(q, time, watts) {

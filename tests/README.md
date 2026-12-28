@@ -8,6 +8,7 @@ Run commands from the project root after `npm ci`. Node 22 or newer is recommend
 | `npm test` | Full stage with a rolling start |
 | `npm test -- --grid` | Full stage from the standing grid |
 | `npm run bench` | Four simulation scenarios, checkpoint digests and peak process memory |
+| `node tests/field-order-test.mjs` | Compare incremental rider ordering with stable sorting through passes, tied finishes, reversed fields and 600 race ticks. Check practice formations and count full sorts. |
 | `node tests/route-pack-test.mjs` | Compare decoded road and verge bytes and places with their originals, exercise missing, corrupt and truncated files and browsers without gzip stream support |
 | `node tests/startup-test.mjs` | Measure the menu and race downloads in Chromium and check that the packed route loads once. Set `DESKTOP=1` for a desktop viewport |
 | `node tests/terrain-range-test.mjs` | Check terrain clipping against independent triangle bounds |

@@ -1,3 +1,4 @@
+import { practiceOrder } from "./field-order.js";
 import { timedPractice } from "./descent-practice.js";
 export const windStart = 14490;
 export function windPractice(r, wind = 1) {
@@ -6,19 +7,19 @@ export function windPractice(r, wind = 1) {
   r.practiceEnd = windStart + 300;
   r.power = 385;
   const front = [8, 9, 10, 11, 0, 1, 2];
-  let row = 0;
-  for (const q of r.group) {
-    const i = front.indexOf(q.id);
+  practiceOrder(r.group, front);
+  for (let i = 0; i < r.group.length; i++) {
+    const q = r.group[i];
     q.v = 6.6;
-    if (i >= 0) {
+    if (i < front.length) {
       q.s = windStart + 2.85 * (4 - i);
       q.x = 0;
     } else {
+      const row = i - front.length;
       q.s = windStart - 40 - 3.7 * Math.floor(row / 2) - 0.3 * (row % 2);
-      q.x = row++ % 2 ? 0.66 : -0.66;
+      q.x = row % 2 ? 0.66 : -0.66;
     }
   }
-  r.group.sort((a, b) => b.s - a.s);
   r.rank = 5;
   r.p.watts = r.power;
   r.coverTime = r.manualCover = r.dragTotal = 0;

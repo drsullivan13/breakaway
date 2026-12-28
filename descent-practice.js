@@ -1,3 +1,4 @@
+import { practiceOrder } from "./field-order.js";
 export const descentStart = 16615;
 
 export function descentPractice(r) {
@@ -7,19 +8,21 @@ export function descentPractice(r) {
   r.tuck = true;
   r.followId = 13;
   const front = [8, 9, 10, 11, 12, 13, 14, 0];
-  const order = [
-    ...front,
-    ...r.group.map((q) => q.id).filter((id) => !front.includes(id)),
-  ];
-  for (const q of r.group) {
-    const i = order.indexOf(q.id);
-    q.s = descentStart + 12 - 4 * Math.floor(i / 2) - (i % 2 ? 0 : 0.3);
-    q.x = i % 2 ? 0.65 : -0.65;
-    q.v = 14;
+  practiceOrder(r.group, front);
+  // The right wheel starts 30 cm ahead in each pair.
+  for (let i = 0; i < r.group.length; i += 2) {
+    const left = r.group[i],
+      right = r.group[i + 1];
+    right.s = descentStart + 12 - 2 * i;
+    left.s = right.s - 0.3;
+    left.x = -0.65;
+    right.x = 0.65;
+    left.v = right.v = 14;
+    r.group[i] = right;
+    r.group[i + 1] = left;
   }
   r.p.watts = r.power;
   r.rank = 7;
-  r.group.sort((a, b) => b.s - a.s);
   return timedPractice(r);
 }
 
