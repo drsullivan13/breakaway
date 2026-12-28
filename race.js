@@ -64,6 +64,7 @@ const teamBonus = 2,
 const maxTowBonus = teamBonus + wheelBonus;
 const maxWakeSlope = 0.36;
 const maxDrift = wake(scanDistance, maxWakeSlope);
+const flankReach = 2.2;
 export const section = (s) => clamp(Math.round(s / 5), 0, 13000) * 6;
 // Keep a playable margin on single-lane roads and a closed sprint corridor.
 function widthAt(s) {
@@ -1035,6 +1036,10 @@ export function race(saved, start = "rolling") {
     // Delay the Wasm call until there is a wheel worth scoring.
     let offset;
     const canDraft = !airState || airState.along > 0;
+    // A wake can extend past the usual flank only on its downwind side.
+    // Bound the signed lateral gap once for all wheels in this scan.
+    const minOffset = slope < 0 ? -flankReach - maxDrift : -flankReach;
+    const maxOffset = slope > 0 ? flankReach + maxDrift : flankReach;
     let sampledGap = slope ? 1 : Infinity,
       drift = 0;
     let emergency = 0,
@@ -1060,7 +1065,8 @@ export function race(saved, start = "rolling") {
       const d = q.previous - r.s;
       if (d > scanDistance) break;
       if (d > 13 && (tow || blocking || !r.team)) break;
-      const w = Math.abs(r.x - q.x);
+      const dx = r.x - q.x;
+      const w = Math.abs(dx);
       // Reuse this gap and lateral separation for steering. The clearance
       // window ends at 7 m, before any early exit for drafting at 13 m.
       if (d < 7 && needsClearance(d, w, v - q.v, extended)) {
@@ -1095,6 +1101,9 @@ export function race(saved, start = "rolling") {
       // Gaps increase through this scan. Tied wheels share the same drift,
       // and after saturation every more distant wheel has that drift too.
       if (d > sampledGap && (sheltering || candidate)) {
+        // Outside these bounds the wheel is also clear of the 0.66 m
+        // braking corridor. A possible tow still needs its exact line.
+        if (!candidate && (dx < minOffset || dx > maxOffset)) continue;
         drift = wake(d, slope);
         sampledGap = Math.abs(drift) === maxDrift ? Infinity : d;
       }
@@ -1102,14 +1111,15 @@ export function race(saved, start = "rolling") {
       const miss = slope ? Math.abs(r.x - line) : w;
       // Reuse the traffic scan. Count depth along the wind direction
       // and weight neighbouring files most strongly about a metre away.
-      if (sheltering && miss < 2.2) {
+      if (sheltering && miss < flankReach) {
         const overlap = Math.min(1, d - 1);
         if (miss < 1.1) {
           const reduction = shelter(d, miss) * overlap;
           draft = Math.max(draft, reduction);
           total += reduction;
         }
-        const flank = (overlap * (1 - d / 13) * miss * (2.2 - miss)) / 1.21;
+        const flank =
+          (overlap * (1 - d / 13) * miss * (flankReach - miss)) / 1.21;
         if (line < r.x) left += flank;
         else right += flank;
       }

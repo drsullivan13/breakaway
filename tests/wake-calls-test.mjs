@@ -53,6 +53,19 @@ for (const wind of [-1, 0, 1, 0.1]) {
   for (let i = 1; i <= 8; i++) samples += Math.min(i, depth);
   assert.equal(calls - scores, samples);
 }
+// At five metres these files are too far apart to steer toward a tow.
+// Only a downwind rider inside the maximum drift can receive flank shelter.
+for (const wind of [-1, 1]) {
+  for (const [offset, expected] of [[-2.5, 0], [2.5, 1], [3.5, 0]]) {
+    const r = windLine(race, wind);
+    const side = Math.sign(airflow(r.p.s, r.p.v, wind).slope);
+    r.p.x = (side * offset) / 2;
+    Object.assign(r.group[0], { s: r.p.s + 5, x: -r.p.x });
+    calls = 0;
+    r.tick(0.05);
+    assert.equal(calls, expected, JSON.stringify({ wind, offset }));
+  }
+}
 // Two riders shoulder to shoulder share a drift sample, but each still
 // contributes shelter at its own lateral distance from the player.
 for (const wind of [-0.1, 0.1]) {
