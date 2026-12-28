@@ -47,6 +47,9 @@ export function mountainGrid(heights, soft, at) {
   const step = soft ? 4 : 2;
   const cols = 128 / step + 1;
   const count = cols * cols;
+  const dx = step / 2;
+  const dz = step * 640;
+  const ny = 6 * step * 28.06;
   const covered = mountainCoverage(at);
   const grid = new T.BufferAttribute(regularGrid(cols), 1);
   const flat = new T.BufferAttribute(new Int16Array(2 * count), 2);
@@ -55,6 +58,7 @@ export function mountainGrid(heights, soft, at) {
   // The caller consumes elevation synchronously before building the next tile.
   function tile(x, z) {
     const geometry = new T.BufferGeometry();
+    const normal = new Float32Array(count * 3);
     const position = new Float32Array(count * 3);
     // The Performance shader derives photo coordinates and tint from position
     // and normal. Only High consumes the survey UVs and vertex colors.
@@ -63,7 +67,19 @@ export function mountainGrid(heights, soft, at) {
     let i = 0;
     for (let k = 0; k <= 128; k += step)
       for (let j = 0; j <= 128; j += step) {
-        const y = heights[(z + k) * 640 + (x + j) / 2];
+        const sample = (z + k) * 640 + (x + j) / 2;
+        const y = heights[sample];
+        // Sum the six incident face normals for regularGrid's NW-SE diagonal.
+        // The survey extends beyond the rendered tiles, even at outer edges.
+        const ew = heights[sample - dx] - heights[sample + dx];
+        const ns = heights[sample - dz] - heights[sample + dz];
+        const diagonal = heights[sample - dz - dx] - heights[sample + dz + dx];
+        const nx = 2 * ew + diagonal - ns;
+        const nz = 2 * ns + diagonal - ew;
+        const scale = 1 / Math.sqrt(nx * nx + ny * ny + nz * nz);
+        normal[3 * i] = nx * scale;
+        normal[3 * i + 1] = ny * scale;
+        normal[3 * i + 2] = nz * scale;
         elevation[i] = y;
         position[3 * i] = (x + j) * 28.06;
         position[3 * i + 1] = y;
@@ -72,7 +88,10 @@ export function mountainGrid(heights, soft, at) {
           uv[2 * i] = (x + j - 255.5) / 2048;
           uv[2 * i + 1] = 1 - (z + k + 0.5) / 1024;
           const tint = palette[y > 2520 ? 3 : y > 2080 ? 2 : y > 1660 ? 1 : 0];
-          const light = 0.74 + 0.4 * Math.random();
+          // Shared vertices need identical tint regardless of tile order.
+          const key = Math.imul(sample, 0x9e3779b1);
+          const bits = Math.imul(key ^ (key >>> 16), 0x85ebca6b);
+          const light = 0.74 + 0.4 * ((bits >>> 0) / 4294967296);
           colors[3 * i] = tint.r * light;
           colors[3 * i + 1] = tint.g * light;
           colors[3 * i + 2] = tint.b * light;
@@ -87,7 +106,7 @@ export function mountainGrid(heights, soft, at) {
     // Only tiles with a middle mesh realign their diagonals. Distant tiles
     // share their immutable index and zero height offsets for the whole stage.
     geometry.setIndex(detailed ? grid.clone() : grid);
-    geometry.computeVertexNormals();
+    geometry.setAttribute("normal", new T.BufferAttribute(normal, 3));
     if (!detailed) geometry.setAttribute("ridgeDelta", flat);
     return { geometry, detailed };
   }

@@ -42,78 +42,116 @@ for (const soft of [true, false]) {
   const reference = referenceGrid(cols);
   const indices = new Set();
   const zeros = new Set();
-  const random = Math.random;
-  // Hold the survey's brightness variation constant for byte comparisons.
-  Math.random = () => 0.5;
-  try {
-    for (let z = 128; z <= 896; z += 128)
-      for (let x = 384; x <= 2176; x += 128) {
-        const { geometry: g, detailed } = tile(x, z);
-        count++;
-        let expected = false;
-        for (let s = 0; s <= 65000; s += 500) {
-          oldCalls += 2;
-          if (
-            Math.max(
-              Math.abs((x + 64) * 28.06 - at(s, 0)),
-              Math.abs((z + 64) * 28.06 - at(s, 1)),
-            ) <= 5900
-          ) {
-            expected = true;
-            break;
-          }
-        }
-        assert.equal(detailed, expected);
-        if (detailed) detailedCount++;
-        else {
-          zeros.add(g.attributes.ridgeDelta);
-          // Validate the sparse coverage mask against every road station,
-          // allowing another 100 m for camera movement and interpolation.
-          for (let s = 0; s <= 65000; s += 5) {
-            const d = Math.max(
-              Math.abs((x + 64) * 28.06 - at(s, 0)),
-              Math.abs((z + 64) * 28.06 - at(s, 1)),
-            );
-            assert(d > farDistance + 100);
-          }
-        }
-        indices.add(g.index);
-        assert.deepEqual(g.index.array, reference);
-        const { position, normal, uv, color } = g.attributes;
-        assert.equal(!!uv, !soft);
-        assert.equal(!!color, !soft);
-        const tint = new T.Color();
-        for (let i = 0; i < cols * cols; i++) {
-          const u = x + (i % cols) * step,
-            v = z + Math.floor(i / cols) * step;
-          const h = heights[v * 640 + u / 2];
-          assert.equal(elevation[i], h);
-          assert.equal(position.getX(i), Math.fround(u * 28.06));
-          assert.equal(position.getY(i), h);
-          assert.equal(position.getZ(i), Math.fround(v * 28.06));
-          assert(Number.isFinite(normal.getY(i)));
-          if (soft) continue;
-          assert.equal(uv.getX(i), Math.fround((u - 255.5) / 2048));
-          assert.equal(uv.getY(i), Math.fround(1 - (v + 0.5) / 1024));
-          tint
-            .set(
-              h > 2520
-                ? 0xb4b3aa
-                : h > 2080
-                  ? 0x8a8874
-                  : h > 1660
-                    ? 0x73804a
-                    : 0x335331,
-            )
-            .multiplyScalar(0.94);
-          assert.equal(color.getX(i), Math.fround(tint.r));
-          assert.equal(color.getY(i), Math.fround(tint.g));
-          assert.equal(color.getZ(i), Math.fround(tint.b));
+  const edges = new Map();
+  let shared = 0;
+  const padded = new T.BufferGeometry();
+  padded.setIndex(new T.BufferAttribute(referenceGrid(cols + 2), 1));
+  const survey = new T.BufferAttribute(
+    new Float32Array((cols + 2) ** 2 * 3),
+    3,
+  );
+  padded.setAttribute("position", survey);
+  for (let z = 128; z <= 896; z += 128)
+    for (let x = 384; x <= 2176; x += 128) {
+      const { geometry: g, detailed } = tile(x, z);
+      count++;
+      let expected = false;
+      for (let s = 0; s <= 65000; s += 500) {
+        oldCalls += 2;
+        if (
+          Math.max(
+            Math.abs((x + 64) * 28.06 - at(s, 0)),
+            Math.abs((z + 64) * 28.06 - at(s, 1)),
+          ) <= 5900
+        ) {
+          expected = true;
+          break;
         }
       }
-  } finally {
-    Math.random = random;
-  }
+      assert.equal(detailed, expected);
+      if (detailed) detailedCount++;
+      else {
+        zeros.add(g.attributes.ridgeDelta);
+        // Validate the sparse coverage mask against every road station,
+        // allowing another 100 m for camera movement and interpolation.
+        for (let s = 0; s <= 65000; s += 5) {
+          const d = Math.max(
+            Math.abs((x + 64) * 28.06 - at(s, 0)),
+            Math.abs((z + 64) * 28.06 - at(s, 1)),
+          );
+          assert(d > farDistance + 100);
+        }
+      }
+      indices.add(g.index);
+      assert.deepEqual(g.index.array, reference);
+      const { position, normal, uv, color } = g.attributes;
+      assert.equal(!!uv, !soft);
+      assert.equal(!!color, !soft);
+      // Compare every slope with Three.js on a full ring of extra faces.
+      for (let row = -1; row <= cols; row++)
+        for (let col = -1; col <= cols; col++) {
+          const sample = (z + row * step) * 640 + (x + col * step) / 2;
+          survey.setXYZ(
+            (row + 1) * (cols + 2) + col + 1,
+            col * step * 28.06,
+            heights[sample],
+            row * step * 28.06,
+          );
+        }
+      padded.computeVertexNormals();
+      const expectedNormal = padded.attributes.normal;
+      const tint = new T.Color();
+      for (let i = 0; i < cols * cols; i++) {
+        const u = x + (i % cols) * step,
+          v = z + Math.floor(i / cols) * step;
+        const h = heights[v * 640 + u / 2];
+        assert.equal(elevation[i], h);
+        assert.equal(position.getX(i), Math.fround(u * 28.06));
+        assert.equal(position.getY(i), h);
+        assert.equal(position.getZ(i), Math.fround(v * 28.06));
+        const index = (Math.floor(i / cols) + 1) * (cols + 2) + (i % cols) + 1;
+        for (let axis = 0; axis < 3; axis++)
+          assert(
+            Math.abs(
+              normal.array[3 * i + axis] -
+                expectedNormal.array[3 * index + axis],
+            ) < 0.00001,
+          );
+        if (u % 128 === 0 || v % 128 === 0) {
+          const key = v * 640 + u / 2;
+          const values = [
+            normal.getX(i),
+            normal.getY(i),
+            normal.getZ(i),
+            color?.getX(i),
+            color?.getY(i),
+            color?.getZ(i),
+          ];
+          if (edges.has(key)) {
+            assert.deepEqual(values, edges.get(key));
+            shared++;
+          } else edges.set(key, values);
+        }
+        if (soft) continue;
+        assert.equal(uv.getX(i), Math.fround((u - 255.5) / 2048));
+        assert.equal(uv.getY(i), Math.fround(1 - (v + 0.5) / 1024));
+        tint.set(
+          h > 2520
+            ? 0xb4b3aa
+            : h > 2080
+              ? 0x8a8874
+              : h > 1660
+                ? 0x73804a
+                : 0x335331,
+        );
+        const light = color.getX(i) / tint.r;
+        assert(light >= 0.739999 && light <= 1.140001);
+        tint.multiplyScalar(light);
+        assert(Math.abs(color.getY(i) - tint.g) < 1e-7);
+        assert(Math.abs(color.getZ(i) - tint.b) < 1e-7);
+      }
+    }
+  assert.equal(shared, soft ? 6120 : 12136);
   assert.equal(count, 105);
   assert.equal(calls, 262);
   assert.equal(indices.size, detailedCount + 1);
