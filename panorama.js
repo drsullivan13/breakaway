@@ -149,6 +149,7 @@ export function photoStart(scene, soft, initial) {
     uniforms.second.value = b || a || null;
     if (!dome.visible) return false;
     dome.position.copy(cam.position);
+    dome.updateMatrixWorld();
     const left = a ? i : i + 1,
       right = b ? i + 1 : i;
     const u = (s - stations[i]) / (stations[i + 1] - stations[i]);

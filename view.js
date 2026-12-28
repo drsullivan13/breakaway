@@ -2155,6 +2155,11 @@ export async function create(mode = "auto", initial = 0, progress) {
   }
   const stones = soft ? null : new Batch("scree");
   if (stones) scene.add(stones);
+  // Streamed terrain and road sections already use world coordinates.
+  // Bikes move through instance buffers. Only the light and target, limb
+  // origins, sky and opening panorama need per-frame object transforms.
+  scene.updateMatrixWorld(true);
+  scene.matrixWorldAutoUpdate = false;
   let currentSection = -1;
   const chasePoint = new V();
   // Resizing the drawing buffer clears the canvas. Keep the last frame
@@ -2480,6 +2485,9 @@ export async function create(mode = "auto", initial = 0, progress) {
     // The blended panoramas need the landscape as their underlay.
     landscape.renderOrder = !rear && !weather && s < 900 ? -7 : 0;
     sky.position.copy(cam.position);
+    sky.updateMatrixWorld();
+    legs.mesh.updateMatrixWorld();
+    arms.mesh.updateMatrixWorld();
     const next = adaptive && budget.sample(dt);
     if (next) renderer.setDrawingBufferSize(innerWidth, innerHeight, next);
     renderer.render(scene, cam);

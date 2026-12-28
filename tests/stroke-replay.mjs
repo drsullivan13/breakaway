@@ -25,6 +25,8 @@ const source = fs.readFileSync("view.js", "utf8").replace(
     if(!scene.userData.floor){
       const floor=new T.Mesh(new T.PlaneGeometry(30,30),new T.MeshStandardMaterial({color:0x687686,roughness:.9}));
       floor.receiveShadow=true;
+      // The studio adds a moving floor and its own fill light.
+      scene.matrixWorldAutoUpdate=true;
       scene.add(floor);
       scene.userData.floor=floor;
       scene.background=new T.Color(0x344356);
