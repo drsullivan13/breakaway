@@ -1035,6 +1035,8 @@ export function race(saved, start = "rolling") {
   const applied = new Float64Array(176);
   const entrySpeed = new Float64Array(176);
   function scanRoad(i, r, airState, cornering, traction, lateral, extended) {
+    // Only AI and explicitly selected assists plan a braking point.
+    const unassisted = r === p && manualBraking(state);
     const v = r.v,
       margin = 0.5 * (1 - traction),
       slope = airState?.slope ?? 0;
@@ -1062,7 +1064,7 @@ export function race(saved, start = "rolling") {
       total = 0,
       left = 0,
       right = 0,
-      limit = traction * bendLimit(r.s, r.x),
+      limit = unassisted ? Infinity : traction * bendLimit(r.s, r.x),
       target = r.x,
       towLine = r.x,
       blocking = false,
@@ -1153,7 +1155,7 @@ export function race(saved, start = "rolling") {
           );
         }
         // Leave room to coast when the next wheel reaches the exit first.
-        if (cornering && d < 8)
+        if (!unassisted && cornering && d < 8)
           limit = Math.min(
             limit,
             Math.max(
@@ -2572,6 +2574,10 @@ function travelScale(s, x) {
   // that spacing over the shortened first cell as the bunch crosses.
   const scale = i ? (roadDistances[i + 1] - roadDistances[i]) / 5 : 1;
   return scale * clamp(1 + x * interpolate(bends, i, f - i), 0.82, 1.18);
+}
+
+export function manualBraking(r) {
+  return r.direct && r.followId === null && r.bridgeId === null;
 }
 
 export function bendLimit(s, x) {

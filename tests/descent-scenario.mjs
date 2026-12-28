@@ -30,6 +30,7 @@ export function doubleFile(race, weather = 0, start = 16617) {
 
 // Digital inputs at 24 frames/s. Short left corrections on the approach,
 // then a sustained right turn and two corrections as the bend opens.
+export const hairpinBrake = { 72: 1, 120: 0 };
 export const hairpinKeys = {
   18: -1, 30: 0, 42: -1, 54: 0, 60: -1, 72: 0, 96: -1, 102: 0,
   150: 1, 246: 0, 258: 1, 264: 0, 270: 1, 276: 0,

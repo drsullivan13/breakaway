@@ -7,7 +7,7 @@ const drills = {
   descent: {
     start: descentStart,
     name: "Descent",
-    route: "Steer through the hairpin. W or ↑ to accelerate.",
+    route: "Brake before the hairpin. Steer through the turn.",
     button: "Ride descent",
   },
   wind: {

@@ -245,6 +245,8 @@ kbd {
   font: bold 14px Inter;
 }
 #hud {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
   padding: 16px;
   background: linear-gradient(
     #09101a80,

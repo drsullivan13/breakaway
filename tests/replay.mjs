@@ -24,6 +24,7 @@ async function prepare({ shot, mode, fps, steps, preload, warmup }) {
     if (!next && warmup) draw(r, 1, false);
     // Still images can skip drawing intervening frames, never simulation.
     while (next <= i) {
+      if (shot.braking?.[next] !== undefined) r.brake = shot.braking[next];
       if (shot.steering?.[next] !== undefined) r.steer = shot.steering[next];
       if (shot.releaseWheel === next && r.followId !== null) r.action("KeyW");
       if (shot.power?.[next] !== undefined) r.power = shot.power[next];

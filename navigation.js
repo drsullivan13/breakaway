@@ -60,7 +60,7 @@ export function navigatorFor(host) {
     }
     if (phase !== previous?.phase) {
       const tone =
-        phase === "Braking"
+        phase === "Braking" || phase === "Brake"
           ? "#ff875f"
           : phase === "Ease off"
             ? "#ffc44d"

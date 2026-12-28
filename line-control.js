@@ -106,6 +106,7 @@ export function lineControl(hud, guide, current) {
     if (!race) return;
     id = event.pointerId;
     touch = event.pointerType === "touch";
+    if (touch) event.preventDefault();
     startX = event.clientX;
     startY = event.clientY;
     metres = 1 / clamp(innerWidth * 0.125, 40, 64);

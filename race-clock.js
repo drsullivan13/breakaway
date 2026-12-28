@@ -1,3 +1,8 @@
+export function physicsSteps(seconds, rate) {
+  // Keep manual steering stable on slow displays. Bound fast-forward work.
+  return Math.max(1, Math.ceil(seconds * (rate === 1 ? 48 : 10)));
+}
+
 // Keep isolated hitches bounded without slowing the stage on a renderer
 // that regularly needs several physics steps per frame. A single short
 // interval between two slow frames is common with buffered presentation.

@@ -4,6 +4,7 @@ import {
   direction,
   grade,
   length,
+  manualBraking,
   roadBend,
   roadGrip,
   roadDistance,
@@ -81,7 +82,9 @@ export function turnGuide(r) {
         ? "Braking"
         : v > target + 0.6 &&
             (preview === bend.apex || v >= grip * bendLimit(preview, x) - 0.25)
-          ? "Ease off"
+          ? manualBraking(r)
+            ? "Brake"
+            : "Ease off"
           : bend.hairpin
             ? "Hairpin"
             : "Bend";

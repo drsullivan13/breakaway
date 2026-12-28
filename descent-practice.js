@@ -10,7 +10,7 @@ export function descentPractice(r) {
   r.followId = null;
   // Rolling entry to the braking zone, with less speed on slick roads.
   const entrySpeed = r.weather === 2 ? 13 : r.weather === 1 ? 15 : 16.5;
-  const front = [8, 9, 10, 11, 12, 13, 14, 0];
+  const front = [8, 9, 10, 11, 13, 12, 14, 0];
   practiceOrder(r.group, front);
   // The right wheel starts 30 cm ahead in each pair.
   for (let i = 0; i < r.group.length; i += 2) {
@@ -25,6 +25,11 @@ export function descentPractice(r) {
     r.group[i] = right;
     r.group[i + 1] = left;
   }
+  // Separate the lead group so their braking cannot dictate turn entry.
+  // Leave one selectable wheel on the left for assisted runs.
+  for (let i = 0; i < 5; i++) r.group[i].s += 52;
+  r.group[5].s = descentStart + 12;
+  r.group[5].x = -1.7;
   r.group[7].s = descentStart - 4;
   r.p.watts = r.power;
   r.rank = 7;

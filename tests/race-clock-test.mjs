@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { frameHistory, raceClock } from "../race-clock.js";
+import { frameHistory, physicsSteps, raceClock } from "../race-clock.js";
 import { resolutionBudget } from "../frame-budget.js";
 
 const clock = raceClock();
@@ -15,8 +15,8 @@ for (const hz of [120, 60, 30, 15, 10, 5, 4, 3, 2]) {
     const simulated = simulationSeconds(dt, dt, rate);
     const recovery = rate === 1 && dt > 0.25 ? 0.16 * dt : 0;
     assert.equal(simulated, Math.min(7.5, dt * rate) + recovery);
-    const steps = Math.ceil(simulated / 0.1);
-    assert(steps <= 75 && simulated / steps <= 0.1);
+    const steps = physicsSteps(simulated, rate);
+    assert(steps <= 75 && simulated / steps <= (rate === 1 ? 1 / 48 : 0.1));
   }
 }
 assert.equal(simulationSeconds(0.6, 1 / 60, 1), 0.25);

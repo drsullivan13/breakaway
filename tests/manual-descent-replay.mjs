@@ -1,19 +1,25 @@
 import { race, recordReplay } from "./replay.mjs";
 import { descentPractice } from "../descent-practice.js";
-import { hairpinKeys } from "./descent-scenario.mjs";
+import { hairpinBrake, hairpinKeys } from "./descent-scenario.mjs";
 
 const r = descentPractice(race());
 const start = 108;
 for (let i = 0; i < start; i++) {
+  r.brake = hairpinBrake[i] ?? r.brake;
   r.steer = hairpinKeys[i] ?? r.steer;
   for (let j = 0; j < 2; j++) r.tick(1 / 48);
 }
-const steering = { 0: r.steer };
-for (const [frame, direction] of Object.entries(hairpinKeys))
-  if (frame >= start) steering[frame - start] = direction;
+function remaining(inputs, initial) {
+  const changes = { 0: initial };
+  for (const [frame, value] of Object.entries(inputs))
+    if (frame >= start) changes[frame - start] = value;
+  return changes;
+}
+const steering = remaining(hairpinKeys, r.steer);
+const braking = remaining(hairpinBrake, r.brake);
 
 await recordReplay({
-  shots: [{ saved: r.checkpoint(), camera: "chase", steering }],
+  shots: [{ saved: r.checkpoint(), camera: "chase", steering, braking }],
   dir: "../scratch/verified-steer",
   viewport: { width: 1024, height: 576 },
   mode: "performance",

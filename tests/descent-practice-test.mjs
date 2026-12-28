@@ -1,6 +1,6 @@
 import { fetchAsset } from "./assets.mjs";
 import assert from "node:assert/strict";
-import { hairpinKeys } from "./descent-scenario.mjs";
+import { hairpinBrake, hairpinKeys } from "./descent-scenario.mjs";
 import { descentPractice, descentResult } from "../descent-practice.js";
 global.fetch = fetchAsset;
 const { race, at, direction, roadDistance } = await import("../race.js");
@@ -25,7 +25,7 @@ for (const hz of [10, 30]) {
     assert.equal(r.group[6], r.p);
     assert.equal(r.group.length, 176);
     assert.equal(r.followId, 13);
-    assert.equal(r.group[4].id, r.followId);
+    assert.equal(r.group[5].id, r.followId);
     assert.equal(turnGuide(r).bend.hairpin, true);
     for (const a of r.group)
       for (const b of r.group)
@@ -76,6 +76,33 @@ for (const hz of [10, 30, 60]) {
   assert(p.v > 1);
 }
 
+// Both keyboard and thumb steering leave the braking point to the rider.
+for (const practice of [false, true]) {
+  for (const lineTarget of [null, 0]) {
+    const r = practice ? descentPractice(race()) : race();
+    r.direct = true;
+    r.lineTarget = lineTarget;
+    r.group.splice(0, r.group.length, r.p);
+    Object.assign(r.p, { s: 16695, x: 0, v: 16 });
+    assert.equal(turnGuide(r).phase, "Brake");
+    r.tick(1 / 48);
+    assert.equal(r.braking, 0);
+    r.brake = 1;
+    for (let i = 0; i < 12; i++) r.tick(1 / 48);
+    assert(r.braking > 3 && r.p.v < 16);
+  }
+}
+
+// Check the actual starting pack too. Traffic must leave the approach clear.
+const open = descentPractice(race());
+for (let frame = 0; frame < 120; frame++) {
+  open.steer = hairpinKeys[frame] ?? open.steer;
+  open.tick(1 / 48);
+  open.tick(1 / 48);
+  assert.equal(open.braking, 0);
+}
+assert(open.p.v > 17);
+
 // Reproduce a series of actual digital key holds at 48 physics steps/s.
 const manual = descentPractice(race());
 assert(
@@ -90,6 +117,7 @@ let previous = world(manual.p),
   travelled = 0,
   indicated = 0;
 for (let frame = 0; frame < 246; frame++) {
+  manual.brake = hairpinBrake[frame] ?? manual.brake;
   manual.steer = hairpinKeys[frame] ?? manual.steer;
   for (let i = 0; i < 2; i++) {
     const before = manual.p.v;
@@ -108,6 +136,7 @@ for (let frame = 0; frame < 246; frame++) {
   }
   assert.equal(manual.vergeSide, 0);
   assert.equal(manual.followId, null);
+  if (frame === 119) assert(manual.p.v < 8);
   if (frame === 240) assert(manual.p.bank < -0.25);
 }
 assert(manual.p.s > 16760);

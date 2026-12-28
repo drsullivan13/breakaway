@@ -1,7 +1,7 @@
 import { raceNotice } from "./team-support.js";
 import { frameRiders } from "./field-order.js";
 import { stageSave, periodicSave } from "./stage-save.js";
-import { frameHistory, raceClock } from "./race-clock.js";
+import { frameHistory, physicsSteps, raceClock } from "./race-clock.js";
 import { raceControls, raceInputs } from "./race-controls.js";
 import { windPractice, windResult } from "./wind-practice.js";
 import { raceReadouts } from "./race-readouts.js";
@@ -141,6 +141,7 @@ function freshRace() {
   } else if (practice) sprintPractice(fresh);
   else fresh.countdown = fresh.grid ? 3 : 0;
   fresh.wind = wind;
+  fresh.direct = true;
   return fresh;
 }
 let lastSignal = -1;
@@ -250,8 +251,8 @@ function showPause() {
   else if (finished) closeResults = results($("#info"), r, report(r, clock));
   else
     $("#info").innerHTML = `
- ${crosswind ? "Keep the yellow dot inside the teal band to get at least 30% draft. Try steering first, then use Wheel to compare." : descending ? "Steer through the hairpin with A/D or the arrows. Hold W or ↑ to accelerate. Q selects a wheel to follow." : practice ? "Use + and − to adjust effort. Save enough energy to pass before the line." : "On the standing grid, use + and − to set your effort before the countdown ends. The clock starts at GO."} Drag left or right on the road to choose a line. The yellow dot shows your bike and the white ring shows your target. On touchscreens, slide up to raise effort, down to ease off, or pull farther down to brake. With a mouse, drag down to brake. A longer pull applies more pressure. Lift to release the brake and hold your effort setting.<p>Steer <kbd>A D · ← →</kbd></p><p>Adjust effort <kbd>W S · ↑ ↓</kbd></p><p>Sprint <kbd>Hold Shift</kbd></p><p>Light brake <kbd>X</kbd></p><p>Full brake <kbd>Space</kbd></p><p>Follow or release a wheel <kbd>Q</kbd></p><p>Bridge or cancel a chase <kbd>E</kbd></p><p>Aero tuck · 220 W cap <kbd>T</kbd></p><p>Drink / Eat gel <kbd>H / F</kbd></p><p>Call or release pacer <kbd>R</kbd></p><p>Request or cancel supplies <kbd>B</kbd></p><p>Team radio <kbd>G</kbd></p><p>Pause <kbd>Esc</kbd></p>
- Gears shift automatically. Tap Radio to check your gear, see group gaps and choose a teammate. Gaps are measured between groups. Press C to change camera. Side tracking follows you from the clearer side and pulls back in traffic. Hold L or the eye button to look back. Steering stays relative to your bike. Wind varies with altitude. The arrow shows where the air blows relative to you. Draft shows the reduction in air resistance. Radio estimates the extra watts you would need to ride solo at the same speed. The yellow dot is your line across the road. The teal band marks at least 30% draft behind the indicated bib at your current gap. Traffic can narrow it. Sit just behind and to the indicated side of the rider ahead. Wheel follows the shelter and prioritizes your pacer when in reach. Wheel respects your set power. If Losing wheel appears, raise effort to stay with the rider. Tap Gap opening to start a chase. Tap a red Attack or Sprint label or press E to cover the move. Closing means you are gaining on the rider. Bridge spends reserve at up to 580 W for 38 seconds, then returns to your setting. It follows the wheel if you catch it. For supplies, hold a steady line until the handoff finishes. Steer or brake to release. Drink and eat early. ↑ beside Water or Fuel means absorption is in progress. Radio shows the time remaining. Stay below 337 W to recover. On descents, the turn arrow counts down to the apex. The speed below it is the target for your current line and weather. Ease off means the braking zone is close. Braking means the brakes are engaged. The bike follows bends and brakes automatically. Tap 1× to speed up time.`;
+ ${crosswind ? "Keep the yellow dot inside the teal band to get at least 30% draft. Try steering first, then use Wheel to compare." : descending ? "Brake before the hairpin. Steer with A/D or the arrows. Hold W or ↑ to accelerate. Q selects a wheel to follow." : practice ? "Use + and − to adjust effort. Save enough energy to pass before the line." : "On the standing grid, use + and − to set your effort before the countdown ends. The clock starts at GO."} Drag left or right on the road to choose a line. The yellow dot shows your bike and the white ring shows your target. On touchscreens, slide up to raise effort, down to ease off, or pull farther down to brake. With a mouse, drag down to brake. A longer pull applies more pressure. Lift to release the brake and hold your effort setting.<p>Steer <kbd>A D · ← →</kbd></p><p>Adjust effort <kbd>W S · ↑ ↓</kbd></p><p>Sprint <kbd>Hold Shift</kbd></p><p>Light brake <kbd>X</kbd></p><p>Full brake <kbd>Space</kbd></p><p>Follow or release a wheel <kbd>Q</kbd></p><p>Bridge or cancel a chase <kbd>E</kbd></p><p>Aero tuck · 220 W cap <kbd>T</kbd></p><p>Drink / Eat gel <kbd>H / F</kbd></p><p>Call or release pacer <kbd>R</kbd></p><p>Request or cancel supplies <kbd>B</kbd></p><p>Team radio <kbd>G</kbd></p><p>Pause <kbd>Esc</kbd></p>
+ Gears shift automatically. Tap Radio to check your gear, see group gaps and choose a teammate. Gaps are measured between groups. Press C to change camera. Side tracking follows you from the clearer side and pulls back in traffic. Hold L or the eye button to look back. Steering stays relative to your bike. Wind varies with altitude. The arrow shows where the air blows relative to you. Draft shows the reduction in air resistance. Radio estimates the extra watts you would need to ride solo at the same speed. The yellow dot is your line across the road. The teal band marks at least 30% draft behind the indicated bib at your current gap. Traffic can narrow it. Sit just behind and to the indicated side of the rider ahead. Wheel follows the shelter and prioritizes your pacer when in reach. Wheel respects your set power. If Losing wheel appears, raise effort to stay with the rider. Tap Gap opening to start a chase. Tap a red Attack or Sprint label or press E to cover the move. Closing means you are gaining on the rider. Bridge spends reserve at up to 580 W for 38 seconds, then returns to your setting. It follows the wheel if you catch it. For supplies, hold a steady line until the handoff finishes. Steer or brake to release. Drink and eat early. ↑ beside Water or Fuel means absorption is in progress. Radio shows the time remaining. Stay below 337 W to recover. On descents, the turn arrow counts down to the apex. The speed below it is the target for your current line and weather. Brake is a warning to slow down. Braking means the brakes are engaged. You control corner braking unless you select Wheel or Bridge. The bike still slows for collision risks and stops at the verge. Tap 1× to speed up time.`;
   $("#departure").hidden = practice || (!!r && !r.p.finish);
   $("#display").hidden = !!r;
   $("#viewmode").hidden = !!r?.p.finish;
@@ -281,7 +282,26 @@ function showPause() {
   dlg.showModal();
   dlg.scrollTop = 0;
 }
-$("#pause").onclick = $("#help").onclick = stop;
+$("#help").onclick = stop;
+const pause = $("#pause");
+// Touch browsers may suppress or retarget a click after a drag. Require
+// the same finger to press and release within the Pause button.
+pause.onpointerdown = (event) => {
+  if (event.pointerType === "touch") pause.setPointerCapture(event.pointerId);
+};
+pause.onpointerup = (event) => {
+  if (event.pointerType !== "touch" || !pause.hasPointerCapture(event.pointerId))
+    return;
+  if (pause.contains(document.elementFromPoint(event.clientX, event.clientY)))
+    stop();
+};
+pause.onclick = (event) => {
+  const touchClick =
+    event.pointerType === "touch" ||
+    event.sourceCapabilities?.firesTouchEvents ||
+    (!event.pointerType && touchDevice);
+  if (playing && (!event.detail || !touchClick)) stop();
+};
 dlg.oncancel = (e) => {
   e.preventDefault();
   if (r?.p.finish) return;
@@ -390,7 +410,11 @@ function deactivate() {
     sound.pause();
   }
 }
-window.addEventListener("blur", deactivate);
+// A phone can lose window focus during a touch without leaving the race.
+// Backgrounding is handled by visibilitychange and pagehide below.
+window.addEventListener("blur", () => {
+  if (!matchMedia("(pointer: coarse)").matches || document.hidden) deactivate();
+});
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) deactivate();
 });
@@ -450,7 +474,7 @@ function frame(now) {
     0,
     720,
   );
-  const steps = Math.max(1, Math.ceil(simulated / 0.1));
+  const steps = physicsSteps(simulated, rate);
   const step = simulated / steps;
   keys.firstStep(r, step, line.braking);
   for (let i = 1; i < steps; i++) {
@@ -503,7 +527,6 @@ function frame(now) {
   } else frameID = requestAnimationFrame(frame);
 }
 function run() {
-  r.direct = true;
   r.camera = camera.value;
   $("#rear").setAttribute("aria-pressed", "false");
   starting(0);
@@ -551,6 +574,7 @@ async function begin(snapshot) {
     await waitForVisibility();
     const nextRace = snapshot ? race(snapshot) : freshRace();
     nextRace.camera = camera.value;
+    if (snapshot) nextRace.direct = true;
     draw = await engine.create(
       graphics.value,
       nextRace.weather ? 901 : nextRace.p.s,
