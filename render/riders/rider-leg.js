@@ -52,6 +52,11 @@ export function pedalStroke(
   // Wait for the pedals to align before transferring the rider's weight.
   const load = side * (pelvis?.footLoad || 0);
   pitch += 0.16 * load * Math.max(0, load > 0 ? -c : c);
+  // Brace against both level pedals under braking, leading heel lower.
+  // Hand over to the corner pose as the cranks turn vertical so the
+  // extended leg keeps its reach at the bottom of the stroke.
+  const brace = pelvis?.brakeBrace ? pelvis.brakeBrace * s * s * (0.8 + 0.2 * s) : 0;
+  pitch += 0.17 * brace;
   let shoe = pedal;
   if (pelvis?.support === side && pelvis.free > 0) {
     const { free, travel, rock } = pelvis;
@@ -113,8 +118,8 @@ export function pedalStroke(
   const force = pelvis?.tension ?? 0;
   const q = Math.max(0, 0.866 * s + 0.5 * c);
   const g = Math.max(0, 0.766 * s - 0.643 * c);
-  result.quad = force * q * q;
-  result.calf = force * g * g;
+  result.quad = force * q * q + 0.52 * brace;
+  result.calf = force * g * g + 0.36 * brace;
   result.shoe = shoe;
   result.pitch = pitch;
   return result;

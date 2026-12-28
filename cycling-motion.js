@@ -80,7 +80,18 @@ export function advanceCranks(
   }
   // Hysteresis keeps a rider from swapping feet on small steering corrections.
   const acceleration = curvature * r.v * r.v;
-  if (Math.abs(acceleration) > 1.55) r.coastSide = Math.sign(acceleration);
+  // With both feet braced under firm manual braking, a brief bar input
+  // should not backpedal a quarter turn. Wait for the bike to bank into
+  // the power fade range. Keep an already loaded outside foot through the
+  // apex and retain fork anticipation when freewheeling off the brakes.
+  if (
+    r.steerLoad != null &&
+    !r.coastSide &&
+    r.lever > 0.5 &&
+    Math.abs(r.bank) < 0.32
+  )
+    r.coastSide = 0;
+  else if (Math.abs(acceleration) > 1.55) r.coastSide = Math.sign(acceleration);
   // In direct steering the fork leads the frame into a turn. Keep the
   // old foot loaded through a reversal until the frame starts to rise.
   else if (r.steerLoad != null && Math.abs(r.steerLoad) > 1.55)
@@ -342,6 +353,7 @@ export function balance(
     rise,
     // Keep heels up until seated, even if the rider stops pedalling.
     ankleDrive: stand + (1 - stand) * drive,
+    brakeBrace: r.brakeLoad ? r.brakeLoad * (1 - drive) * (1 - stand) * (1 - free) : 0,
     footLoad: corner * (1 - drive) * (1 - free),
     // Crank torque relative to 55 Nm. Limit the low-cadence estimate
     // around push-off and suppress it entirely while freewheeling.

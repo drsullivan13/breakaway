@@ -83,6 +83,10 @@ for (let i = 0; i <= 210; i++) {
   sim.brake = hairpinBrake[i] ?? sim.brake;
   sim.tick(1 / 48);
   sim.tick(1 / 48);
+  if (i >= 95 && i <= 116) {
+    assert(sim.p.lever > 0.99);
+    assert(Math.abs(Math.cos(sim.p.phase)) < 1e-6);
+  }
   if (i === 144) {
     const upright = balance(sim.p, 0, 0, 1, sim.time);
     assert(Math.abs(upright.turnYaw) < 0.001);

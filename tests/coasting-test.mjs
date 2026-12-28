@@ -70,3 +70,37 @@ for (const hz of [24, 48, 120, 144])
     near(period ? diff - Math.round(diff / period) * period : diff, 0);
   });
 console.log("Coast entry, switchback, freehub speed and outside foot passed at 8–144 Hz");
+
+// A correction with the brakes squeezed should leave the feet planted.
+// Once committed, hold the outside pedal down until the bike straightens.
+for (const hz of [8, 24, 60, 144]) {
+  for (const side of [-1, 1]) {
+    const r = {
+      id: 0, v: 14, watts: 0, drive: 0, brakeLoad: 1, lever: 1,
+      phase: side * Math.PI / 2, gear: 9, steerLoad: side * 4,
+    };
+    function bank(angle, ticks) {
+      r.bank = side * angle;
+      const curve = 9.81 * Math.tan(r.bank) / (r.v * r.v);
+      for (let i = 0; i < ticks; i++) advanceCranks(r, 1 / hz, 0, curve);
+    }
+    bank(0.29, hz / 2);
+    near(r.phase, side * Math.PI / 2);
+    const b = balance(r, 0, 0, 1, 1);
+    for (const foot of [-1, 1]) {
+      const leg = pedalStroke(r.phase, foot, b.lift, b.shift, b.sway, 0, b);
+      assert(leg.shoe.equals(leg.pedal));
+      assert(leg.pitch > 0 && leg.quad > 0 && leg.calf > 0);
+      near(leg.pitch, side === -foot ? 0.115 : 0.047);
+    }
+    bank(0.42, hz);
+    near(Math.cos(r.phase), side);
+    bank(0.26, hz / 2);
+    near(Math.cos(r.phase), side);
+    r.steerLoad = 0;
+    bank(0, hz);
+    near(Math.cos(r.phase), 0);
+    assert.equal(r.rpm, 0);
+  }
+}
+console.log("Level braking, heel drop, outside foot and exit passed at 8–144 Hz");
