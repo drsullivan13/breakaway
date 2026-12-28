@@ -63,3 +63,30 @@ const spread = (key) =>
   Math.max(...results.map((r) => r[key])) - Math.min(...results.map((r) => r[key]));
 assert(spread("joules") < 1);
 assert(spread("speed") < 0.005);
+
+// The chain is turning but cannot drive the wheel before engagement.
+for (const initial of [-6, 0, 4]) {
+  const pair = [race(), race()];
+  const [coast, push] = pair;
+  for (const sim of pair) {
+    sim.group.splice(1);
+    Object.assign(sim.p, {
+      s: 14400, v: 7, phase: 0, watts: 0, pedalPower: 0, rpm: 0,
+      coastOmega: initial, drive: 0,
+    });
+    sim.power = sim === push ? 640 : 0;
+  }
+  let steps = 0;
+  do {
+    for (const sim of pair) sim.tick(1 / 120);
+    assert(push.p.watts > 0);
+    if (!push.p.rpm) {
+      assert.equal(coast.p.v, push.p.v);
+      assert.equal(push.stats.revolutions, 0);
+    }
+    assert(++steps < 30);
+  } while (!push.p.rpm);
+  assert(push.p.v > coast.p.v);
+  assert(push.stats.revolutions > 0);
+  console.log({ initial, steps });
+}

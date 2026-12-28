@@ -57,6 +57,16 @@ export function selectGear(r, grade, targetWatts) {
   return autoGear(r, cadence * (1 - climb * (0.065 + 0.115 * (r.stand ?? 0))));
 }
 
+// A deliberate push spins up faster than the unloaded 80 rad/s² used
+// to park the pedals. Preserve backwards motion during a foot change.
+const pickupAccel = 100;
+export function pickupTime(r, gear) {
+  // At walking pace the launch stroke starts against a loaded pedal.
+  if (r.v <= 1) return 0;
+  const speed = r.v / (wheelRadius * gear.ratio);
+  return Math.max(0, speed - (r.coastOmega || 0)) / pickupAccel;
+}
+
 export function advanceCranks(
   r,
   dt,
@@ -66,6 +76,7 @@ export function advanceCranks(
   decay = barLoadDecay(dt),
   targetWatts = r.watts,
   engagement,
+  pickup,
 ) {
   const active = r.watts > 1 && r.v > 0.15;
   const drive = r.drive ?? (active ? 1 : 0);
@@ -82,12 +93,23 @@ export function advanceCranks(
   if (active) {
     const gear = engagement ?? selectGear(r, grade, targetWatts);
     const omega = travelSpeed / (wheelRadius * gear.ratio);
-    r.phase += dt * omega;
-    r.rpm = (omega * 60) / tau;
+    const delay = pickup ?? (r.rpm === 0 ? pickupTime(r, gear) : 0);
+    const spinning = delay > dt + 1e-12;
+    if (delay > 0) {
+      // Integrate the unloaded arc, then follow the wheel for the remainder.
+      const free = Math.min(dt, delay);
+      const initial = r.coastOmega || 0;
+      const next = Math.min(omega, initial + pickupAccel * free);
+      r.phase += free * (initial + next) * 0.5 + (dt - free) * omega;
+      r.coastOmega = spinning ? next : 0;
+    } else {
+      r.phase += dt * omega;
+      r.coastOmega = 0;
+    }
+    r.rpm = spinning ? 0 : (omega * 60) / tau;
     followEffort(r, barEffort(r), decay);
     trackDrive(r, start, gear);
     r.coastSide = 0;
-    r.coastOmega = 0;
     return;
   }
   // Unloaded foot motion never contributes to powered cadence or work.

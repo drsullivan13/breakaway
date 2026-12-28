@@ -57,8 +57,13 @@ function switchback(hz) {
   }
   near(Math.cos(r.phase), 1);
   r.watts = 320;
-  advanceCranks(r, 1 / hz, 0, 0);
+  const parked = r.phase;
+  for (let i = 0; i < hz / 4; i++) {
+    advanceCranks(r, 1 / hz, 0, 0);
+    assert(r.phase > parked);
+  }
   assert(r.rpm > 0 && !r.coastOmega);
+  trace.push(r.phase, r.rpm, r.links, r.cassetteAngle);
   return trace;
 }
 const reference = switchback(8);
@@ -104,3 +109,37 @@ for (const hz of [8, 24, 60, 144]) {
   }
 }
 console.log("Level braking, heel drop, outside foot and exit passed at 8–144 Hz");
+
+// Start mid-reversal, at rest, or already winding forward. Hold the
+// same gear to compare the integrated spin-up with its analytic arc.
+for (const initial of [-7.5, 0, 6]) {
+  for (const hz of [8, 24, 48, 120, 144]) {
+    const gear = gears[9];
+    const r = {
+      id: 0, v: 10 * wheelRadius * gear.ratio, gear: 9, phase: 0,
+      coastOmega: initial, watts: 320, rpm: 0, drive: 0,
+    };
+    const pickup = (10 - initial) / 100;
+    for (let i = 1; i <= hz / 4; i++) {
+      advanceCranks(r, 1 / hz, 0, 0, r.v, undefined, 320, gear);
+      const t = i / hz, free = Math.min(t, pickup);
+      near(r.phase, initial * free + 50 * free ** 2 + 10 * (t - free));
+      near(r.wheelAngle, 10 * gear.ratio * t % tau);
+      near(r.cassetteAngle, r.phase * gear.ratio % tau);
+      near(Math.sin(Math.PI * (r.links - r.phase * gear.front / tau)), 0);
+      if (t < pickup) {
+        near(r.coastOmega, initial + 100 * t);
+        assert.equal(r.rpm, 0);
+      } else {
+        near(r.rpm, 600 / tau);
+        near(r.coastOmega, 0);
+      }
+    }
+  }
+}
+
+// A near-stop launch already has a foot braced on the leading pedal.
+const launch = { id: 0, v: 0.8, gear: 0, phase: 0, watts: 360, rpm: 0 };
+advanceCranks(launch, 1 / 120, 0, 0);
+near(launch.phase, launch.v / (120 * wheelRadius * gears[0].ratio));
+assert(launch.rpm > 0);

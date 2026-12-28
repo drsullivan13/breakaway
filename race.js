@@ -33,6 +33,7 @@ import {
   advanceBreath,
   advanceCranks,
   selectGear,
+  pickupTime,
   barLoadDecay,
   driveWave,
   brakePosture,
@@ -2461,6 +2462,9 @@ export function race(saved, start = "rolling") {
       const engagement = r.rpm === 0 && v > 0.15 && watts > 1
         ? selectGear(r, g, watts)
         : null;
+      const pickup = engagement ? pickupTime(r, engagement) : 0;
+      const unloaded = Math.min(dt, pickup);
+      let spinPower = 0;
       const priorPower = r.pedalPower ?? r.watts ?? watts;
       if (priorPower < watts && dt > 0) {
         // Integrate the ramp, including the part of the step spent at
@@ -2470,18 +2474,28 @@ export function race(saved, start = "rolling") {
           : r.rpm ?? 80;
         const rise = strokeRise(cadence, dt);
         const missing = watts - priorPower;
+        // Work before engagement spins up the legs and drivetrain only.
+        // Integrate the same ramp up to contact, even on a long step.
+        if (unloaded > 0) {
+          const fraction = unloaded / dt;
+          const ramp = Math.min(fraction, missing / rise);
+          spinPower = fraction * watts - ramp * (missing - 0.5 * ramp * rise);
+        }
         r.pedalPower = Math.min(watts, priorPower + rise);
         watts =
           rise < missing
             ? priorPower + 0.5 * rise
             : watts - 0.5 * missing * (missing / rise);
-      } else r.pedalPower = watts;
+      } else {
+        r.pedalPower = watts;
+        if (unloaded > 0) spinPower = watts * unloaded / dt;
+      }
       r.watts = watts;
       r.reserve = reserve(r.reserve, watts, me ? playerCritical : 370, dt);
       brakePosture(r, brake, dt);
       // The power meter and effort budget track average rider output.
       // Resolve the two individual pushes only at the driven wheel.
-      let driven = watts;
+      let driven = unloaded === dt ? 0 : Math.max(0, watts - spinPower);
       if (watts > 1 && r.rpm > 0 && v > 1.5 && gears[r.gear]) {
         const sweep = (v * dt) / (wheelRadius * gears[r.gear].ratio);
         const wave =
@@ -2673,14 +2687,16 @@ export function race(saved, start = "rolling") {
           if (Math.abs(preview) * r.v * r.v > 1.55) pedalBend = preview;
         }
       }
-      advanceCranks(r, dt, g, pedalBend, travelSpeed, effortDecay, targetWatts, engagement);
+      advanceCranks(r, dt, g, pedalBend, travelSpeed, effortDecay, targetWatts, engagement, pickup);
       if (r.v === 0 || r.stopFoot || stepping)
         stopStance(r, advance, dt, stepping);
       if (me) {
         if (r.rpm > 0) {
-          stats.revolutions += (dt * r.rpm) / 60;
-          stats.pedalling += dt;
-          if (r.stand > 0.5) stats.standing += dt;
+          const powered = dt - unloaded;
+          stats.revolutions += (powered * r.rpm) / 60;
+          stats.pedalling += powered;
+          if (r.stand > 0.5) stats.standing += powered;
+          if (r.v > 1) stats.coasting += unloaded;
         } else if (r.v > 1) stats.coasting += dt;
       }
       if (r.s >= length - 2 && crossGate(r, state.time, dt, startX, prior, v)) {
