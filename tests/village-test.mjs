@@ -92,5 +92,6 @@ for (const soft of [true, false]) {
     maxTriangles = Math.max(maxTriangles, total);
   }
   assert.equal(churches, 11);
+  assert(maxTriangles <= (soft ? 6600 : 8500), "village triangle budget");
   console.log({ soft, buildings, churches, segments, maxTriangles });
 }

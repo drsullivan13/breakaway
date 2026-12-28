@@ -1,3 +1,4 @@
+import { facade } from "./facade.js";
 import { shopfront } from "./shopfront.js";
 import { portetHall } from "./portet.js";
 import * as T from "three";
@@ -156,6 +157,9 @@ export function* buildVillage(
       portetHall(panel, roof, foundation, soft);
       continue;
     }
+    // Project the road centre into the building frame once per house.
+    const dx = soft ? 0 : at(s, 0) - x, dz = soft ? 0 : at(s, 1) - z;
+    const across = dx * cs - dz * sn, along = dx * sn + dz * cs;
     // The four local frames run left to right when seen from outside.
     for (let side = 0; side < 4; side++) {
       const span = side % 2 ? d : w;
@@ -183,6 +187,13 @@ export function* buildVillage(
           shade,
           color,
         );
+      const setback = (side % 2 ? across : along) * (side < 2 ? 1 : -1) -
+        (side % 2 ? W : D);
+      const detailed = !soft && setback > 3.5 && setback < 13 &&
+        dx * dx + dz * dz < 26 * 26;
+      const front = detailed
+        ? (...args) => facade(panel, point, ...args)
+        : strip;
       const count = Math.max(1, Math.round(span / 9.5));
       const unit = span / count;
       for (let i = 0; i < count; i++) {
@@ -369,7 +380,7 @@ export function* buildVillage(
                 [id, u, 0.012, U, v],
                 [0.62, 0.62, 0.38, 0.38],
               );
-              strip(
+              front(
                 l,
                 r,
                 y,
@@ -378,7 +389,7 @@ export function* buildVillage(
                 [0.89, 0.89, light, light],
               );
             } else
-              strip(
+              front(
                 l,
                 r,
                 sill,
