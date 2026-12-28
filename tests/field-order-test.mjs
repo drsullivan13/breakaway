@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { orderField } from "../field-order.js";
+import { frameRiders, orderField } from "../field-order.js";
 import { descentPractice } from "../descent-practice.js";
 import { windPractice } from "../wind-practice.js";
 import { sprintPractice } from "../finish-practice.js";
@@ -53,7 +53,7 @@ for (const size of [0, 1, 3, 40]) {
 }
 
 global.fetch = fetchAsset;
-const { race } = await import("../race.js");
+const { race, airflow } = await import("../race.js");
 for (const init of [descentPractice, windPractice, sprintPractice]) {
   const state = race();
   const group = state.group;
@@ -105,3 +105,45 @@ for (let i = 0; i < 100; i++) {
 assert.equal(tail.checkpoint(), resumed.checkpoint());
 assert(tail.group.filter((q) => q.finish).length > 2);
 console.log("Final places, immutable finishers and resumed field order passed");
+
+// Before physics runs the grid and a restored checkpoint may be unsorted.
+const spread = race();
+const buffer = [];
+assert.equal(frameRiders(spread, buffer), spread.group);
+spread.wind = 1;
+for (const q of spread.group) {
+  q.s = 7000 + 10 * (80 - q.id);
+  q.v = 5 + (q.id % 7);
+}
+spread.p.s = 7000;
+spread.riderById(78).attacking = true;
+spread.riderById(78).attackUntil = 8;
+for (let frame = 0; frame < 80; frame++) {
+  spread.tick(0.1);
+  const { p, group } = spread;
+  spread.rear = frame % 3 === 0;
+  const riders = frameRiders(spread, buffer);
+  assert.equal(riders, buffer);
+  const inRange = (q) => {
+    const gap = q.s - p.s;
+    return gap <= 260 && gap >= (spread.rear ? -155 : -65);
+  };
+  assert.deepEqual(riders.filter(inRange), group.filter(inRange));
+  assert.equal(spread.bridgeTarget(riders), spread.bridgeTarget());
+  const air = airflow(p.s, p.v, spread.wind);
+  assert.deepEqual(spread.draftGuide(air, riders), spread.draftGuide(air));
+}
+const dense = race();
+dense.tick(0.1);
+dense.rear = true;
+assert.equal(frameRiders(dense, buffer), dense.group);
+
+// A fast rider crosses the trailing boundary between the sort and draw.
+const boundary = { p: { s: 1000 }, maxAdvance: 4, group: [] };
+for (const previous of [1600, 1500, 1400, 1260, 1000, 931, 800, 700, 600])
+  boundary.group.push({ previous, s: previous === 931 ? 935 : previous });
+assert.deepEqual(
+  frameRiders(boundary, buffer).map((q) => q.s),
+  [1260, 1000, 935],
+);
+console.log("Frame culling, overtakes, bridge targets and drafting passed");

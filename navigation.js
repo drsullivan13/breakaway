@@ -87,7 +87,7 @@ export function navigatorFor(host) {
       Math.round(92 + zoom * (u * sin + v * cos))
     );
   }
-  return (r, now) => {
+  return (r, now, riders = r.group) => {
     if (now - last < 130) return;
     const elapsed = now - last;
     last = now;
@@ -149,7 +149,7 @@ export function navigatorFor(host) {
     highlighted = bend;
     let field = "",
       mates = "";
-    for (const q of r.group) {
+    for (const q of riders) {
       const gap = q.s - s;
       if (
         q === r.p ||

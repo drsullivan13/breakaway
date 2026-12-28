@@ -66,13 +66,13 @@ export function pursuitTracker() {
   const cue = {};
   const rear = {};
   const warning = gapWarning();
-  return function track(r, target) {
+  return function track(r, target, riders = r.group) {
     const gapCue = warning(r, target);
     if (r.rear) {
       if (r.p.finish) return null;
       let rival = null,
         gap = 36;
-      for (const q of r.group) {
+      for (const q of riders) {
         if (
           !q.chasing ||
           q.markId !== r.p.id ||

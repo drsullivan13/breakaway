@@ -41,3 +41,31 @@ export function practiceOrder(group, front) {
     group[slots.get(rider.id) ?? next++] = rider;
   }
 }
+
+// The map extends 260 m ahead and 65 m behind. Rear view needs 155 m.
+// Previous stations stay sorted through overtakes. Include the longest
+// advance so even a rider passing the near boundary is still considered.
+export function frameRiders(race, buffer) {
+  const { group, maxAdvance, p } = race;
+  if (maxAdvance == null || !group.length) return group;
+  // A millimetre of slack avoids rounding away a boundary wheel.
+  const front = p.s + 260.001;
+  const back = p.s - (race.rear ? 155.001 : 65.001) - maxAdvance;
+  if (group[0].previous <= front && group.at(-1).previous >= back) return group;
+
+  let lo = 0,
+    hi = group.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (group[mid].previous > front) lo = mid + 1;
+    else hi = mid;
+  }
+  // In a dense bunch a copy can cost more than the scans it saves.
+  const middle = lo + (group.length >>> 1);
+  if (middle < group.length && group[middle].previous >= back) return group;
+  let count = 0;
+  for (let i = lo; i < group.length && group[i].previous >= back; i++)
+    buffer[count++] = group[i];
+  buffer.length = count;
+  return buffer;
+}

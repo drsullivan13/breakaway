@@ -1,3 +1,4 @@
+import { frameRiders } from "./field-order.js";
 import { stageSave, periodicSave } from "./stage-save.js";
 import { frameHistory, raceClock } from "./race-clock.js";
 import { raceControls } from "./race-controls.js";
@@ -195,11 +196,13 @@ $("#weather").onchange = () => {
     save();
   }
 };
+const riderBuffer = [];
 const simulation = raceClock();
 const historyWindow = frameHistory();
 let firstFrame;
 function suspend() {
   cancelAnimationFrame(frameID);
+  riderBuffer.length = 0;
   autosave.stop();
   save();
   playing = false;
@@ -473,10 +476,11 @@ function frame(now) {
     r.rear = rear;
     $("#rear").setAttribute("aria-pressed", String(rear));
   }
-  const target = r.bridgeTarget();
-  const cue = trackPursuit(r, target);
+  const riders = frameRiders(r, riderBuffer);
+  const target = r.bridgeTarget(riders);
+  const cue = trackPursuit(r, target, riders);
   const team = r.support();
-  const point = draw(r, dt, true, cue?.id ?? null, team);
+  const point = draw(r, dt, true, cue?.id ?? null, team, riders);
   displayPursuit(cue, point, innerWidth, innerHeight);
   const actionKey = target
     ? target.id * 4 +
@@ -492,12 +496,12 @@ function frame(now) {
   }
   const p = r.p;
   const refresh = now >= next || p.finish;
-  const altitude = refresh && refreshReadouts(r, line.effort);
+  const altitude = refresh && refreshReadouts(r, line.effort, riders);
   line.update();
   sound.update(r);
   if (refresh) {
     next = now + 80;
-    updateNavigation(r, now);
+    updateNavigation(r, now, riders);
     telemetry(r, now, team, altitude);
     const nutrition = nutritionCue(r, team);
     const message = r.msg || nutrition || (saveError ? "Unsaved ride · Pause for details" : "");

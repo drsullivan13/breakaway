@@ -2203,7 +2203,10 @@ export async function create(mode = "auto", initial = 0, progress) {
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
   draw.sampleSnow = trails.update;
   return draw;
-  function draw(race, dt, adaptive = true, targetId = race.bridgeId, team = race.support()) {
+  function draw(
+    race, dt, adaptive = true, targetId = race.bridgeId,
+    team = race.support(), riders = race.group,
+  ) {
     resize();
     trails.update(race);
     trails.flush(renderer);
@@ -2301,7 +2304,7 @@ export async function create(mode = "auto", initial = 0, progress) {
     const back =
       (portrait ? 3.86 : 3.27) - close * (portrait ? 0.89 : 0.82) + wide * 1.25 -
       speed * (1 - close - wide) * (portrait ? 0.3 : 0.52);
-    const blocked = close > 0.01 ? shoulderClearance(p, race.group) : 0;
+    const blocked = close > 0.01 ? shoulderClearance(p, riders) : 0;
     pressure +=
       (blocked - pressure) * (1 - Math.exp(-dt * (blocked > pressure ? 9 : 3)));
     // Keep the rider in view near the outside rail and during a close pass.
@@ -2396,8 +2399,8 @@ export async function create(mode = "auto", initial = 0, progress) {
       projected.bike[helper.id] = 0;
       lightHits[helper.id] = 1;
     }
-    for (let i = race.group.length - 1; i >= 0; i--) {
-      let r = race.group[rear ? race.group.length - 1 - i : i];
+    for (let i = riders.length - 1; i >= 0; i--) {
+      let r = riders[rear ? riders.length - 1 - i : i];
       const gap = sense * (r.s - s);
       if (r === exchange?.helper) continue;
       if (

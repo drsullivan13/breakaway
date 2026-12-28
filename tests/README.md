@@ -8,7 +8,7 @@ Run commands from the project root after `npm ci`. Node 22 or newer is recommend
 | `npm test` | Full stage with a rolling start |
 | `npm test -- --grid` | Full stage from the standing grid |
 | `npm run bench` | Four simulation scenarios, checkpoint digests and peak process memory |
-| `node tests/field-order-test.mjs` | Compare incremental rider ordering with stable sorting through passes, tied finishes, reversed fields and 600 race ticks. Check practice formations and count full sorts. |
+| `node tests/field-order-test.mjs` | Compare incremental rider ordering with stable sorting through passes, tied finishes, reversed fields and 600 race ticks. Check practice formations and count full sorts. Verify the shared list of nearby riders against a full scan through passes and rear-view changes. |
 | `node tests/classification-test.mjs` | Compare each batch of new finishers with a full classification, including replayed rows and ties |
 | `node tests/finish-test.mjs` | Verify worker results, CSV, team filtering and restart with route and physics downloads blocked after loading. Set `FALLBACK=1` to test without the worker. |
 | `node tests/route-pack-test.mjs` | Compare decoded road and verge bytes and places with their originals, exercise missing, corrupt and truncated files and browsers without gzip stream support |

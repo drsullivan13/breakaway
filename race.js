@@ -269,6 +269,7 @@ export function race(saved, start = "rolling") {
     msgTime = 0;
   const state = {
     group,
+    maxAdvance: null,
     p,
     stats,
     timing,
@@ -420,7 +421,7 @@ export function race(saved, start = "rolling") {
   state.teammates = byId.filter((q) => q !== p && !q.team);
   let tapDirection = 0,
     tapRemaining = 0;
-  function bridgeTarget() {
+  function bridgeTarget(riders = group) {
     if (state.bridgeId !== null) return byId[state.bridgeId];
     if (
       mission ||
@@ -436,7 +437,7 @@ export function race(saved, start = "rolling") {
       return null;
     let threat = null,
       nearest = null;
-    for (const q of group) {
+    for (const q of riders) {
       const gap = q.s - p.s;
       if (q.finish || gap < 1.95 || gap > 42) continue;
       if (!nearest || gap < nearest.s - p.s) nearest = q;
@@ -465,11 +466,13 @@ export function race(saved, start = "rolling") {
   }
   // The control and the preview use the same score. While previewing,
   // also collect clearance limits from the wheels alongside the player.
-  function chooseWheel(slope, limit = lineLimit(p.s), guide = null) {
+  function chooseWheel(
+    slope, limit = lineLimit(p.s), guide = null, riders = group,
+  ) {
     const offset = slope ? wake(2.7, slope) : 0;
     let best = Infinity,
       pick = null;
-    for (const q of group) {
+    for (const q of riders) {
       if (q === p || q.finish) continue;
       const gap = q.s - p.s;
       const eligible =
@@ -502,7 +505,7 @@ export function race(saved, start = "rolling") {
     }
     return pick;
   }
-  function draftGuide(air) {
+  function draftGuide(air, riders = group) {
     if (
       !air ||
       air.along <= 0 ||
@@ -524,7 +527,7 @@ export function race(saved, start = "rolling") {
     const following = state.followId !== null;
     const q = following
       ? byId[state.followId]
-      : chooseWheel(air.slope, limit, guide);
+      : chooseWheel(air.slope, limit, guide, riders);
     if (!q || q.finish) return null;
     guide.id = q.id;
     if (following) {
@@ -539,7 +542,7 @@ export function race(saved, start = "rolling") {
     else if (left >= right) guide.status = "No room";
     else {
       if (following) {
-        for (const other of group)
+        for (const other of riders)
           if (
             other !== p &&
             other !== q &&
@@ -1281,6 +1284,7 @@ export function race(saved, start = "rolling") {
               Math.round(Math.abs(helper.s - p.s)) +
               " m"
             : "";
+    let maxAdvance = 0;
     for (let i = firstActive; i < group.length; i++) {
       let r = group[i];
       if (r.finish) continue;
@@ -2314,7 +2318,9 @@ export function race(saved, start = "rolling") {
               Math.max(0, travelSpeed * travelSpeed - sideways * sideways),
             )
           : travelSpeed) / scale;
-      r.s += dt * progress;
+      const advance = dt * progress;
+      maxAdvance = Math.max(maxAdvance, advance);
+      r.s += advance;
       const marker = Math.floor(r.s / 50);
       if (marker > 0 && marker <= 1300 && r.previous < marker * 50) {
         const crossing = state.time - (r.s - marker * 50) / progress;
@@ -2422,6 +2428,7 @@ export function race(saved, start = "rolling") {
         crossings?.push(r);
       }
     }
+    state.maxAdvance = maxAdvance;
   }
   if (state.grid && !state.time) {
     if (!saved) formGrid(group);

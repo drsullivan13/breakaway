@@ -42,7 +42,7 @@ export function raceReadouts(numbers, progress, speed, meters, clock) {
   const draft = draftMeter(meters);
   let lastSecond, lastRank, lastGear, lastRpm, lastAngle, lastProgress;
 
-  return function refresh(r, effort) {
+  return function refresh(r, effort, riders = r.group) {
     const p = r.p;
     if (lastRank !== r.rank) {
       lastRank = r.rank;
@@ -85,7 +85,7 @@ export function raceReadouts(numbers, progress, speed, meters, clock) {
     );
     if (r.wind) {
       airflow(p.s, p.v, r.wind, air);
-      r.shelterBand = r.draftGuide(air);
+      r.shelterBand = r.draftGuide(air, riders);
       const angle = Math.round(
         (Math.atan2(air.side, -air.head) * 180) / Math.PI,
       );
