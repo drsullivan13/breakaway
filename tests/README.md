@@ -74,7 +74,7 @@ Visibility checks store each rider’s position and road heading in a reusable 5
 
 Run `node tests/rider-bench.mjs` with the local server running. Add `--performance` to exercise the lower-detail renderer. The script instruments a temporary in-memory build, places the field at kilometre 3.42, and times CPU work for the visible riders. It includes the instance buffer resets and pose calculations. The timings exclude GPU drawing, simulation ticks and the rest of the frame.
 
-After ten warm-up batches, each sample averages five passes over the same riders. Compare the median and p95 of 31 samples in each mode. The two checksums cover active instance matrices and colors in the bicycle batch. `repeatedColorBytes` counts bytes marked for upload when the same riders repeat in the same order. It excludes matrices and separate bib and trim attributes. Use `node tests/camera-test.mjs` to check the rendered views too.
+After ten warm-up batches, each sample averages five passes over the same riders. Compare the median and p95 of 31 samples in each mode. The three checksums cover active instance matrices, colors and kit attributes in the bicycle batch. When the same riders repeat in the same order, `repeatedColorBytes` and `repeatedKitBytes` should both be zero. The latter covers helmet trim, bib IDs and texture atlas tiles. These counters check updates requested by the renderer and exclude matrix uploads. Use `node tests/camera-test.mjs` to check the rendered views too.
 
 To compare an earlier view.js against the current implementation with the same assets and dependencies, run the following from the project root.
 

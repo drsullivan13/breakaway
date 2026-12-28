@@ -1,3 +1,4 @@
+import { uploadSpan } from "./instance-updates.js";
 import * as T from "three";
 
 // A depth pass only needs the leading instances which can reach the light.
@@ -44,20 +45,6 @@ export function nearest(list, player, sense, helper) {
     if (j < riderLimit && j !== i) list[j] = q;
   }
   if (list.length > riderLimit) list.length = riderLimit;
-}
-
-// A culled mesh can go several frames without Three consuming its updates.
-// Extend its pending span so earlier changes still reach the GPU.
-function uploadSpan(attribute, first, end) {
-  const start = first * attribute.itemSize;
-  const stop = end * attribute.itemSize;
-  const pending = attribute.updateRanges[0];
-  if (pending) {
-    const last = Math.max(stop, pending.start + pending.count);
-    pending.start = Math.min(start, pending.start);
-    pending.count = last - pending.start;
-  } else attribute.addUpdateRange(start, stop - start);
-  attribute.needsUpdate = true;
 }
 
 // Roadside scans are static and their instance transforms are already in

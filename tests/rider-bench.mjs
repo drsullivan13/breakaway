@@ -19,6 +19,11 @@ const contents =
   `
 const costs = [];
 let versions;
+function riderAttributes(mesh) {
+  const { trim, bib, tile } = mesh.geometry.attributes;
+  return [trim, bib, tile].filter(Boolean);
+}
+let kitVersions;
 for (let pass = 0; pass < 41; pass++) {
   const begin = performance.now();
   for (let repeat = 0; repeat < 5; repeat++) {
@@ -33,14 +38,22 @@ for (let pass = 0; pass < 41; pass++) {
   if (pass >= 10) costs.push((performance.now() - begin) / 5);
   if (pass === 39) {
     bikes.finish();
+    kitVersions = bikes.children.flatMap(riderAttributes).map(a => a.version);
     versions = bikes.children.map(m => m.instanceColor?.version);
   }
 }
 costs.sort((a, b) => a - b);
 const matrices = [], colors = [];
 bikes.finish();
+const kit = [];
+let repeatedKitBytes = 0, attributeIndex = 0;
 let repeatedColorBytes = 0;
 for (const [i, mesh] of bikes.children.entries()) {
+  for (const a of riderAttributes(mesh)) {
+    kit.push(...a.array.subarray(0, mesh.count * a.itemSize));
+    if (a.version !== kitVersions[attributeIndex++])
+      repeatedKitBytes += a.array.byteLength;
+  }
   if (mesh.instanceColor) {
     colors.push(...mesh.instanceColor.array.subarray(0, mesh.count * 3));
     if (mesh.instanceColor.version !== versions[i]) repeatedColorBytes += mesh.count * 12;
@@ -52,7 +65,7 @@ window.profileRiders = {
   count: visibleRiders.length,
   medianMs: costs[15],
   p95Ms: costs[29],
-  matrices, colors, repeatedColorBytes,
+  matrices, colors, kit, repeatedColorBytes, repeatedKitBytes,
 };
 ` +
   source.slice(end);
@@ -82,7 +95,7 @@ try {
       const r = race();
       for (const q of r.group) q.s += 3420;
       draw(r, 1 / 60, false);
-      const { matrices, colors, ...result } = window.profileRiders;
+      const { matrices, colors, kit, ...result } = window.profileRiders;
       async function checksum(values) {
         const bytes = await crypto.subtle.digest(
           "SHA-256",
@@ -94,6 +107,7 @@ try {
       }
       result.checksum = await checksum(matrices);
       result.colors = await checksum(colors);
+      result.kit = await checksum(kit);
       if (!matrices.length || result.count < 2)
         throw new Error("Missing rider instances");
       return { mode, ...result };

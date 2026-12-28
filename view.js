@@ -14,7 +14,8 @@ import { trackingCamera, chaseHeading, chaseAim } from "./tracking-camera.js";
 import { sampleRoadPose, alignRoadPose, sectionFrames } from "./road-pose.js";
 import { finishRoad, joinTrack, roadEnd } from "./finish-road.js";
 import { bikeSelection } from "./rival-bike.js";
-import { riderColor, setRiderColor } from "./rider-color.js";
+import { uploadSpan } from "./instance-updates.js";
+import { setKitIndex, setTrim, setRiderColor } from "./rider-color.js";
 import { riderLight } from "./rider-light.js";
 import { audienceMesh, crowdMaterial, railGroup } from "./spectators.js";
 import { frontGrid } from "./start-grid.js";
@@ -193,11 +194,6 @@ for (const [key, profile] of Object.entries({
 }
 const paint = new T.MeshLambertMaterial(),
   shade = contact();
-function uploadInstances(attr, count) {
-  attr.clearUpdateRanges();
-  attr.addUpdateRange(0, count * attr.itemSize);
-  attr.needsUpdate = true;
-}
 const largeRiderParts = new Set(["ball", "bar", "shadow", "distantBall"]);
 const largeSceneryParts = new Set(["box", "bar", "scree"]);
 class Batch extends T.Group {
@@ -223,17 +219,8 @@ class Batch extends T.Group {
           m.selectRocks = rockSelection(m);
         m.frustumCulled = true;
       }
-      if (m.geometry.attributes.trim)
-        m.geometry.attributes.trim.needsUpdate = true;
-      if (m.geometry.attributes.bib)
-        m.geometry.attributes.bib.needsUpdate = true;
-      if (m.geometry.attributes.tile)
-        m.geometry.attributes.tile.needsUpdate = true;
-      uploadInstances(m.instanceMatrix, m.count);
-      if (!this.riders || m.colorsChanged) {
-        uploadInstances(m.instanceColor, m.count);
-        m.colorsChanged = false;
-      }
+      uploadSpan(m.instanceMatrix, 0, m.count);
+      if (!this.riders) uploadSpan(m.instanceColor, 0, m.count);
     }
   }
   addPart(k, c, prepared = false) {
@@ -277,15 +264,10 @@ class Batch extends T.Group {
     m.setMatrixAt(m.count, matrix.multiplyMatrices(base.matrix, partMatrix));
     if (k === "carbonWheel" || k === "raceWheel")
       this.spokes.add(matrix, this.speed, k === "carbonWheel");
-    const trim = m.geometry.attributes.trim;
-    if (trim) {
-      const rgb = riderColor(this.helmetTrim);
-      trim.setXYZ(m.count, rgb.r, rgb.g, rgb.b);
-    }
-    const bib = m.geometry.attributes.bib;
-    if (bib) bib.setX(m.count, this.riderId);
-    const tile = m.geometry.attributes.tile;
-    if (tile) tile.setX(m.count, c);
+    const { trim, bib, tile } = m.geometry.attributes;
+    if (trim) setTrim(trim, m.count, this.helmetTrim);
+    if (bib) setKitIndex(bib, m.count, this.riderId);
+    if (tile) setKitIndex(tile, m.count, c);
     const tint = tile ? white : c;
     if (this.riders) setRiderColor(m, m.count++, tint);
     else m.setColorAt(m.count++, color.set(tint));
