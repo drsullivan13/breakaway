@@ -1,26 +1,22 @@
-import { steeringRig } from "./steering.js";
+import {
+  bikeSegments,
+  segmentBuffer,
+  segmentGeometry,
+  uploadSegments,
+} from "./rider-silhouette.js";
 import * as T from "three";
 
 // A road-only silhouette. Both caster and receiver use the same orthographic
 // light space so the tyre contacts stay fixed on climbs, descents and turns.
 const size = 512,
   span = 16,
-  maxRiders = 65,
   stride = 5;
-const circle = Array.from({ length: 17 }, (_, i) => [
-  Math.sin((i * Math.PI) / 8) * 0.331,
-  Math.cos((i * Math.PI) / 8) * 0.331,
-]);
 export function shadowField(sun) {
   const normal = new T.Vector3(...sun).normalize();
   const across = new T.Vector3(normal.z, 0, -normal.x).normalize();
   const up = normal.clone().cross(across);
   const field = new T.Matrix4().makeBasis(across, up, normal).transpose();
-  const data = new T.InstancedInterleavedBuffer(
-    new Float32Array(maxRiders * 64 * stride),
-    stride,
-  );
-  data.setUsage(T.DynamicDrawUsage);
+  const data = segmentBuffer(stride);
   const local = new T.Matrix4(),
     m = local.elements;
   let count = 0;
@@ -44,14 +40,19 @@ export function shadowField(sun) {
   function limb(a, b, r) {
     segment(a.x, a.y, a.z, b.x, b.y, b.z, r);
   }
-  function bike(matrix, steer, body) {
+  function begin(matrix) {
     local.multiplyMatrices(field, matrix);
-    bikeSegments(segment, steer, body);
+  }
+  function bike(matrix, front, body) {
+    begin(matrix);
+    bikeSegments(segment, front, body);
   }
   return {
     field,
     reset,
     data,
+    begin,
+    segment,
     bike,
     limb,
     get count() {
@@ -69,20 +70,10 @@ export function riderShadows(sun) {
   const scene = new T.Scene(),
     camera = new T.Camera();
   scene.background = new T.Color(0);
-  const geometry = new T.InstancedBufferGeometry();
-  geometry.setAttribute(
-    "position",
-    new T.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3),
-  );
-  geometry.setIndex([0, 1, 2, 0, 2, 3]);
-  geometry.setAttribute(
-    "ends",
-    new T.InterleavedBufferAttribute(batch.data, 4, 0),
-  );
-  geometry.setAttribute(
-    "radius",
-    new T.InterleavedBufferAttribute(batch.data, 1, 4),
-  );
+  const geometry = segmentGeometry(batch.data, [
+    ["ends", 4, 0],
+    ["radius", 1, 4],
+  ]);
   const material = new T.ShaderMaterial({
     depthWrite: false,
     depthTest: false,
@@ -113,10 +104,7 @@ export function riderShadows(sun) {
   mesh.frustumCulled = false;
   scene.add(mesh);
   function render(renderer) {
-    geometry.instanceCount = batch.count;
-    batch.data.clearUpdateRanges();
-    if (batch.count) batch.data.addUpdateRange(0, batch.count * stride);
-    batch.data.needsUpdate = true;
+    uploadSegments(geometry, batch);
     renderer.setRenderTarget(target);
     renderer.render(scene, camera);
     renderer.setRenderTarget(null);
@@ -150,53 +138,4 @@ export function riderShadows(sun) {
     };
   }
   return { batch, render, receive };
-}
-
-const front = steeringRig(),
-  startPoint = new T.Vector3(),
-  endPoint = new T.Vector3();
-function turnedSegment(segment, x, y, z, u, v, w, r) {
-  const a = front.point(startPoint.set(x, y, z)),
-    b = front.point(endPoint.set(u, v, w));
-  segment(a.x, a.y, a.z, b.x, b.y, b.z, r);
-}
-export function bikeSegments(segment, steer, body) {
-  front.turn(steer);
-  for (const z of [-0.51, 0.51]) {
-    for (let i = 1; i < circle.length; i++) {
-      const [y, a] = circle[i - 1],
-        [v, b] = circle[i];
-      if (z < 0)
-        turnedSegment(segment, 0, 0.344 + y, z + a, 0, 0.344 + v, z + b, 0.024);
-      else segment(0, 0.344 + y, z + a, 0, 0.344 + v, z + b, 0.024);
-    }
-  }
-  segment(0, 0.344, 0.51, 0, 0.32, 0.03, 0.021);
-  segment(0, 0.344, 0.51, 0, 0.79, 0.13, 0.018);
-  segment(0, 0.32, 0.03, 0, 0.98, 0.17, 0.026);
-  segment(0, 0.32, 0.03, 0, 0.78, -0.4, 0.034);
-  segment(0, 0.79, 0.13, 0, 0.79, -0.4, 0.024);
-  segment(0, 0.344, -0.51, 0, 0.94, -0.37, 0.026);
-  turnedSegment(segment, 0, 0.94, -0.37, 0, 0.95, -0.51, 0.019);
-  turnedSegment(segment, -0.21, 0.95, -0.51, 0.21, 0.95, -0.51, 0.022);
-  segment(
-    body.sway,
-    body.y - 0.04,
-    body.z,
-    body.sx,
-    body.sy,
-    body.sz,
-    0.163,
-    true,
-  );
-  segment(
-    body.headX,
-    body.sy + 0.11,
-    body.sz - 0.06,
-    body.headX,
-    body.sy + 0.11,
-    body.sz - 0.19,
-    0.114,
-    true,
-  );
 }

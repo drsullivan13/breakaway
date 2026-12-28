@@ -1,16 +1,16 @@
 import * as T from "three";
-import { bikeSegments } from "./rider-shadow.js";
+import {
+  bikeSegments,
+  segmentBuffer,
+  segmentGeometry,
+  uploadSegments,
+} from "./rider-silhouette.js";
 
-const stride = 10,
-  capacity = 65 * 54;
+const stride = 10;
 const flip = new T.Vector3(1, -1, 1);
 const dark = new T.Color(0x19202a);
 export function mirrorBatch() {
-  const data = new T.InstancedInterleavedBuffer(
-    new Float32Array(capacity * stride),
-    stride,
-  );
-  data.setUsage(T.DynamicDrawUsage);
+  const data = segmentBuffer(stride);
   const view = new T.Matrix4(),
     local = new T.Matrix4(),
     mirror = new T.Matrix4();
@@ -32,11 +32,13 @@ export function mirrorBatch() {
     shadow = cast;
   }
   function segment(x, y, z, u, v, w, r, jersey) {
+    // A reflection behind the camera can still cast a visible shadow.
+    shadow?.segment(x, y, z, u, v, w, r);
     const m = local.elements,
       a = data.array;
     const az = m[2] * x + m[6] * y + m[10] * z + m[14],
       bz = m[2] * u + m[6] * v + m[10] * w + m[14];
-    if (az > -0.25 || bz > -0.25 || count >= capacity) return;
+    if (az > -0.25 || bz > -0.25 || count >= data.count) return;
     let i = count++ * stride;
     a[i++] = m[0] * x + m[4] * y + m[8] * z + m[12];
     a[i++] = m[1] * x + m[5] * y + m[9] * z + m[13];
@@ -50,16 +52,15 @@ export function mirrorBatch() {
     a[i++] = color.g;
     a[i] = color.b;
   }
-  function bike(matrix, steer, body) {
-    shadow?.bike(matrix, steer, body);
+  function bike(matrix, front, body) {
+    shadow?.begin(matrix);
     // Undo roll, invert the road normal, then reapply the mirrored lean.
     // Multiply in double precision before uploading camera-relative positions.
     mirror.makeRotationZ(-2 * roll).scale(flip);
     local.multiplyMatrices(view, matrix).multiply(mirror);
-    bikeSegments(segment, steer, body);
+    bikeSegments(segment, front, body);
   }
   function limb(a, b, r, exposed = false) {
-    shadow?.limb(a, b, r);
     segment(a.x, a.y, a.z, b.x, b.y, b.z, r, exposed ? skin : false);
   }
   return {
@@ -78,22 +79,12 @@ export function reflections(soft) {
   const batch = mirrorBatch();
   const scene = new T.Scene();
   const target = new T.WebGLRenderTarget(soft ? 320 : 512, soft ? 192 : 320);
-  const geometry = new T.InstancedBufferGeometry();
-  geometry.setAttribute(
-    "position",
-    new T.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3),
-  );
-  geometry.setIndex([0, 1, 2, 0, 2, 3]);
-  for (const [key, n, offset] of [
+  const geometry = segmentGeometry(batch.data, [
     ["startPoint", 3, 0],
     ["endPoint", 3, 3],
     ["radius", 1, 6],
     ["albedo", 3, 7],
-  ])
-    geometry.setAttribute(
-      key,
-      new T.InterleavedBufferAttribute(batch.data, n, offset),
-    );
+  ]);
   const material = new T.ShaderMaterial({
     vertexShader: `
    attribute vec3 startPoint,endPoint,albedo;
@@ -130,10 +121,7 @@ export function reflections(soft) {
   function render(renderer, cam) {
     if (cam.aspect < 1 !== target.width < target.height)
       target.setSize(target.height, target.width);
-    geometry.instanceCount = batch.count;
-    batch.data.clearUpdateRanges();
-    if (batch.count) batch.data.addUpdateRange(0, batch.count * stride);
-    batch.data.needsUpdate = true;
+    uploadSegments(geometry, batch);
     const last = renderer.getRenderTarget(),
       alpha = renderer.getClearAlpha();
     renderer.setRenderTarget(target);

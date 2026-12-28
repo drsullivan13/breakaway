@@ -1,3 +1,4 @@
+import { steeringRig } from "../steering.js";
 import * as T from "three";
 import assert from "node:assert/strict";
 import { shadowField } from "../rider-shadow.js";
@@ -5,6 +6,7 @@ import { balance } from "../cycling-motion.js";
 import { pedalStroke } from "../rider-leg.js";
 const light = [-20, 15, 14],
   field = shadowField(light);
+const front = steeringRig();
 const origin = new T.Vector3(43110, 1637, 16524);
 const step = 16 / 512;
 for (const grade of [-0.16, 0, 0.16])
@@ -16,7 +18,8 @@ for (const grade of [-0.16, 0, 0.16])
       )
       .setPosition(origin);
     const body = balance({ phase: 0, id: 0, v: 9 }, 0, 0, 1, 0);
-    field.bike(pose, 0, body);
+    front.turn(0);
+    field.bike(pose, front, body);
     for (const [wheel, z] of [-0.51, 0.51].entries()) {
       // The bottom of the rim must cover the tyre's road contact point.
       const point = new T.Vector3(0, 0, z)
@@ -46,7 +49,8 @@ for (const grade of [-0.16, 0, 0.16])
 field.reset(...origin.toArray());
 for (let id = 0; id < 65; id++) {
   const body = balance({ phase: id, id, v: 9 }, 0, 0, 1, 0);
-  field.bike(new T.Matrix4().setPosition(origin), 0.12, body);
+  front.turn(0.12);
+  field.bike(new T.Matrix4().setPosition(origin), front, body);
   for (const side of [-1, 1]) {
     const { hip, knee, ankle, pedal } = pedalStroke(
       id,

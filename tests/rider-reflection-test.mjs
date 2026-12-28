@@ -1,3 +1,4 @@
+import { steeringRig } from "../steering.js";
 import assert from "node:assert/strict";
 import * as T from "three";
 import { mirrorBatch, reflections } from "../rider-reflection.js";
@@ -6,6 +7,7 @@ import { balance } from "../cycling-motion.js";
 const b = mirrorBatch(),
   shadow = shadowField([-20, 15, 14]);
 const cam = new T.PerspectiveCamera(58, 1, 0.09, 13400);
+const front = steeringRig();
 const origin = new T.Vector3(33700, 1920, -14678);
 const body = balance({ id: 0, phase: 1.4, v: 6, stand: 0.8 }, 0, 0, 1, 0);
 let cases = 0;
@@ -23,7 +25,8 @@ for (const grade of [-0.16, 0, 0.16])
       b.reset(cam);
       shadow.reset(...origin.toArray());
       b.select(roll, 0xffcf00, 0x996644, 0, shadow);
-      b.bike(bike, 0.08, body);
+      front.turn(0.08);
+      b.bike(bike, front, body);
       assert.equal(b.count, 42);
       assert.equal(shadow.count, b.count);
       const point = new T.Vector3(0.13, 1.2, -0.4);
@@ -48,10 +51,43 @@ for (const grade of [-0.16, 0, 0.16])
       }
       cases++;
     }
+// The bike is behind the camera but still on the sunlit road. Clipping
+// the reflection must not remove any bike or limb segments from its shadow.
+const behind = new T.Matrix4().makeTranslation(0, 0, 4);
+const dry = shadowField([-20, 15, 14]);
+const joint = new T.Vector3(0.2, 1.2, 0.15);
+front.turn(-0.12);
+dry.reset(0, 0, 4);
+dry.bike(behind, front, body);
+dry.limb(joint, joint, 0.04);
+shadow.reset(0, 0, 4);
+b.reset(new T.PerspectiveCamera());
+b.select(0, 0xffcc00, 0x996644, 0, shadow);
+let points = 0;
+b.bike(
+  behind,
+  {
+    point(p) {
+      points++;
+      return front.point(p);
+    },
+  },
+  body,
+);
+b.limb(joint, joint, 0.04);
+assert.equal(points, 17 + 4, "One rim and two handlebar segments");
+assert.equal(b.count, 0);
+assert.equal(shadow.count, dry.count);
+const used = dry.count * dry.data.stride;
+assert.deepEqual(
+  shadow.data.array.subarray(0, used),
+  dry.data.array.subarray(0, used),
+);
 b.reset(cam);
 for (let i = 0; i < 65; i++) {
   b.select(0, 0xffcc00, 0x996644, 0);
-  b.bike(new T.Matrix4().setPosition(origin), 0, body);
+  front.turn(0);
+  b.bike(new T.Matrix4().setPosition(origin), front, body);
   for (let k = 0; k < 12; k++) b.limb(new T.Vector3(), new T.Vector3(), 0.06);
 }
 assert.equal(b.count, 65 * 54);

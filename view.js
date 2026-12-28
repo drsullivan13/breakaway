@@ -404,9 +404,6 @@ function rider(batch, r, race, legs, arms, exchange, detailed, cast, playerCurve
   const sy = body.sy + 0.036,
     sz = body.sz;
   const bank = r.bank || 0;
-  const steering = Math.atan(
-    (curvature + (bank * 9.81) / Math.max(12, r.v * r.v)) * 1.02,
-  );
   const distant = Math.abs(s - focus) > (soft ? 5 : 23);
   const slot = r.id * 4;
   alignRoadPose(base, poses, slot, s, heading);
@@ -454,11 +451,12 @@ function rider(batch, r, race, legs, arms, exchange, detailed, cast, playerCurve
     );
     cast = batch.mirror;
   }
-  if (cast) cast.bike(base.matrix, steering, body);
+  if (cast || !distant)
+    bars.turn(Math.atan((curvature + (bank * 9.81) / Math.max(12, r.v * r.v)) * 1.02));
+  if (cast) cast.bike(base.matrix, bars, body);
 
   const closeBike = r.id === batch.closeBike;
   if (!distant) {
-    bars.turn(steering);
     shape(
       !r.id || closeBike ? "carbonFork" : "raceFork",
       r.id ? bike : 0xffcc05,
