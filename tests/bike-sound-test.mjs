@@ -14,8 +14,8 @@ try {
       return original.apply(this, args);
     };
     try {
-      function schedule(ride) {
-        const ctx = new OfflineAudioContext(1, 480000, 48000);
+      function schedule(ride, channels = 1) {
+        const ctx = new OfflineAudioContext(channels, 480000, 48000);
         const mix = bikeSound(ctx);
         const r = race();
         r.wind = 1;
@@ -31,7 +31,10 @@ try {
         }
         return calls;
       }
-      return { steady: schedule(false), descent: schedule(true) };
+      return {
+        steady: schedule(false), descent: schedule(true),
+        stereo: schedule(false, 2), turns: schedule(true, 2),
+      };
     } finally {
       AudioParam.prototype.setTargetAtTime = original;
     }
@@ -39,6 +42,8 @@ try {
   // One master fade and eleven initial channel targets. The descent
   // previously sent all eleven targets on each of 300 mixer ticks.
   assert.equal(counts.steady, 12);
+  assert.equal(counts.stereo, counts.steady + 1);
+  assert(counts.turns > counts.descent && counts.turns < counts.descent + 100);
   assert(counts.descent > counts.steady && counts.descent < 3301);
   console.log("Ten-second automation event counts", counts);
   for (const hz of [44100, 48000]) {

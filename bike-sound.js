@@ -35,7 +35,7 @@ export function bikeSound(ctx) {
   const air = buffer(3);
   const samples = air.getChannelData(0);
   for (let i = 0; i < samples.length; i++) samples[i] = noise();
-  function layer(sound, type, frequency, q, offset = 0, pan = 0) {
+  function layer(sound, type, frequency, q, offset = 0, pan) {
     const source = ctx.createBufferSource(),
       filter = ctx.createBiquadFilter(),
       gain = ctx.createGain();
@@ -46,13 +46,16 @@ export function bikeSound(ctx) {
     filter.frequency.value = frequency;
     gain.gain.value = 0;
     source.connect(filter).connect(gain);
-    if (pan) {
+    let balance;
+    if (pan !== undefined) {
       const stereo = ctx.createStereoPanner();
       stereo.pan.value = pan;
+      if (pan === 0) balance = smooth(stereo.pan);
       gain.connect(stereo).connect(master);
     } else gain.connect(master);
     source.start(0, offset);
     return {
+      balance,
       level: smooth(gain.gain),
       speed: smooth(source.playbackRate),
       tone: smooth(filter.frequency),
@@ -88,7 +91,11 @@ export function bikeSound(ctx) {
     }
     return loop;
   }
-  const wind = layer(air, "lowpass", 500, 0);
+  // Equal-power stereo attenuates a centred mono source by 3 dB per
+  // channel. Match the unpanned wind level and bypass this on mono.
+  const stereoWind = ctx.destination.channelCount > 1;
+  const wind = layer(air, "lowpass", 500, 0, 0, stereoWind ? 0 : undefined);
+  const windGain = 0.012 * (stereoWind ? Math.SQRT2 : 1);
   const tyres = layer(air, "bandpass", 550, 0.86, 0.89);
   const spray = layer(air, "highpass", 2950, 0, 1.54);
   const pads = layer(air, "bandpass", 1720, 2.8, 2.12);
@@ -167,7 +174,14 @@ export function bikeSound(ctx) {
       : v;
     // Air noise brightens as the rider leaves a wake, even before
     // wheel speed changes. Keep tyre and drivetrain pitch independent.
-    const exposedAir = Math.min(relative, 32) * Math.sqrt(1 - 0.82 * (p.draft || 0));
+    const exposure = Math.sqrt(1 - 0.82 * (p.draft || 0));
+    const exposedAir = Math.min(relative, 32) * exposure;
+    if (wind.balance) {
+      // Positive across pushes the rider right, so the wind arrives
+      // at the left ear. Fade near zero airspeed and inside a wake.
+      const side = r.wind ? -state.across / Math.max(5, relative) : 0;
+      wind.balance(Math.round(64 * 0.72 * side * exposure) / 64, now, 0.085);
+    }
     const wet = r.weather === 1,
       snow = r.weather === 2;
     const powder = snow
@@ -190,7 +204,7 @@ export function bikeSound(ctx) {
     previous = shifts;
     breathing(p, now, rate);
     if (riders) passingWheels(r, riders, now);
-    wind.level(0.012 * exposedAir, now, 0.09);
+    wind.level(windGain * exposedAir, now, 0.09);
     wind.tone(340 + 335 * unit(exposedAir / 22), now, 0.1);
     tyres.tone((snow ? 320 : 520) + 500 * fast - 280 * impact, now, 0.035);
     tyres.level(moving * (0.045 + 0.075 * fast + 0.055 * powder + 0.16 * impact), now, 0.024);
