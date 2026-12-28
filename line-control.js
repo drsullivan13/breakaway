@@ -7,6 +7,7 @@ export function lineControl(hud, guide, current) {
     touch,
     effort = 0,
     braking = 0,
+    releasingBrake = false,
     startX,
     startY,
     travel,
@@ -35,6 +36,7 @@ export function lineControl(hud, guide, current) {
     id = null;
     effort = 0;
     braking = 0;
+    releasingBrake = false;
     if (race) race.pointerSteer = null;
     race = null;
     guide.hidden = true;
@@ -133,6 +135,7 @@ export function lineControl(hud, guide, current) {
     if (event.pointerId !== id) return;
     const dx = event.clientX - startX,
       dy = event.clientY - startY;
+    const sideways = Math.abs(dx), vertical = Math.abs(dy);
     // Leave room to ease off with a thumb before engaging the lever.
     // A mouse or pen has no vertical effort control.
     const pressure = touch
@@ -141,22 +144,30 @@ export function lineControl(hud, guide, current) {
     if (!braking && pressure) race.action("Space");
     braking = pressure;
     if (touch) {
-      // The axes are independent. Minor thumb drift leaves effort alone.
-      const next = braking
+      // A thumb sweeps in an arc. Widen the neutral band during turns
+      // while keeping full effort at the same vertical reach.
+      const neutral = clamp(sideways * 0.5, 16, 32);
+      // Sliding back from the lever crosses the entire effort zone.
+      // Hold watts until the thumb returns to centre or pushes forward.
+      releasingBrake = !!pressure || (releasingBrake && dy > 16);
+      const next = releasingBrake
         ? 0
-        : -Math.sign(dy) * clamp((Math.abs(dy) - 16) / 68, 0, 1);
+        : -Math.sign(dy) * clamp((vertical - neutral) / (84 - neutral), 0, 1);
       if (next && Math.sign(next) !== Math.sign(effort))
         race.action(next > 0 ? "ArrowUp" : "ArrowDown");
       effort = next;
     }
     if (race.pointerSteer === null) {
-      if (Math.abs(dx) <= 7 || (!touch && Math.abs(dx) < Math.abs(dy))) return;
+      // Ignore small lateral drift on a vertical pull. Once steering
+      // starts, preserve the normal seven-pixel centre for fine control.
+      if (sideways <= 7) return;
+      if (touch ? sideways <= Math.min(14, vertical / 6) : sideways < vertical) return;
       race.action(dx > 0 ? "ArrowRight" : "ArrowLeft");
       positionGuide();
     }
     // A progressive response leaves room for small corrections and
     // reaches the same maximum steering force as a held key.
-    const amount = clamp((Math.abs(dx) - 7) / travel, 0, 1);
+    const amount = clamp((sideways - 7) / travel, 0, 1);
     race.pointerSteer = Math.sign(dx) * amount * (0.45 + 0.55 * amount);
     update();
   });

@@ -58,6 +58,56 @@ try {
       assert.deepEqual(await sample(), [0, 0, null]);
       assert.equal(await menu.count(), 0);
     }
+    // A sideways sweep can arc up or down a little. Neither direction
+    // should adjust power, even when held over several physics steps.
+    const watts = () => page.evaluate(() => window.sim.power);
+    const initial = await watts();
+    await touch("Start", 150);
+    for (const side of [-1, 1]) {
+      await touch("Move", 150 + side * 65, 510 + side * 26);
+      await page.waitForFunction((s) => window.sim.pointerSteer === s, side);
+      assert.deepEqual(await sample(), [side, 0, null]);
+      assert.equal(await watts(), initial, "steering drift adjusted effort");
+    }
+    await touch("Move", 85, 642);
+    await page.waitForFunction(() => window.sim.pointerSteer === -1);
+    assert.deepEqual(await sample(), [-1, 1, null]);
+    // Feather the brake, release through the effort zone and reapply
+    // before returning to neutral. Steering remains live throughout.
+    for (const [x, y, pressure] of [[215, 580, 0], [85, 612, 0.25], [215, 560, 0]]) {
+      const side = Math.sign(x - 150);
+      await touch("Move", x, y);
+      await page.waitForFunction((s) => window.sim.pointerSteer === s, side);
+      assert.deepEqual(await sample(), [side, pressure, null]);
+      assert.equal(await watts(), initial, "releasing the brake lowered effort");
+    }
+    await touch("Move", 150, 510);
+    await page.waitForFunction(() => window.sim.pointerSteer === 0);
+    await touch("Move", 85, 580);
+    await page.waitForFunction(() => window.sim.pointerSteer === -1);
+    assert.deepEqual(await sample(), [-1, 0, null]);
+    assert((await watts()) < initial, "neutral should restore effort control");
+    await touch("End");
+    await page.waitForSelector("#line-guide", { state: "hidden" });
+    // A nearly vertical brake pull must not acquire steering. Once
+    // the rider turns deliberately, small corrections still work.
+    await touch("Start", 150);
+    await touch("Move", 162, 642);
+    await page.waitForFunction(() => {
+      window.ride(window.now += 20);
+      return window.sim.brake === 1;
+    });
+    assert.equal(await page.evaluate(() => window.sim.pointerSteer), null);
+    assert.deepEqual(await sample(), [0, 1, null]);
+    await touch("Move", 180, 642);
+    await page.waitForSelector("#line-guide");
+    assert((await sample())[0] > 0.3);
+    await touch("Move", 162, 642);
+    await page.waitForFunction(() => window.sim.pointerSteer < 0.1);
+    assert((await sample())[0] > 0);
+    await touch("End");
+    await page.waitForSelector("#line-guide", { state: "hidden" });
+    assert.deepEqual(await sample(), [0, 0, null]);
     // At 12 Hz a short diagonal drag can fit between two frames.
     // Inspect each physics step, since the released controls must be
     // neutral again by the time the next frame is drawn.
