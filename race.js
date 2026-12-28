@@ -83,9 +83,8 @@ export function shoulder(s) {
 const lineLimit = (s) => Math.min(2.68, shoulder(s) - 0.61);
 // Cost is in metres of extra chase. Score the shelter at following
 // distance, so an open wheel further ahead can beat one against the verge.
-function edgeCost(q, slope, limit) {
-  if (!slope) return 0;
-  return 8 * Math.max(0, Math.abs(q.x + wake(2.7, slope)) - limit);
+function edgeCost(q, offset, limit) {
+  return offset ? 8 * Math.max(0, Math.abs(q.x + offset) - limit) : 0;
 }
 export function at(s, k = 2) {
   const t = clamp(s / 5, 0, 12999.99999),
@@ -435,6 +434,7 @@ export function race(saved, start = "rolling") {
   }
   // Preview the wheel selected by the follow control.
   function chooseWheel(slope, limit = lineLimit(p.s)) {
+    const offset = slope ? wake(2.7, slope) : 0;
     let best = Infinity,
       pick = null;
     for (const q of group) {
@@ -446,7 +446,7 @@ export function race(saved, start = "rolling") {
       const cost =
         q === helper && paceReady()
           ? -1
-          : gap + side * 4 + edgeCost(q, slope, limit);
+          : gap + side * 4 + edgeCost(q, offset, limit);
       if (cost < best) {
         best = cost;
         pick = q;
@@ -972,6 +972,9 @@ export function race(saved, start = "rolling") {
     traffic.edge = ahead < lateral ? ahead : Infinity;
     traffic.squeeze = false;
     traffic.mergeLimit = Infinity;
+    // All candidate wheels share the same crosswind at following distance.
+    // Delay the Wasm call until there is a wheel worth scoring.
+    let offset;
     let emergency = 0,
       draft = 0,
       total = 0,
@@ -1028,7 +1031,12 @@ export function race(saved, start = "rolling") {
       }
       // Keep physical clearance in wheel coordinates, independently
       // of the downwind shelter and the rider's desired line.
-      const line = q.x + (slope ? wake(d, slope) : 0);
+      // The wake starts one metre behind the bike. Beyond 13 m only
+      // a possible tow needs the drift, never the bunch shelter sum.
+      const candidate =
+        !blocking && d > 2.25 && w < Math.min(3.7, 0.8 + d * 0.25);
+      const line =
+        q.x + (slope && d > 1 && (d < 13 || candidate) ? wake(d, slope) : 0);
       const miss = slope ? Math.abs(r.x - line) : w;
       // Reuse the traffic scan. Count depth along the wind direction
       // and weight neighbouring files most strongly about a metre away.
@@ -1078,11 +1086,12 @@ export function race(saved, start = "rolling") {
         blocking = true;
         limit = Math.min(limit, Math.max(0, q.v + (d - 2.16 - margin) * 2));
         target = r.x;
-      } else if (!blocking && w < Math.min(3.7, 0.8 + d * 0.25) && d > 2.25) {
+      } else if (candidate) {
+        offset ??= slope ? wake(2.7, slope) : 0;
         const cost =
           d +
           3 * miss +
-          edgeCost(q, slope, lateral) -
+          edgeCost(q, offset, lateral) -
           (r.team === q.team ? 2 : 0) -
           (r.wheelId === q.id ? 2 : 0);
         if (cost < wheel) {
