@@ -1,3 +1,4 @@
+import { terrainRange } from "./terrain-range.js";
 import { steeringRig } from "./steering.js";
 import { frameFinish } from "./frame-finish.js";
 import { stageTexture } from "./stage-texture.js";
@@ -968,7 +969,7 @@ function woodland(pts = [], ox, oz, gardens = []) {
   }
   return mesh(positions, indices, uv, materials.grove, colors);
 }
-async function localTerrain(scene, canopy) {
+async function localTerrain(scene, canopy, volume) {
   const [groveBytes, nearBytes, gardenBytes] = await Promise.all([
     fetch("groves.bin").then((r) => r.arrayBuffer()),
     loadSurvey("near"),
@@ -1064,6 +1065,8 @@ async function localTerrain(scene, canopy) {
         geometry.computeVertexNormals();
         edgeNormals(geometry.attributes.normal, u, v, cols, surface);
         geometry.setIndex(new T.BufferAttribute(grid, 1));
+        const closeRange = terrainRange(geometry, geometry.index, 0, full);
+        const distantRange = terrainRange(geometry, geometry.index, full, reduced.count);
         const g = new T.Mesh(geometry, grassLOD ?? grass);
         g.receiveShadow = !soft;
         g.onBeforeRender = (_, scene, camera) => {
@@ -1072,8 +1075,8 @@ async function localTerrain(scene, canopy) {
             Math.abs(camera.position.z - (v + 0.5) * 192),
           );
           if (distance > (soft ? 212 : 272))
-            g.geometry.setDrawRange(full, reduced.count);
-          else g.geometry.setDrawRange(0, full);
+            distantRange(volume);
+          else closeRange(volume);
         };
         g.renderOrder = -3;
         if (groves.has(id)) {
@@ -1084,7 +1087,7 @@ async function localTerrain(scene, canopy) {
       }
   };
 }
-async function mountains(scene, baseMaps) {
+async function mountains(scene, baseMaps, volume) {
   const [ortho, light, raw, cliffs, pasture, wood, crests] = await Promise.all([
     stageTexture("france", soft),
     loadSurvey("relief"),
@@ -1327,19 +1330,17 @@ async function mountains(scene, baseMaps) {
       const delta = offsets(elevation, cols, mid?.array, far.array);
       land.geometry.setAttribute("ridgeDelta", new T.BufferAttribute(delta, 2));
       if (crests && mid) refineCrests(land.geometry, crests, x, z);
-      const close = land.geometry.index;
+      const close = terrainRange(land.geometry, land.geometry.index);
+      const middle = mid && terrainRange(land.geometry, mid);
+      const distantRange = terrainRange(land.geometry, far);
       land.onBeforeRender = (_, scene, camera) => {
         const d = Math.max(
           Math.abs(cx - camera.position.x),
           Math.abs(cz - camera.position.z),
         );
-        land.geometry.setIndex(
-          d < (soft ? middleDistance : crestDistance)
-            ? close
-            : d < farDistance && mid
-              ? mid
-              : far,
-        );
+        if (d < (soft ? middleDistance : crestDistance)) close(volume);
+        else if (d < farDistance && middle) middle(volume);
+        else distantRange(volume);
       };
       land.renderOrder = 2;
       scene.add(land);
@@ -2061,6 +2062,7 @@ export async function create(mode = "auto", initial = 0, progress) {
   });
   const photos = photoStart(scene, soft, initial);
   const landscape = new T.Group();
+  const viewVolume = new T.Frustum();
   landscape.renderOrder = 0;
   scene.add(landscape);
   scene.add(new T.HemisphereLight(0xcbdfff, 0xffdbba, 1.49), bikes);
@@ -2093,9 +2095,9 @@ export async function create(mode = "auto", initial = 0, progress) {
   }
   const shadeData = loadCanopy();
   const stages = [
-    localTerrain(landscape, shadeData),
+    localTerrain(landscape, shadeData, viewVolume),
     granite(geo, materials, soft),
-    mountains(landscape, baseMaps),
+    mountains(landscape, baseMaps, viewVolume),
     assets(renderer, geo, asphalt, soft),
     photos.ready,
     shadeData,
@@ -2161,8 +2163,7 @@ export async function create(mode = "auto", initial = 0, progress) {
   packShoe(geo, materials, soft);
   const legs = legSurface(soft);
   const visibleRiders = [];
-  const viewVolume = new T.Frustum(),
-    lightHits = new Uint8Array(176);
+  const lightHits = new Uint8Array(176);
   const riderBounds = new T.Sphere(new V(), 1.9);
   const selectBike = bikeSelection();
   const detailRange = soft ? 4.35 : 9;

@@ -8,6 +8,7 @@ Run commands from the project root after `npm ci`. Node 22 or newer is recommend
 | `npm test` | Full stage with a rolling start |
 | `npm test -- --grid` | Full stage from the standing grid |
 | `npm run bench` | Four simulation scenarios, checkpoint digests and peak process memory |
+| `node tests/terrain-range-test.mjs` | Check terrain clipping against independent triangle bounds |
 | `node tests/desktop-controls.mjs` | Desktop steering, effort and sprint in Chromium |
 | `node tests/clock-controls.mjs` | Replay slow frames, pause, resume and time acceleration with rendering disabled |
 | `node tests/race-controls-test.mjs` | Check that unchanged controls and elevation geometry avoid repeated DOM writes |
