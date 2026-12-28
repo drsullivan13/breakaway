@@ -13,8 +13,9 @@ Run commands from the project root after `npm ci`. Node 22 or newer is recommend
 | `node tests/verge-grass-test.mjs` | Check wind bounds, section boundaries, camera reversal and buffer reuse |
 | `node tests/terrain-photos-test.mjs` | Check the shared terrain photo tracker in Chromium through cancellation, fetch and decode failures |
 | `node tests/desktop-controls.mjs` | Desktop steering, effort and sprint in Chromium |
+| `node tests/line-controls.mjs --wind` | Exercise touch effort, braking and steering with a crosswind at fixed 250 ms intervals |
 | `node tests/clock-controls.mjs` | Replay slow frames, pause, resume and time acceleration with rendering disabled |
-| `node tests/race-controls-test.mjs` | Check that unchanged controls and elevation geometry avoid repeated DOM writes |
+| `node tests/race-controls-test.mjs` | Check stable controls, speed, cadence, wind, drafting and elevation for redundant DOM writes |
 
 Browser checks need a running `npm start` on port 3000. Set `CHROMIUM_PATH` if Chromium is installed outside /usr/bin. The browser helper runs without the Chromium sandbox for this isolated test environment. Use it only with trusted local pages. Some visual checks write captures to `../scratch`.
 

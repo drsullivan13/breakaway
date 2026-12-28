@@ -2,7 +2,6 @@ import { fetchAsset } from "./assets.mjs";
 import assert from "node:assert/strict";
 import { windLine } from "./wind-scenario.mjs";
 import { windPractice, windResult } from "../wind-practice.js";
-import { draftMeter } from "../draft-meter.js";
 global.fetch = fetchAsset;
 const { race, airflow } = await import("../race.js");
 const guide = (r) => r.draftGuide(airflow(r.p.s, r.p.v, r.wind));
@@ -17,7 +16,6 @@ for (const wind of [-1, 1]) {
     assert.equal(zone.id, q.id);
     assert(zone.centre * wind < 0);
     assert(zone.low < zone.high);
-    assert.match(draftMeter(zone, r.p.x), /#9/);
     for (const x of [
       zone.low,
       zone.high,

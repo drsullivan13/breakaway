@@ -433,16 +433,16 @@ export function race(saved, start = "rolling") {
     p.passUntil = 0;
     if (message) say(message);
   }
-  // Show the same wheel that W would select, without changing control.
-  function chooseWheel(slope) {
+  // Preview the wheel selected by the follow control.
+  function chooseWheel(slope, limit = lineLimit(p.s)) {
     let best = Infinity,
       pick = null;
-    const limit = lineLimit(p.s);
     for (const q of group) {
-      const gap = q.s - p.s,
-        side = Math.abs(q.x + (slope ? wake(gap, slope) : 0) - p.x);
-      if (q.finish || gap < 2 || gap > 13 || side > 2.4) continue;
+      const gap = q.s - p.s;
+      if (q.finish || gap < 2 || gap > 13) continue;
       if ((q === helper && mission) || q.id === state.pacerExit?.id) continue;
+      const side = Math.abs(q.x + (slope ? wake(gap, slope) : 0) - p.x);
+      if (side > 2.4) continue;
       const cost =
         q === helper && paceReady()
           ? -1
@@ -463,13 +463,13 @@ export function race(saved, start = "rolling") {
       state.bridgeId != null
     )
       return null;
+    const limit = lineLimit(p.s);
     const q =
-      state.followId === null ? chooseWheel(air.slope) : byId[state.followId];
+      state.followId === null ? chooseWheel(air.slope, limit) : byId[state.followId];
     if (!q || q.finish) return null;
     const gap = q.s - p.s;
     if (gap < 2 || gap > 13) return null;
     const centre = q.x + wake(gap, air.slope);
-    const limit = lineLimit(p.s);
     const guide = { id: q.id, gap, limit, centre, low: 0, high: 0, status: "" };
     if (shelter(gap, 0) < 0.3) {
       guide.status = "Close gap";

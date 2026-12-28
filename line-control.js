@@ -77,20 +77,26 @@ export function lineControl(hud, guide, current) {
     }
     guide.hidden = !Number.isFinite(best);
   }
+  // Pointer events and the render loop can present the same line. Compare
+  // screen coordinates before formatting CSS or touching the indicator.
+  let left, width, target, position;
   function update() {
     if (!race || race.lineTarget === null) return;
     const limit = Math.min(2.68, shoulder(race.p.s) - 0.61);
     const zone = race.shelterBand;
-    band.hidden = !zone || !!zone.status || race.rear;
-    if (!band.hidden) {
-      band.style.left = "calc(50% + " + (60 * zone.low) / limit + "px)";
-      band.style.width = (60 * (zone.high - zone.low)) / limit + "px";
+    const hidden = !zone || !!zone.status || !!race.rear;
+    if (band.hidden !== hidden) band.hidden = hidden;
+    if (!hidden) {
+      const offset = (60 * zone.low) / limit;
+      const span = (60 * (zone.high - zone.low)) / limit;
+      if (left !== offset) band.style.left = "calc(50% + " + (left = offset) + "px)";
+      if (width !== span) band.style.width = (width = span) + "px";
     }
     const requested = clamp(race.lineTarget, -limit, limit);
-    ring.style.transform =
-      "translateX(" + Math.round((60 * requested) / limit) + "px)";
-    dot.style.transform =
-      "translateX(" + Math.round(60 * clamp(race.p.x / limit, -1, 1)) + "px)";
+    const aim = Math.round((60 * requested) / limit);
+    const bike = Math.round(60 * clamp(race.p.x / limit, -1, 1));
+    if (target !== aim) ring.style.transform = "translateX(" + (target = aim) + "px)";
+    if (position !== bike) dot.style.transform = "translateX(" + (position = bike) + "px)";
   }
   hud.addEventListener("pointerdown", (event) => {
     // Ignore controls, labels and the gaps between buttons. Only open

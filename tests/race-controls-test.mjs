@@ -71,6 +71,73 @@ try {
     active: ["Cancel #10 · 26 m", "true", "#1", "Drink 1", "true", true],
     hidden: true,
   });
+  const readouts = await page.evaluate(async () => {
+    const { raceReadouts } = await import("./race-readouts.js");
+    const { race } = await import("./race.js");
+    const { windLine } = await import("./tests/wind-scenario.mjs");
+    const r = windLine(race, 1);
+    const get = (selector) => document.querySelector(selector);
+    let clocks = 0;
+    const refresh = raceReadouts(
+      get("#numbers"),
+      get("#progress"),
+      get("#speed"),
+      get("#meters"),
+      () => String(++clocks),
+    );
+    r.p.gear = 2;
+    r.p.watts = 300;
+    refresh(r, 0);
+    const observer = new MutationObserver(() => {});
+    observer.observe(get("#hud"), {
+      attributes: true,
+      childList: true,
+      subtree: true,
+      characterData: true,
+    });
+    const scale = get(".draft-scale");
+    const wind = get(".wind svg");
+    const label = get(".draft-meter").textContent;
+    for (let i = 0; i < 1000; i++) refresh(r, 0);
+    const idle = observer.takeRecords().length;
+    r.p.watts++;
+    refresh(r, 0);
+    const powerWrites = observer.takeRecords().map((m) => m.type);
+    r.brake = 0.7;
+    refresh(r, 0);
+    const braking = get("#meters").textContent.includes("Brake 70% 420 W");
+    r.brake = 0;
+    r.group[0].s = r.p.s + 8;
+    refresh(r, 0);
+    const gap = get(".draft-meter").textContent;
+    r.rear = true;
+    refresh(r, 0);
+    const rear = !get(".draft-meter");
+    r.rear = false;
+    r.group[0].s = r.p.s + 2.85;
+    refresh(r, 0);
+    const reused = scale === get(".draft-scale") && wind === get(".wind svg");
+    r.wind = 0;
+    refresh(r, 0);
+    const calm = !get(".wind") && !get(".draft-meter") && !r.shelterBand;
+    return {
+      idle,
+      clocks,
+      powerWrites,
+      label,
+      braking,
+      gap,
+      rear,
+      reused,
+      calm,
+    };
+  });
+  assert.match(readouts.label, /^#9 /);
+  assert.match(readouts.gap, /^#9 Close gap 8.0 m$/);
+  assert.deepEqual(readouts.powerWrites, ["characterData"]);
+  assert.equal(readouts.idle, 0);
+  assert.equal(readouts.clocks, 1);
+  assert(readouts.braking && readouts.rear && readouts.reused && readouts.calm);
   const profile = await page.evaluate(async () => {
     const { dashboard } = await import("./telemetry.js");
     const { race } = await import("./race.js");
@@ -82,18 +149,33 @@ try {
     render(r, 0);
     const first = clip.width.baseVal.value;
     const observer = new MutationObserver(() => {});
+    observer.observe(host, {
+      attributes: true,
+      childList: true,
+      subtree: true,
+      characterData: true,
+    });
+    render(r, 250);
+    const idle = observer.takeRecords().length;
+    observer.disconnect();
     observer.observe(line, { attributes: true });
     r.p.s += 100;
-    render(r, 250);
+    render(r, 500);
     return {
+      idle,
       teammates: r.teammates.length,
       advanced: clip.width.baseVal.value > first,
       geometryWrites: observer.takeRecords().length,
     };
   });
-  assert.deepEqual(profile, { teammates: 7, advanced: true, geometryWrites: 0 });
+  assert.deepEqual(profile, {
+    idle: 0,
+    teammates: 7,
+    advanced: true,
+    geometryWrites: 0,
+  });
   console.log(
-    "1000 stable refreshes produced zero control mutations. Gap update touched only Bridge.",
+    "1,000 stable refreshes made zero control or readout changes. Power and gap updates each touched one node.",
   );
 } finally {
   await browser.close();

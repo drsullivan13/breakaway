@@ -1,17 +1,16 @@
 import { raceClock } from "./race-clock.js";
 import { raceControls } from "./race-controls.js";
 import { windPractice, windResult } from "./wind-practice.js";
-import { draftMeter } from "./draft-meter.js";
+import { raceReadouts } from "./race-readouts.js";
 import { sprintPractice, practiceMenu } from "./finish-practice.js";
 import { descentPractice, descentResult } from "./descent-practice.js";
 const drill = new URLSearchParams(location.search).get("practice");
 const descending = drill === "descent",
   crosswind = drill === "wind",
   practice = descending || crosswind || drill === "finish";
-import { nutritionCue, availableWater, availableFood } from "./nutrition.js";
+import { nutritionCue } from "./nutrition.js";
 import { results } from "./results.js";
 import { lineControl } from "./line-control.js";
-import { gears } from "./gearing.js";
 import { radioPanel } from "./radio.js";
 import { pursuitMarker, pursuitTracker } from "./pursuit.js";
 import { audience, crowdLevel } from "./summit.js";
@@ -21,7 +20,7 @@ import { dashboard, report } from "./telemetry.js";
 const telemetry = dashboard(document.querySelector("#raceboard"));
 import { navigatorFor } from "./navigation.js";
 const updateNavigation = navigatorFor(document.getElementById("navigation"));
-import { race, at, grade, clamp, airflow } from "./race.js";
+import { race, at, clamp } from "./race.js";
 const $ = (s) => document.querySelector(s);
 let points = "";
 for (let i = 0; i <= 325; i++)
@@ -466,12 +465,9 @@ window.onblur = () => {
 document.onvisibilitychange = () => {
   if (document.hidden && playing) stop();
 };
-const hudText = new Map();
-function updateHTML(key, value) {
-  if (hudText.get(key) === value) return;
-  $(key).innerHTML = value;
-  hudText.set(key, value);
-}
+const refreshReadouts = raceReadouts(
+  $("#numbers"), $("#progress"), $("#speed"), $("#meters"), clock,
+);
 const mark = $("#mark");
 const displayPursuit = pursuitMarker(mark),
   trackPursuit = pursuitTracker();
@@ -489,14 +485,6 @@ mark.onclick = (e) => {
 let next = 0,
   lastAction = -1,
   lastOfferGap = null;
-function windLine(p) {
-  const air = airflow(p.s, p.v, r.wind);
-  const { head, side } = air;
-  const angle = Math.round((Math.atan2(side, -head) * 180) / Math.PI);
-  let hint = r.windHint(air);
-  if (p.draft >= 0.30 && hint.startsWith("Sit ")) hint = "Sheltered";
-  return `<small class="wind"><svg aria-hidden="true" viewBox="0 0 20 20" style="transform:rotate(${angle}deg)"><path d="M10 1L18 18L10 14L2 18Z"/></svg>Wind ${Math.round(3.6 * Math.hypot(head, side))} km/h · ${hint}</small>`;
-}
 function brakeDemand(inputs) {
   return inputs.has("Space") ? 1 : inputs.has("KeyX") ? 0.25 : 0;
 }
@@ -566,9 +554,9 @@ function frame(now) {
     lastAction = actionKey;
     next = 0;
   }
-  let p = r.p;
-  if (now >= next || p.finish)
-    r.shelterBand = r.wind ? r.draftGuide(airflow(p.s, p.v, r.wind)) : null;
+  const p = r.p;
+  const refresh = now >= next || p.finish;
+  const altitude = refresh && refreshReadouts(r, line.effort);
   line.update();
   if (on) {
     bikeAudio.update(r);
@@ -578,30 +566,10 @@ function frame(now) {
     save();
     lastSave = now;
   }
-  if (now >= next || p.finish) {
+  if (refresh) {
     next = now + 80;
     updateNavigation(r, now);
-    telemetry(r, now, team);
-    updateHTML(
-      "#numbers",
-      `<span style="color:#ffda16">${r.rank}/176</span>　${r.practiceEnd || p.s >= 64000 ? Math.max(0, Math.ceil((r.practiceEnd ?? 65000) - p.s)) + " m" : (65 - p.s / 1000).toFixed(1) + " km"} left　${clock(r.time)}`,
-    );
-    $("#progress").style.width =
-      (practice ? (p.s - r.practiceStart) / 3 : p.s / 650) + "%";
-    const gear = gears[p.gear];
-    const effortCue = r.brake
-      ? `<b class="thumb-brake">Brake ${Math.round(r.brake * 100)}%</b>`
-      : line.effort
-        ? '<b class="thumb-effort">' + (line.effort > 0 ? '↑' : '↓') + '</b>'
-        : r.sprinting ? 'Sprint' : 'Set';
-    updateHTML(
-      "#speed",
-      `${(p.v * 3.6).toFixed(1)} km/h　${Math.round(p.watts)} W<span class="cadence">　${Math.round(p.rpm ?? 0)} rpm</span>${gear ? `<span class="ratio" title="Automatic gearing">　${gear.front}×${gear.rear}</span>` : ""}<small>${(grade(p.s) * 100).toFixed(1)}% · ${Math.round(at(p.s))} m · Draft ${Math.round(p.draft * 100)}%</small>${r.wind ? windLine(p) : ""}`,
-    );
-    updateHTML(
-      "#meters",
-      `Water ${Math.round(availableWater(r) * 100)}%${r.pendingWater ? "↑" : ""}　Fuel ${Math.round(availableFood(r) * 100)}%${r.pendingFood ? "↑" : ""}<br>Reserve ${Math.round(p.reserve * 100)}%　${effortCue} ${Math.round(r.sprinting && !r.brake ? 720 : r.power)} W${r.wind && !r.rear && r.bridgeId == null ? draftMeter(r.shelterBand, p.x) : ""}`,
-    );
+    telemetry(r, now, team, altitude);
     const nutrition = nutritionCue(r, team);
     const message = r.msg || nutrition || (saveError ? "Unsaved ride · Pause for details" : "");
     refreshControls(r, keys, target, team, nutrition, message);

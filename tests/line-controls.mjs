@@ -43,15 +43,19 @@ try {
   await page.goto("http://localhost:3000");
   await page.tap("#continue");
   await page.waitForSelector("#hud");
+  // Advance exactly 250 ms per input. Wall time spent rendering or taking
+  // screenshots must not change the gap to the wheel ahead.
+  const resume = async () => {
+    await page.tap("#resume");
+    await page.evaluate(() => {
+      window.testNow = Math.max(window.testNow, performance.now());
+    });
+  };
   const step = () =>
-    page.evaluate(() =>
-      window.ride(
-        (window.testNow = Math.max(
-          performance.now(),
-          (window.testNow || 0) + 250,
-        )),
-      ),
-    );
+    page.evaluate(() => {
+      window.testNow = (window.testNow ?? performance.now()) + 250;
+      window.ride(window.testNow);
+    });
   await step();
   const cdp = await page.context().newCDPSession(page);
   const touch = async (type, ...touchPoints) => {
@@ -185,7 +189,7 @@ try {
   assert(!(await show()));
   await touch("End");
   await page.selectOption("#touch-layout", "thumb");
-  await page.tap("#resume");
+  await resume();
   assert(!(await page.locator("#drive").isVisible()));
   assert(await page.locator("#actions").isVisible());
   assert.equal(
@@ -200,7 +204,7 @@ try {
   await touch("End");
   await page.keyboard.press("Escape");
   await page.selectOption("#touch-layout", "both");
-  await page.tap("#resume");
+  await resume();
   assert(await page.locator("#drive").isVisible());
   await step();
   assert(!(await show()));

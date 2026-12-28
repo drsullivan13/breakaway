@@ -26,18 +26,20 @@ export function dashboard(host) {
     dot = host.querySelector("circle");
   let last = -Infinity,
     leg = -1,
+    lastStation,
     start,
     end,
     y;
-  return (r, now, team = r.support()) => {
+  return (r, now, team = r.support(), altitude) => {
     // The leader can move several metres between profile redraws at 30×.
     const leaderGap = r.practiceEnd && r.p.finish ? "Complete" : gapLabel(r);
     if (gap.textContent !== leaderGap) gap.textContent = leaderGap;
-    if (now - last < 240 && !r.p.finish) {
-      if (r.practiceEnd || r.p.s >= 64000)
-        left.textContent = Math.ceil((r.practiceEnd ?? 65000) - r.p.s) + " m";
-      return;
+    const finalMetres = r.practiceEnd || r.p.s >= 64000;
+    if (finalMetres) {
+      const text = Math.ceil((r.practiceEnd ?? 65000) - r.p.s) + " m";
+      if (left.textContent !== text) left.textContent = text;
     }
+    if (now - last < 240 && !r.p.finish) return;
     last = now;
     const s = r.p.s,
       i = points.findIndex(([m]) => m >= s);
@@ -64,27 +66,30 @@ export function dashboard(host) {
       line.setAttribute("d", profile);
       progress.setAttribute("d", profile);
     }
-    const u = clamp((s - start) / (end - start), 0, 1),
-      x = 4 + 232 * u,
-      v = y(at(s));
-    // Preserve the profile geometry and reveal only the distance covered.
-    clip.setAttribute("width", x);
-    dot.setAttribute("cx", x);
-    dot.setAttribute("cy", v);
-    left.textContent =
-      r.practiceEnd || s >= 64000 ? Math.ceil(end - s) + " m" : dist(end - s);
+    if (lastStation !== s) {
+      lastStation = s;
+      const x = 4 + 232 * clamp((s - start) / (end - start), 0, 1);
+      clip.setAttribute("width", x);
+      dot.setAttribute("cx", x);
+      dot.setAttribute("cy", y(altitude ?? at(s)));
+      if (!finalMetres) {
+        const text = dist(end - s);
+        if (left.textContent !== text) left.textContent = text;
+      }
+    }
     const { helper, mission } = team;
     let count = 0;
     if (!helper) {
       for (const q of r.teammates)
         if (!q.finish && Math.abs(q.s - s) <= 50) count++;
     }
-    info.textContent = helper
+    const support = helper
       ? "#" +
         (helper.id + 1) +
         " " +
         (mission?.elapsed ? "passing" : helper.s >= s ? "ahead" : "back")
       : count + " near";
+    if (info.textContent !== support) info.textContent = support;
   };
 }
 export function report(r, clock) {
