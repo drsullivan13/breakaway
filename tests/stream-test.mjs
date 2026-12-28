@@ -52,10 +52,11 @@ try {
     const times = [],
       changes = [],
       work = [];
-    let then = 0;
+    let then = 0, stalls = 0;
     for (let i = 0; i < 85; i++) {
       const now = await new Promise(requestAnimationFrame);
       const dt = then ? Math.min(0.25, (now - then) / 1000) : 1 / 60;
+      stalls = dt >= 0.125 ? stalls + 1 : 0;
       if (i >= 45) times.push(now - then);
       then = now;
       for (let j = 0; j < 4; j++) r.tick(dt / 4);
@@ -66,7 +67,7 @@ try {
       // First draw allocates the buffer from the default 300 px canvas.
       if (i === 0) start = canvas.width;
       else if (canvas.width !== w) {
-        changes.push([i + 1, canvas.width]);
+        changes.push([i + 1, canvas.width, stalls]);
         read();
       }
     }
@@ -110,7 +111,13 @@ try {
   });
   console.log(stats);
   assert(stats.end > 3520);
-  if (!legacy && stats.changes.length) assert(stats.changes[0][0] >= 20);
+  if (!legacy && stats.changes.length) {
+    const [frame, width, stalls] = stats.changes[0];
+    if (frame < 20) {
+      assert.equal(stalls, 4);
+      assert.equal(width, Math.floor(960 * 0.55));
+    }
+  }
   await page.setViewportSize({ width: 390, height: 844 });
   await page.waitForFunction(
     () => document.querySelector("canvas").clientWidth === 390,

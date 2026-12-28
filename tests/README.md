@@ -4,16 +4,21 @@ Run commands from the project root after `npm ci`. Node 22 or newer is recommend
 
 | Command | Coverage |
 | --- | --- |
-| `npm run test:quick` | Camera tracking, pursuit, emergency stops and passing |
+| `npm run test:quick` | Race timing, adaptive resolution, camera tracking, pursuit, emergency stops and passing |
 | `npm test` | Full stage with a rolling start |
 | `npm test -- --grid` | Full stage from the standing grid |
 | `npm run bench` | Four simulation scenarios, checkpoint digests and peak process memory |
 | `node tests/desktop-controls.mjs` | Desktop steering, effort and sprint in Chromium |
+| `node tests/clock-controls.mjs` | Replay slow frames, pause, resume and time acceleration with rendering disabled |
 | `node tests/race-controls-test.mjs` | Check that unchanged controls and elevation geometry avoid repeated DOM writes |
 
 Browser checks need a running `npm start` on port 3000. Set `CHROMIUM_PATH` if Chromium is installed outside /usr/bin. The browser helper runs without the Chromium sandbox for this isolated test environment. Use it only with trusted local pages. Some visual checks write captures to `../scratch`.
 
 Simulation tests import the local file adapter from `assets.mjs` before dynamically loading the race. Browser tests use `browser.mjs` to start Chromium. Reuse shared race setups in the `*-scenario.mjs` files.
+
+## Live race performance
+
+With the server running, use `node tests/perf.mjs` to measure the opening grid in Chromium. The script waits until the race clock is running, discards four frames, then compares 20 browser frame intervals with the time the rider experienced at 1×. A clock ratio of 1 means the race kept up with elapsed time. Frame rate and clock ratio can vary independently. The renderer name identifies software rendering. To compare an earlier build, supply a directory containing its app.js and engine.js. Both versions load the remaining modules from the current server.
 
 ## Comparing changes to race.js
 

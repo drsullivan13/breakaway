@@ -8,6 +8,7 @@ export function resolutionBudget(soft, software) {
     frames = 0,
     total = 0,
     cool = 0,
+    severe = 0,
     fast = 0;
   function reset(w, h, dpr) {
     const max = Math.min(dpr, 1.45);
@@ -21,12 +22,24 @@ export function resolutionBudget(soft, software) {
       Math.sqrt((1280 * 800 * 0.68 ** 2) / (w * h)),
     );
     ratio = Math.max(lower, Math.min(upper, soft ? initial : max));
-    frames = fast = total = 0;
+    frames = fast = total = severe = 0;
     cool = 5;
     return ratio;
   }
   function sample(dt) {
-    if (!(dt > 0) || dt > 0.25) return;
+    if (!(dt > 0) || dt > 0.25) {
+      severe = 0;
+      return;
+    }
+    // At 4 fps the usual 20-frame window would take five seconds. Only
+    // bypass it for four consecutive stalls, never a single shader compile.
+    severe = dt >= 0.125 ? severe + 1 : 0;
+    if (severe >= 4 && ratio > lower) {
+      frames = fast = total = severe = 0;
+      cool = 3;
+      ratio = lower;
+      return ratio;
+    }
     if (cool > 0) {
       cool--;
       return;

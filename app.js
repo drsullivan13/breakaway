@@ -1,3 +1,4 @@
+import { raceClock } from "./race-clock.js";
 import { raceControls } from "./race-controls.js";
 import { windPractice, windResult } from "./wind-practice.js";
 import { draftMeter } from "./draft-meter.js";
@@ -254,6 +255,7 @@ $("#weather").onchange = () => {
 };
 // Capture presentation intervals without allocating or querying WebGL in the frame loop.
 const intervals = new Float32Array(180);
+const simulation = raceClock();
 let frames = 0,
   previousFrame;
 function performanceReport() {
@@ -507,7 +509,10 @@ function frame(now) {
   const shown = previousFrame === undefined ? 0 : Math.min(0.9, elapsed);
   const waiting = starting(shown);
   const active = before && !waiting ? shown - before : elapsed;
-  let dt = Math.max(0.001, Math.min(0.25, active));
+  // Smooth the view separately from the time covered by the wheels.
+  const dt = Math.max(0.001, Math.min(0.25, active));
+  const simulated = waiting ? 0 : simulation.advance(active, rate);
+  if (previousFrame === undefined) simulation.reset();
   if (previousFrame !== undefined && now > previousFrame)
     intervals[frames++ % intervals.length] = now - previousFrame;
   previousFrame = now;
@@ -520,14 +525,15 @@ function frame(now) {
     0,
     720,
   );
-  let steps = Math.ceil((dt * rate) / 0.1);
+  const steps = Math.max(1, Math.ceil(simulated / 0.1));
+  const step = simulated / steps;
   // Apply an otherwise missed tap for one physics step only, even at 30×.
   const steer = r.steer,
     brake = r.brake;
   if (!steer) r.steer = +tapped.has("ArrowRight") - tapped.has("ArrowLeft");
   r.brake = Math.max(brake, brakeDemand(tapped));
   tapped.clear();
-  if (!waiting) r.tick((dt * rate) / steps);
+  if (!waiting) r.tick(step);
   r.steer = steer;
   r.brake = brake;
   if (!waiting) {
@@ -535,7 +541,7 @@ function frame(now) {
       // Preserve the line through bends even at 30x. Only the final draw
       // uploads the snow mask, regardless of the number of simulation steps.
       if (r.weather === 2) draw.sampleSnow(r);
-      r.tick((dt * rate) / steps);
+      r.tick(step);
     }
   }
   const rear = keys.has("KeyL");
@@ -612,6 +618,7 @@ function run() {
   $("#rear").setAttribute("aria-pressed", "false");
   starting(0);
   previousFrame = undefined;
+  simulation.reset();
   frames = 0;
   last = performance.now();
   if (on) {

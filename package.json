@@ -4,7 +4,7 @@
   "description": "A single-stage cycling simulator for desktop and mobile browsers",
   "scripts": {
     "test": "node tests/test.mjs",
-    "test:quick": "node tests/tracking-camera-test.mjs && node tests/pursuit-test.mjs && node tests/bunch-braking-test.mjs",
+    "test:quick": "node tests/frame-test.mjs && node tests/race-clock-test.mjs && node tests/tracking-camera-test.mjs && node tests/pursuit-test.mjs && node tests/bunch-braking-test.mjs",
     "bench": "node tests/simulation-bench.mjs",
     "compact": "node tools/compact.mjs",
     "prebuild": "node tools/survey.mjs && node tools/relief-mips.mjs",
