@@ -114,13 +114,26 @@ global.createImageBitmap = async () => ({
     releases++;
   },
 });
-const update = photoStart(new T.Scene(), false, 0);
+const scene = new T.Scene();
+const update = photoStart(scene, false, 0);
+const { first, second, blend, travel } =
+  scene.children[0].children[0].material.uniforms;
 const camera = new T.PerspectiveCamera();
 await update.ready;
 assert(update(0, camera));
 assert(!label.isHidden);
 const initialWrites = writes;
-for (let s = 1; s < 20; s++) assert(update(s, camera));
+const start = first.value,
+  next = second.value;
+assert(start && next && start !== next);
+for (let s = 1; s < 20; s++) {
+  assert(update(s, camera));
+  const weight = T.MathUtils.smoothstep(s / 20, 0.28, 0.72);
+  assert.equal(first.value, weight === 1 ? next : start);
+  assert.equal(travel.value.x, weight === 1 ? s - 20 : s);
+  assert.equal(blend.value, weight === 1 ? 0 : weight);
+  if (blend.value > 0) assert.equal(second.value, next);
+}
 assert.equal(writes, initialWrites);
 assert(!update(19, camera, true));
 assert(label.isHidden);
@@ -130,9 +143,32 @@ assert.equal(writes, initialWrites + 3);
 assert(label.isHidden);
 assert.equal(photoRequests, 3);
 assert.equal(releases, 3);
+assert.equal(first.value, null);
+assert.equal(second.value, null);
 update(0, camera);
 await new Promise((resolve) => setImmediate(resolve));
 assert(update(0, camera));
 assert(!update(-1, camera));
 assert.equal(releases, 6);
 console.log("Panorama visibility, exit and re-entry passed");
+
+for (const missing of [0, 20]) {
+  global.fetch = async (url) => ({
+    ok: url !== `d618/${missing}.webp`,
+    blob: async () => ({}),
+  });
+  const scene = new T.Scene();
+  const show = photoStart(scene, false, 0);
+  await show.ready;
+  await new Promise((resolve) => setImmediate(resolve));
+  const { first, blend, travel } =
+    scene.children[0].children[0].material.uniforms;
+  for (const s of [0, 10, 19]) {
+    assert(show(s, camera));
+    assert(first.value);
+    assert.equal(blend.value, 0);
+    assert.equal(travel.value.x, missing === 0 ? s - 20 : s);
+  }
+  show(900, camera);
+}
+console.log("Panorama crossfade and single-photo fallback passed");

@@ -96,22 +96,26 @@ export function photoStart(scene, soft, initial) {
       vertexShader:
         "varying vec3 v;void main(){v=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}",
       fragmentShader: `varying vec3 v;uniform sampler2D first,second;uniform float blend,alpha;uniform vec2 axis,travel;
- vec3 projectRay(vec3 ray,float a,float advance){
- float x=atan(ray.x,-ray.z)+a;
+ vec4 samplePhoto(sampler2D photo,vec2 angles,float ground,float a,float advance){
+ float x=angles.x+a;
  x=mod(x+3.141593,6.283185)-3.141593;
- float y=asin(ray.y)+.053;
  // A distant hillside has much less optical flow than a roadside hedge.
- float depth=mix(115.,30.,smoothstep(.12,.92,abs(x))*(1.-smoothstep(.02,.44,y)));
+ float depth=mix(115.,30.,smoothstep(.12,.92,abs(x))*ground);
  float scale=1.-clamp(advance/depth,-.29,.29);
- vec2 uv=vec2(.5,.60869565)+vec2(x/2.792527,-y/1.605703)*scale;
+ vec2 uv=vec2(.5,.60869565)+vec2(x/2.792527,-angles.y/1.605703)*scale;
  float edge=min(min(uv.x,1.-uv.x),min(uv.y,1.-uv.y));
- return vec3(uv,smoothstep(0.,.045,edge));
+ return vec4(texture2D(photo,uv).rgb,smoothstep(0.,.045,edge));
  }
  void main(){
  vec3 ray=normalize(v);
- vec3 a=projectRay(ray,axis.x,travel.x),b=projectRay(ray,axis.y,travel.y);
- vec3 col=mix(texture2D(first,a.xy).rgb,texture2D(second,b.xy).rgb,blend);
- gl_FragColor=vec4(col,alpha*mix(a.z,b.z,blend)*smoothstep(-.115,-.022,ray.y));
+ if(ray.y<=-.115) discard;
+ vec2 angles=vec2(atan(ray.x,-ray.z),asin(ray.y)+.053);
+ float ground=1.-smoothstep(.02,.44,angles.y);
+ vec4 col=samplePhoto(first,angles,ground,axis.x,travel.x);
+ if(blend>0.) {
+   col=mix(col,samplePhoto(second,angles,ground,axis.y,travel.y),blend);
+ }
+ gl_FragColor=vec4(col.rgb,alpha*col.a*smoothstep(-.115,-.022,ray.y));
  }`,
     }),
   );
@@ -145,17 +149,22 @@ export function photoStart(scene, soft, initial) {
       dome.visible = visible;
       label.hidden = !visible;
     }
-    uniforms.first.value = a || b || null;
-    uniforms.second.value = b || a || null;
-    if (!dome.visible) return false;
+    if (!dome.visible) {
+      uniforms.first.value = uniforms.second.value = null;
+      return false;
+    }
     dome.position.copy(cam.position);
     dome.updateMatrixWorld();
-    const left = a ? i : i + 1,
-      right = b ? i + 1 : i;
+    // Outside the crossfade, project only the contributing photo.
     const u = (s - stations[i]) / (stations[i + 1] - stations[i]);
-    uniforms.blend.value = T.MathUtils.smoothstep(u, 0.28, 0.72);
-    uniforms.axis.value.set(heading[left], heading[right]);
-    uniforms.travel.value.set(s - stations[left], s - stations[right]);
+    const blend = a && b ? T.MathUtils.smoothstep(u, 0.28, 0.72) : 0;
+    const useNext = !a || blend === 1;
+    const left = useNext ? i + 1 : i;
+    uniforms.first.value = useNext ? b : a;
+    uniforms.second.value = b || null;
+    uniforms.blend.value = useNext ? 0 : blend;
+    uniforms.axis.value.set(heading[left], heading[i + 1]);
+    uniforms.travel.value.set(s - stations[left], s - stations[i + 1]);
     uniforms.alpha.value = 1 - T.MathUtils.smoothstep(s, 817, coverageEnd);
     return s < 817;
   };
