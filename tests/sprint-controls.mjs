@@ -37,6 +37,17 @@ try {
     (saved) => localStorage.setItem("breakaway-stage17-v1", saved),
     r.checkpoint(),
   );
+  // Step the race by one frame per draw. On software GPUs a screenshot
+  // can otherwise take long enough for the attacker to leave the camera.
+  await page.addInitScript(() => {
+    const schedule = window.requestAnimationFrame.bind(window);
+    let frameTime = 0;
+    window.requestAnimationFrame = (callback) =>
+      schedule((now) => {
+        frameTime = frameTime ? frameTime + 1000 / 60 : now;
+        callback(frameTime);
+      });
+  });
   await page.goto("http://localhost:3000");
   await page.tap("#continue");
   const b = page.locator("#bridge");

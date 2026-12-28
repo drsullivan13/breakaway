@@ -1,3 +1,5 @@
+import { stanceWeight } from "./cycling-motion.js";
+
 // Grip is a speed multiplier used by the stage's corner planner.
 // Lateral acceleration scales with its square. Reserve room to steer
 // while braking, and slow the response near walking speed.
@@ -42,15 +44,14 @@ export function leverBrake(pressure, grip, lateralLoad, posture = 0) {
   );
 }
 
-export function dragArea(r, tucked) {
-  // Smooth the change of frontal area over the actual tuck movement.
-  // Sprinting out of the saddle also puts the hands on the drops.
-  const low = tucked
-    ? (r.posture ?? 0)
-    : r.sprintGrip
-      ? 0
-      : (r.posture ?? 0) * (1 - (r.stand || 0));
-  return 0.319 - 0.107 * low + 0.037 * (r.stand || 0);
+// Estimated CdA in m². Standing leaves the hips high even in the drops.
+// Interpolate between the four poses so a grip command cannot jump drag.
+export function dragArea(r) {
+  const stand = stanceWeight(r.stand || 0);
+  const low = r.posture ?? 0;
+  const seated = 0.319 - 0.107 * low;
+  const standing = 0.356 - 0.037 * low;
+  return seated + stand * (standing - seated);
 }
 
 // Critically damp body roll independently of the tyre contact path.

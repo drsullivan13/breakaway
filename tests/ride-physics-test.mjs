@@ -38,5 +38,10 @@ for (const hz of [8, 30, 60, 120]) {
 }
 assert(steeringLimit(0, 1, 0, 0) === 0);
 assert(steeringLimit(10, 1, 0, 0) > steeringLimit(10, 1, 4, 3));
-assert(dragArea({ posture: 0.5 }, true) > dragArea({ posture: 1 }, true));
+const upright = dragArea({ stand: 1 });
+const drops = dragArea({ stand: 1, posture: 1, sprintGrip: true });
+assert.equal(drops, dragArea({ stand: 1, posture: 1, tuck: true }));
+assert(drops > dragArea({ posture: 0.5 }));
+assert(dragArea({ posture: 0.5 }) > dragArea({ posture: 1 }));
+assert(run(720, 0, 8, 60, drops, 12) > run(720, 0, 8, 60, upright, 12));
 assert(run(300, 0, 180, 60, 0.319 * (1 - shelter(2.8, 0))) > flat);

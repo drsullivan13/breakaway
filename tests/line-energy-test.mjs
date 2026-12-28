@@ -18,7 +18,7 @@ function coast(s, x, hz, steer = 0) {
     recovered = 0;
   for (let i = 0; i < hz * 0.5; i++) {
     const { v, s: start } = p,
-      area = dragArea(p, false);
+      area = dragArea(p);
     r.tick(1 / hz);
     assert.equal(p.watts, 0);
     assert.equal(r.braking, 0);

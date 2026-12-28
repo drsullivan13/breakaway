@@ -1,6 +1,7 @@
 import { fetchAsset } from "./assets.mjs";
 import assert from "node:assert/strict";
 import { Vector3 } from "three";
+import { dragArea } from "../handling.js";
 import { sprintGrip, balance, grip } from "../cycling-motion.js";
 import { feedPose, bendElbow } from "../render/riders/rider-motion.js";
 import { pedalStroke } from "../render/riders/rider-leg.js";
@@ -98,6 +99,17 @@ for (const dt of [0.125, 0.05, 1 / 60, 1 / 120]) {
       }
     }
   }
+  // Switching to tuck caps power immediately, but lowering the hips takes time.
+  resumed.action("KeyT");
+  for (let i = 0; i < 1 / dt; i++) {
+    const before = dragArea(resumed.p);
+    resumed.tick(dt);
+    const after = dragArea(resumed.p);
+    assert(resumed.p.watts <= 220);
+    assert(after <= before && before - after <= 0.5 * dt);
+  }
+  assert.equal(resumed.p.stand, 0);
+  assert.equal(resumed.p.posture, 1);
   sim.brake = true;
   for (let i = 0; i < 0.6 / dt; i++) sim.tick(dt);
   assert.equal(sim.p.posture, 0);

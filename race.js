@@ -1412,7 +1412,7 @@ export function race(saved, start = "rolling") {
           }
         }
       }
-      const area = dragArea(r, me ? state.tuck : g < -0.025);
+      const area = dragArea(r);
       const attacking = r.attackUntil > state.time;
       r.attacking = attacking;
       r.chasing = false;
@@ -1421,6 +1421,7 @@ export function race(saved, start = "rolling") {
       const extended = cornering || launchTraffic;
       let { draft, limit, target, blocking, obstacle, tow, towLine } =
         scanRoad(i, r, airState, cornering, traction, lateral, extended);
+      const air = 0.5 * density * area * (1 - draft);
       // Conserve effort before the Portet. A rider who launched an early
       // break keeps riding at race pace after the initial acceleration.
       const easing = r.s < 15000 ? 4.27 : r.s < 48500 ? 4.39 : 5;
@@ -1472,7 +1473,6 @@ export function race(saved, start = "rolling") {
           r.chasing = true;
           if (r.s >= 48500) {
             const gap = threat.previous - r.s;
-            const drag = 0.5 * density * area * (1 - draft);
             // Spend reserve while the gap opens and settle onto the wheel
             // as it closes. Avoid dragging the pacer clear of their captain.
             const effort = Math.min(1, (r.reserve - 0.16) / 0.25);
@@ -1484,7 +1484,7 @@ export function race(saved, start = "rolling") {
               v,
               r.mass,
               g,
-              drag,
+              air,
               gap,
               threat.v,
               ceiling,
@@ -1513,7 +1513,7 @@ export function race(saved, start = "rolling") {
             v,
             r.mass,
             g,
-            0.5 * density * area * (1 - draft),
+            air,
             gap,
             pilot.v - v,
             budget,
@@ -1557,7 +1557,7 @@ export function race(saved, start = "rolling") {
             v,
             r.mass,
             g,
-            0.5 * density * area * (1 - draft),
+            air,
             gap,
             pilot.v - v,
             r.mass * 5.6,
@@ -1609,7 +1609,6 @@ export function race(saved, start = "rolling") {
         const gap = tow.previous - r.s;
         const strength = tempo * r.mass;
         const speedDiff = tow.v - v;
-        const air = 0.5 * density * area * (1 - draft);
         const budget =
           strength + Math.min(1, r.reserve * 3) * (r === leader ? 45 : 32);
         const request = follow(
@@ -1732,7 +1731,6 @@ export function race(saved, start = "rolling") {
             state.followId = q.id;
             releaseBridge("On wheel #" + bib(q.id));
           } else {
-            const air = 0.5 * density * area * (1 - draft);
             const budget = Math.min(
               580,
               337 + Math.max(0, r.reserve - 0.1) * 1250,
@@ -1766,7 +1764,6 @@ export function race(saved, start = "rolling") {
             say("Wheel lost");
           } else {
             // The selected wattage stays a ceiling. No speed or position snaps.
-            const air = 0.5 * density * area * (1 - draft);
             const ceiling = watts;
             watts = follow(
               v,
@@ -1882,7 +1879,6 @@ export function race(saved, start = "rolling") {
         !me &&
         obstacle.previous > r.s
       ) {
-        const air = 0.5 * density * area * (1 - draft);
         watts = follow(
           v,
           r.mass,
@@ -1901,7 +1897,6 @@ export function race(saved, start = "rolling") {
       if (index >= 0 && (attacking || r.chasing)) state.relay = null;
       if (index >= 0 && !attacking && !r.chasing) {
         r.passId = -1;
-        const air = 0.5 * density * area * (1 - draft);
         const budget = tempo * r.mass + Math.min(48, 160 * r.reserve);
         if (row.off === r.id) {
           // Hold speed until there is a handlebar width of clearance, then

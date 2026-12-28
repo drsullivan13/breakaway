@@ -3,6 +3,9 @@ import { autoGear, wheelRadius, gears } from "./gearing.js";
 // Phase zero puts the left pedal at the top. All angles are radians.
 const pi = Math.PI,
   tau = pi * 2;
+export function stanceWeight(progress) {
+  return progress * progress * (3 - 2 * progress);
+}
 const saturate = (x) => Math.min(1, Math.max(0, x));
 // At a half-turn tie, favour forward rotation. Allow for roundoff when
 // a switchback starts exactly opposite the previous stopping point.
@@ -281,8 +284,7 @@ export function balance(
   const free = 1 - u * u * (3 - 2 * u);
   const plant = free * free;
   const t = r.phase;
-  const progress = (r.stand || 0) * (1 - reach);
-  const stand = progress * progress * (3 - 2 * progress);
+  const stand = stanceWeight((r.stand || 0) * (1 - reach));
   // Let the pelvis clear the saddle before translating over the crank.
   // On the return it moves back before settling. Both offsets vanish
   // at either endpoint, preserving the rider's fitted leg extension.
@@ -495,8 +497,8 @@ export function grip(hand, side, posture) {
   return hand;
 }
 
-// Sprinting in the drops still uses full power. Only r.tuck changes
-// aerodynamic drag and power limits. Keep the hoods for slower climbs.
+// Sprinting in the drops still uses full power. Only a tuck caps power.
+// Keep the hoods for slower climbs.
 export function sprintGrip(r, grade, lateralLoad, busy, dt) {
   const previous = r.posture ?? 0;
   const holding = !!r.sprintGrip;
