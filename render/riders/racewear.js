@@ -29,6 +29,23 @@ export function knitLayer(normals) {
       rgba[i + 3] = Math.min(88, Math.abs(shade));
     }
   c.putImageData(pixels, 0, 0);
+  // Bake the soft creases where the back panel pulls towards the side
+  // seams. Fade both ends so they blend into the existing knit relief.
+  for (const side of [-1, 1]) {
+    for (const [y, slope, width] of [[63, .42, 45], [132, -.29, 39], [153, -.19, 56]]) {
+      c.save();
+      c.translate(256 + side * 99, y);
+      c.rotate(side * slope);
+      c.scale(width, 6);
+      const fold = c.createRadialGradient(0, 0, 0, 0, 0, 1);
+      fold.addColorStop(0, "#08132969");
+      fold.addColorStop(.52, "#08132926");
+      fold.addColorStop(1, "#08132900");
+      c.fillStyle = fold;
+      c.fillRect(-1, -1, 2, 2);
+      c.restore();
+    }
+  }
   // Paired flatlock stitching follows the shoulder and pocket patterns.
   function seam() {
     c.lineWidth = 3;

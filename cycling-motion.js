@@ -246,7 +246,10 @@ export function balance(
     breath;
   // A rider looks through the exit with a steadier horizon than the bike.
   // Vary the amount of counter-lean slightly across the bunch.
-  const corner = lean * (1 - reach) * (1 - Math.abs(glance)) * (1 - stand);
+  // Direct steering has no route lean. Follow the frame as it rolls over,
+  // including the short recovery after the bars straighten.
+  const bend = r.steerLoad == null ? lean : Math.max(-0.48, Math.min(0.48, r.bank || 0));
+  const corner = bend * (1 - reach) * (1 - Math.abs(glance)) * (1 - stand);
   const roll = -rock * 1.27 - corner * (0.22 + (r.id % 5) * 0.018);
   const headRoll = -rock * 0.8 - corner * (0.64 + (r.id % 7) * 0.024);
   const kneeOpen = corner * (1 - drive) * (0.48 + (r.id % 6) * 0.04);

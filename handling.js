@@ -139,14 +139,16 @@ export function steerBike(r, steer, held, low, high, grip, curve, wind, brake, d
   const speed = r.v;
   const tyre = 7.8 * grip * grip;
   const braking = Math.min(tyre, 0.8 * brake);
-  const room = Math.sqrt(tyre * tyre - braking * braking);
+  // The tyre carries the difference between the desired turn and wind load.
+  const direction = Math.sign(steer);
+  const available = Math.sqrt(tyre * tyre - braking * braking);
+  const room = Math.max(0, available + direction * wind);
   // A held key should sustain a lean through a hairpin. Ease the
   // steering as the bike moves across the lane in the requested direction.
   const force = Math.min(room, 4.5 * grip * grip, speed * 1.3);
   let impulse = 0;
   // Scale damping once per tick. A partial drag must not eventually
   // drive the bike across the road faster than full steering.
-  const direction = Math.sign(steer);
   const magnitude = Math.abs(steer);
   const damping = 2.5 * direction * Math.sqrt(magnitude);
   const drive = force * magnitude;

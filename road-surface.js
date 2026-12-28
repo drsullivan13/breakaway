@@ -45,34 +45,39 @@ export function roadSurface(map, uv, color) {
     float grain=texture2D(${map},${uv}*.22).r;
     // Slowly shift the aggregate and longitudinal cracks across the lane.
     // Tap a second scale for broken stone and flecks in the old paint.
-    vec2 pavement=${uv}+vec2(.053*sin(.23*station)+.021*sin(.51*station),0.);
+    vec2 pavement=${uv}+vec2(.053*sin(.23*pavementMetres)+.021*sin(.51*pavementMetres),0.);
     vec3 scan=texture2D(${map},pavement,-.28).rgb;
     float stone=texture2D(${map},pavement.yx*1.73+.36,-.35).g;
     float grit=clamp((stone-.082)*3.3,-.17,.31);
-    float track=abs(abs(x-1.76+.09*sin(.19*station))-.77);
+    float track=abs(abs(x-1.76+.09*sin(.19*pavementMetres))-.77);
     float polish=1.-smoothstep(.04,.46,track+grit*.3);
     // Keep the repair pattern independent of compressed texture orientation.
-    vec2 wear=texture2D(pavementField,vec2(.5+${uv}.x*.625+.026*sin(station*.127),station/64.)).rg;
+    vec2 wear=texture2D(pavementField,vec2(.5+${uv}.x*.625+.026*sin(pavementMetres*.127),pavementMetres/64.)).rg;
     float repair=wear.r*(1.-circular);
     float basin=wear.g+.091*polish-.16*repair+.10*grit;
     float waterFilm=step(.5,weather)*smoothstep(.56,.78,basin);
     vec3 pavementColor=scan*(.94+1.55*grain+grit*1.26-.19*polish);
     pavementColor*=mix(vec3(1.),vec3(.42,.47,.53),repair);
-    pavementColor*=1.+.29*(wear.g-.5);
+    // Exposed aggregate in the wheel tracks and loose fines at the verge.
+    float fines=smoothstep(2.92,3.76,x+.42*(wear.g-.5)+.32*grit)*(1.-circular);
+    pavementColor*=vec3(.97,.99,1.03)*(1.+.48*(wear.g-.5));
+    pavementColor+=vec3(.011,.013,.016)*polish*(1.-repair);
+    pavementColor=mix(pavementColor,vec3(.19,.166,.135)*(1.+grit),.48*fines);
     pavementColor=roadPaint(pavementColor,grain);
 
     // Integrate thin stripes over the projected pixel footprint so their
     // edges and the gaps between dashes don't flash as they recede.
     float px=max(.006,fwidth(x));
-    float py=max(.008,fwidth(station));
+    float py=max(.008,fwidth(pavementMetres));
     float edge=clamp((.055-abs(x-3.46))/px+.5,0.,1.)*min(1.,.11/px);
     float centre=clamp((.052-x)/px+.5,0.,1.)*min(1.,.104/px);
-    float dash=clamp((1.-abs(mod(station-1.,4.)-2.))/py+.5,0.,1.);
+    float dash=clamp((1.-abs(mod(pavementMetres-1.,4.)-2.))/py+.5,0.,1.);
     dash=mix(dash,.5,smoothstep(1.,4.,py));
     float ring=clamp((.275-abs(mod(station-.725,2.)-1.))/py+.5,0.,1.);
     ring=mix(ring,.275,smoothstep(.5,2.,py));
     float line=max(centre*dash*(1.-circular),edge*mix(1.,ring,circular));
-    float pigment=clamp(.55+grain+grit*.83,.22,.9);
+    float chips=smoothstep(.52,.76,wear.g-grit*.72+repair*.24);
+    float pigment=clamp(.54+grain+grit*.92-.28*chips,.16,.9);
     pavementColor=mix(pavementColor,vec3(.88,.875,.84),line*pigment);
     float shoulder=smoothstep(3.28,3.83,x+grain*.56+grit*.16)*(1.-circular);
     ${color}=mix(pavementColor,vec3(.30,.24,.165)*(1.+grit),shoulder);

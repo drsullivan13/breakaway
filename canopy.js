@@ -8,15 +8,18 @@ import { cols, rows, sections, span } from "./woodland.js";
 export const canopyVertex = `
 attribute vec2 roadPlace; attribute vec3 chalkPlace; varying vec3 vChalk;
 varying vec2 canopyUV;
+varying float pavementMetres;
 `;
 export const canopyCoordinates = `
 vChalk=chalkPlace;
+pavementMetres=uv.y*5.;
 canopyUV=roadPlace*vec2(1./${span}.,1./640.)+vec2(.5,0.);
 `;
 export const canopyFragment =
   paintShader +
   `
 varying vec2 canopyUV;
+varying float pavementMetres;
 uniform sampler2D forestShade;
 float canopyCover(){
   float trees=texture2D(forestShade,canopyUV,.32).r;

@@ -44,7 +44,7 @@ assert(maxReach < 0.619);
 
 // On the Peyragudes descent check that the player lifts the inside foot before
 // committing to the right turn and holds it while the bunch leans over.
-import { doubleFile } from "./descent-scenario.mjs";
+import { doubleFile, hairpinKeys, hairpinBrake } from "./descent-scenario.mjs";
 global.fetch = fetchAsset;
 const { race, roadBend } = await import("../race.js");
 for (const rate of [8, 24, 60, 120]) {
@@ -71,3 +71,29 @@ for (const rate of [8, 24, 60, 120]) {
   assert(early && apex);
 }
 console.log("Pedal anticipation and outside-foot loading passed");
+
+// In direct control the course contributes zero lean to the pose. Replay
+// a player-steered turn and verify the body follows the banked frame.
+import { descentPractice } from "../descent-practice.js";
+import { forkYaw, steeringRig } from "../render/bikes/steering.js";
+const sim = descentPractice(race());
+const bars = steeringRig();
+for (let i = 0; i <= 210; i++) {
+  sim.steer = hairpinKeys[i] ?? sim.steer;
+  sim.brake = hairpinBrake[i] ?? sim.brake;
+  sim.tick(1 / 48);
+  sim.tick(1 / 48);
+  if (i < 165) continue;
+  const p = sim.p;
+  const b = balance(p, 0, 0, 1, sim.time, 0, 0);
+  assert(p.bank < -0.4 && b.kneeOpen < -0.18);
+  assert(Math.abs(p.bank + b.headRoll) < Math.abs(p.bank) * 0.45);
+  assert(Math.cos(p.phase) < -0.99);
+  bars.turn(forkYaw(p, 0));
+  for (const side of [-1, 1]) {
+    const shoulder = new Vector3(b.sx, b.sy, b.sz).addScaledVector(
+      new Vector3(b.rightX, b.rightY, b.rightZ), side * 0.175,
+    );
+    assert(shoulder.distanceTo(bars.point(grip(new Vector3(), side, 0))) < 0.619);
+  }
+}

@@ -1,6 +1,6 @@
 import { fetchAsset } from "./assets.mjs";
 import assert from "node:assert/strict";
-import { rideLine, leverBrake } from "../handling.js";
+import { rideLine, leverBrake, steerBike } from "../handling.js";
 global.fetch = fetchAsset;
 const { race, roadGrip, rollBend, direction, angle } =
   await import("../race.js");
@@ -85,3 +85,21 @@ for (let yaw = null, s = 0; s < 65000; s += 0.5) {
 console.log({ lag, priorError, error });
 assert(lag <= 0.0240001);
 assert(error < 0.001 && priorError > 0.06);
+
+// At the steering limit, a crosswind consumes grip on one side and
+// contributes to the turn on the other. Mirror the test in both directions.
+for (const weather of [0, 1, 2]) {
+  const grip = roadGrip(weather);
+  const tyre = 7.8 * grip * grip;
+  for (const sign of [-1, 1]) {
+    for (const wind of [-0.4, 0, 0.4]) {
+      const rider = { x: 0, v: 16, bank: 0, crossSpeed: -5 * sign };
+      const contact = {};
+      const dt = 1 / 120;
+      const brake = tyre * 0.65;
+      steerBike(rider, sign, dt, -3, 3, grip, 0, wind, brake, dt, contact);
+      assert(Math.abs(Math.hypot(contact.sideLoad, 0.8 * brake) - tyre) < 1e-8);
+      assert(rider.bank * sign < 0);
+    }
+  }
+}

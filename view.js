@@ -128,6 +128,8 @@ import * as T from "three";
 import {
   at,
   roadXZ,
+  roadDistance,
+  length as stageLength,
   roundabout,
   roadSlope,
   rollBend,
@@ -400,7 +402,8 @@ function rider(batch, r, race, legs, arms, exchange, detailed, cast, playerCurve
   } = body;
   const sy = body.sy + 0.036,
     sz = body.sz;
-  const bank = r.bank || 0;
+  const bikeRoll = lean + body.rock + (r.bank || 0) + (r.windLean || 0);
+  const across = Math.sin(bikeRoll);
   const distant = Math.abs(s - focus) > (soft ? 5 : 23);
   const slot = r.id * 4;
   alignRoadPose(base, poses, slot, s, heading);
@@ -408,9 +411,11 @@ function rider(batch, r, race, legs, arms, exchange, detailed, cast, playerCurve
   fitWheels(base, s, batch.roadSections);
   base.updateMatrix();
   if (race.weather) batch.spray.add(r, base.matrix, poses[slot + 3]);
-  batch.shape("shadow", white, 0.14, 0.03, 0, 0.49, 1, 1.1);
+  // Project torso and frame separately. The tyres stay on the contact line.
+  const torsoX = (body.sx + sway) * 0.5 - 1.08 * across;
+  batch.shape("shadow", white, torsoX, 0.03, (sz + body.z) * 0.5, 0.49, 1, 1.1);
   if (!distant) {
-    batch.shape("shadow", white, 0.03, 0.016, 0, 0.17, 1, 0.89);
+    batch.shape("shadow", white, -0.34 * across, 0.016, 0, 0.17, 1, 0.89);
     for (const z of [-0.51, 0.51])
       batch.shape("shadow", white, 0, 0.005, z, 0.084, 1, 0.235);
   }
@@ -427,7 +432,7 @@ function rider(batch, r, race, legs, arms, exchange, detailed, cast, playerCurve
       1.55 * width,
     );
   }
-  base.rotation.z = lean + body.rock + bank + (r.windLean || 0);
+  base.rotation.z = bikeRoll;
   base.updateMatrix();
   const { shape, rod, ball } = batch;
   if (!r.id) packedGels(r, race.gels, shape, body);
@@ -1460,6 +1465,9 @@ function* segment(n) {
     for (let s = begin; s <= Math.min(start + 160, roadEnd); s += 2) {
       frame(s);
       const edge = edgeAt(s);
+      // Survey stations stretch on the bends. Keep the scan and dashes
+      // in travelled metres across chunk boundaries and the finish runout.
+      const roadV = side ? 0 : (s < 0 ? s : roadDistance(s) + Math.max(0, s - stageLength)) / 5;
       const spread = side && 0.47 + 0.53 * clamp((s - 770) / 120, 0, 1);
       const dip = side && 0.065 * Math.cos(s / 41);
       const ring = side && roundabout(s);
@@ -1496,7 +1504,7 @@ function* segment(n) {
         pos.push(tmp.x, tmp.y, tmp.z);
         // Match the nine-metre terrain projection across the verge seam.
         if (side) uv.push(tmp.x / 9, tmp.z / 9);
-        else uv.push(strip[j] / 5, s / 5);
+        else uv.push(strip[j] / 5, roadV);
         if (!side) {
           coordinates.push(x, s);
           paintCoordinates(writing, s, x);
