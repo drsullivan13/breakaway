@@ -2198,15 +2198,19 @@ export function race(saved, start = "rolling") {
         r.windLean += (targetLean - r.windLean) * (1 - decay);
         if (Math.abs(r.windLean) < 1e-7) r.windLean = 0;
       }
-      const curve = me ? ridingBend(r.s, r.x) : 0;
-      const sideLoad = curve * v * v + crossLoad;
+      // Share a single midpoint curvature sample between the direct
+      // steering frame and the arc length travelled along the road.
+      const mid = surveyIndex(r.s + 0.5 * dt * v);
+      const midCell = Math.floor(mid);
+      const bend = interpolate(bends, midCell, mid - midCell);
       const startX = r.x, prior = r.crossSpeed;
       let x, sideways, stepping = false;
       const freeSteer = manual && state.direct && state.lineTarget === null;
       if (freeSteer) {
         x = steerBike(
           r, intent, held, Math.max(-lateral, low), Math.min(lateral, high),
-          traction, curve, crossLoad, state.braking, dt, contact, lateral,
+          traction, laneBend(bend, startX + 0.5 * dt * prior), crossLoad,
+          state.braking, dt, contact, lateral,
         );
         vergeContact(state, x, lateral, intent, v, contact.edgeSpeed);
         if (state.vergeSide) {
@@ -2221,7 +2225,7 @@ export function race(saved, start = "rolling") {
           Math.max(-lateral, low),
           Math.min(lateral, high),
           traction,
-          sideLoad,
+          ridingBend(r.s, r.x) * v * v + crossLoad,
           state.braking,
           dt,
           contact,
@@ -2255,7 +2259,7 @@ export function race(saved, start = "rolling") {
       }
       // Use the actual displacement after traffic and shoulder limits.
       sideways = (x - r.x) / Math.max(dt, 0.0001);
-      const scale = travelScale(r.s + 0.5 * dt * v, (r.x + x) * 0.5);
+      const scale = travelScaleAt(midCell, bend, (startX + x) * 0.5);
       // Each line gains the same elevation between two route stations.
       // Project gravity onto the tyre path, including lateral travel.
       const lateralFraction = sideways && v > 0 ? sideways / v : 0;
@@ -2559,7 +2563,9 @@ export const roadSlope = (s) => sample(pitches, s),
   roadBend = (s) => sample(bends, s);
 
 export function ridingBend(s, x) {
-  const k = roadBend(s);
+  return laneBend(roadBend(s), x);
+}
+function laneBend(k, x) {
   return k / clamp(1 + x * k, 0.82, 1.18);
 }
 
@@ -2621,10 +2627,13 @@ export function arcScale(s, x) {
 }
 function travelScale(s, x) {
   const f = surveyIndex(s), i = Math.floor(f);
+  return travelScaleAt(i, interpolate(bends, i, f - i), x);
+}
+function travelScaleAt(i, bend, x) {
   // The staging grid extends behind station zero at unit scale. Keep
   // that spacing over the shortened first cell as the bunch crosses.
   const scale = i ? (roadDistances[i + 1] - roadDistances[i]) / 5 : 1;
-  return scale * clamp(1 + x * interpolate(bends, i, f - i), 0.82, 1.18);
+  return scale * clamp(1 + x * bend, 0.82, 1.18);
 }
 
 export function manualBraking(r) {

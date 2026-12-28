@@ -244,3 +244,25 @@ for (const steer of [-1, 1]) {
   for (let i = 0; i < 6; i++) sim.tick(1 / 60);
   assert.equal(p.coastSide, steer);
 }
+
+// All changes in this replay land on quarter seconds. Keep other riders
+// out of the comparison so wheel contact cannot alter the chosen line.
+function soloLine(hz) {
+  const r = descentPractice(race());
+  r.group.splice(0, r.group.length, r.p);
+  const line = [];
+  for (let i = 0; i < 246; i += 6) {
+    r.steer = hairpinKeys[i] ?? r.steer;
+    r.brake = hairpinBrake[i] ?? r.brake;
+    for (let j = 0; j < hz / 4; j++) r.tick(1 / hz);
+    line.push(r.p.x);
+    assert.equal(r.vergeSide, 0);
+  }
+  return line;
+}
+const referenceLine = soloLine(480);
+for (const hz of [24, 48, 60, 72, 120, 144]) {
+  const line = soloLine(hz);
+  const error = Math.max(...line.map((x, i) => Math.abs(x - referenceLine[i])));
+  assert(error < (hz < 48 ? 0.055 : hz < 120 ? 0.035 : 0.011), hz + " Hz drift " + error);
+}

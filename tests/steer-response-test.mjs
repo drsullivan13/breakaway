@@ -222,3 +222,30 @@ for (const hz of [12, 30, 48, 60, 120, 144]) {
   }
 }
 console.log("Direct key release and thumb lift match, including between-frame taps");
+
+// With no obstacles or road curvature the lateral speed obeys
+// dv/dt = drive - damping * v while held, then stays constant.
+// Compare a quarter-second correction and 750 ms coast to that solution.
+let maxSpeedError = 0, maxLineError = 0;
+for (const hz of [8, 24, 48, 60, 72, 120, 144, 240]) {
+  const dt = 1 / hz;
+  for (const v of [6, 12, 22]) {
+    for (const steer of [0.15, 0.35, 0.7, 1]) {
+      const bike = { x: 0, v, bank: 0, crossSpeed: 0 };
+      const contact = {};
+      const damping = 2.5 * Math.sqrt(steer);
+      const terminal = 4.5 * steer / damping;
+      const speed = terminal * (1 - Math.exp(-damping * 0.25));
+      const line = 0.25 * terminal - speed / damping + 0.75 * speed;
+      for (let i = 0; i < hz; i++) {
+        const held = i < hz / 4;
+        bike.x = steerBike(bike, held ? steer : 0, held ? dt : 0,
+          -5, 5, 1, 0, 0, 0, dt, contact, 5);
+      }
+      maxSpeedError = Math.max(maxSpeedError, Math.abs(bike.crossSpeed - speed));
+      maxLineError = Math.max(maxLineError, Math.abs(bike.x - line));
+    }
+  }
+}
+assert(maxSpeedError < 0.00003 && maxLineError < 0.00001);
+console.log("Manual correction and coast", { maxSpeedError, maxLineError });

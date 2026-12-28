@@ -189,7 +189,10 @@ export function steerBike(r, steer, held, low, high, grip, curve, wind, brake, d
     const outward = curve * Math.max(0, speed * speed - across * across);
     let command = 0;
     if (active) {
-      let request = Math.min(limit, drive - damping * across);
+      // Evaluate damping at the midpoint of the lateral speed change.
+      // Solve the linear response directly, then apply grip and clearance.
+      const mid = across + 0.5 * h * outward;
+      let request = Math.min(limit, (drive - damping * mid) / (1 + 0.5 * h * Math.abs(damping)));
       if (constrained) {
         // Project the shoulder over the 0.2 s roll response. Preserve
         // the force opposing road curvature, but never add steering.
