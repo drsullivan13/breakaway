@@ -13,26 +13,40 @@ for (const hz of [120, 60, 30, 15, 10, 5, 4, 3, 2]) {
   const dt = 1 / hz;
   for (const rate of [1, 4, 12, 30]) {
     const simulated = simulationSeconds(dt, dt, rate);
-    assert.equal(simulated, Math.min(7.5, dt * rate));
+    const recovery = rate === 1 && dt > 0.25 ? 0.16 * dt : 0;
+    assert.equal(simulated, Math.min(7.5, dt * rate) + recovery);
     const steps = Math.ceil(simulated / 0.1);
     assert(steps <= 75 && simulated / steps <= 0.1);
   }
 }
 assert.equal(simulationSeconds(0.6, 1 / 60, 1), 0.25);
-assert.equal(simulationSeconds(0.6, 0.6, 1), 0.6);
+assert.equal(simulationSeconds(0.6, 0.6, 1), 0.696);
 assert.equal(simulationSeconds(0.9, 0.6, 1), 0.75);
 assert.equal(simulationSeconds(2, 0.5, 1), 0.25);
 assert.equal(simulationSeconds(0.5, 2, 1), 0.25);
-assert.equal(simulationSeconds(1 / 60, 0.6, 1), 1 / 60);
+assert.equal(simulationSeconds(1 / 60, 0.6, 1), 1 / 60 + 0.16 / 60);
 
 clock.reset();
 assert.equal(clock.advance(0.5, 1), 0.25);
 clock.advance(0.016, 1);
-assert.equal(clock.advance(0.5, 1), 0.5);
+assert.equal(clock.advance(0.5, 1), 0.58);
 clock.reset();
 assert.equal(clock.advance(0.5, 1), 0.25);
 for (let i = 0; i < 4; i++) clock.advance(0.016, 1);
 assert.equal(clock.advance(0.5, 1), 0.25);
+
+// At 22 km/h the road must advance 6.11 metres per second even with
+// a recurring 350 ms render stall. A reset cancels any remaining lag.
+clock.reset();
+let metres = 0;
+for (let i = 0; i < 10; i++) {
+  metres += clock.advance(0.35, 1) * 22 / 3.6;
+  for (let j = 0; j < 39; j++) metres += clock.advance(1 / 60, 1) * 22 / 3.6;
+}
+assert(Math.abs(metres - 220 / 3.6) < 0.01);
+clock.advance(0.6, 1);
+clock.reset();
+assert.equal(clock.advance(1 / 60, 1), 1 / 60);
 
 for (const soft of [true, false]) {
   const budget = resolutionBudget(soft, false);

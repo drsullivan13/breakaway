@@ -5,6 +5,7 @@ import { roadProfiles, tracks, spacing } from "./road-profiles.js";
 import { loadStage } from "./stage-route.js";
 import {
   rideLine,
+  steerBike,
   rollToward,
   meanPressure,
   squeeze,
@@ -97,6 +98,14 @@ function lineLimit(s) {
   const f = surveyIndex(s);
   return lineLimitAt(f, Math.floor(f));
 }
+// On a descent, gravity can cover steady drag even while the next
+// wheel accelerates away. Match its effort and ease off as the gap closes.
+function downhillEffort(wheel, speed, excess, ceiling) {
+  if (excess <= 0 || speed >= 19) return 0;
+  const demand = (wheel.watts || 0) + 42 * excess + 150 * (wheel.v - speed);
+  return clamp(demand, 0, ceiling) * Math.min(1, excess);
+}
+
 // Cost is in metres of extra chase. Score the shelter at following
 // distance, so an open wheel further ahead can beat one against the verge.
 function edgeCost(q, offset, limit) {
@@ -144,7 +153,7 @@ const profiles =
     roundabout,
     bendSpeedSquared,
   });
-const { pitches, bends, windHead, windSide, tightTurn, bendProfiles, descentLines } =
+const { roadDistances, pitches, bends, windHead, windSide, tightTurn, bendProfiles, descentLines } =
   profiles;
 export const finishStage = { road, widths, profiles, module: stage.module };
 export const roadGrip = (weather) =>
@@ -306,7 +315,7 @@ export function race(saved, start = "rolling") {
     reserveForecast: () => reserveForecast(p),
     surfaceCost() {
       const rolling = rollingResistance(state.weather, p.x);
-      const slope = grade(p.s) / arcScale(p.s, p.x);
+      const slope = grade(p.s) / travelScale(p.s, p.x);
       const normal = (p.mass + 8) * 9.81 * (1 - 0.5 * slope * slope);
       const watts = ((rolling - 0.004) * normal * p.v) / 0.97;
       return { rolling, watts };
@@ -326,6 +335,8 @@ export function race(saved, start = "rolling") {
     brake: false,
     braking: 0,
     steer: 0,
+    direct: false,
+    vergeSide: 0,
     lineTarget: null,
     followId: null,
     climbTurn: null,
@@ -400,6 +411,8 @@ export function race(saved, start = "rolling") {
       timing: Array.from(timing),
       inventory: {
         grid: state.grid,
+        direct: state.direct,
+        vergeSide: state.vergeSide,
         countdown: state.countdown,
         food,
         water,
@@ -678,7 +691,7 @@ export function race(saved, start = "rolling") {
       if (c === "KeyW") return;
     }
 
-    if (c === "Sprint") {
+    if (c === "Sprint" || c === "ArrowUp") {
       state.tuck = false;
       state.followId = null;
       tapRemaining = 0;
@@ -1621,28 +1634,24 @@ export function race(saved, start = "rolling") {
       }
       if (!me) watts = Math.min(watts, 348 + Math.min(1, r.reserve * 10) * 320);
       if (descending) {
-        watts = v > 16 ? 0 : 175;
+        // Drive out of the bend, then settle back into the tuck.
+        watts = v > 16 ? 0 : 175 + 70 * clamp((14 - v) / 3, 0, 1);
         // On a descent use soft braking to keep a safe interval. Pedal
         // through the exit if the rider ahead is opening a gap.
-        if (r.team && tow && !blocking) {
+        if (r.team && tow && !blocking && tow.v > v - 3) {
           const gap = tow.previous - r.s;
           const safe =
             2.7 +
             Math.max(0, v - 8) * 0.14 +
             (cornering ? 2 * (1 - traction) : 0);
-          if (gap < safe + 2 && tow.v > v - 3) {
-            limit = Math.min(limit, Math.max(0, tow.v + (gap - safe) * 0.5));
-            watts = 0;
-          } else if (gap > safe + 3 && v < 19 && tow.v > v - 0.65) {
-            watts = Math.min(
-              320,
-              (gap - safe) * 31 + Math.max(0, tow.v - v) * 75,
-            );
-          }
+          const excess = gap - safe;
+          if (excess < 2)
+            limit = Math.min(limit, Math.max(0, tow.v + excess * 0.5));
+          watts = downhillEffort(tow, v, excess, 320);
         }
       }
       let factor = 1;
-      let held = dt;
+      let held = dt, intent = 0;
       if (me) {
         // Give even a one-frame tap enough time to start a line change on
         // high-refresh displays. Count simulated time so speed-up stays bounded.
@@ -1653,7 +1662,7 @@ export function race(saved, start = "rolling") {
         const dragging = state.lineTarget !== null;
         if (dragging || state.brake || state.followId !== null)
           tapRemaining = 0;
-        const intent =
+        intent =
           state.steer || (tapRemaining > 0.0001 ? tapDirection : 0);
         if (!dragging && !state.steer) held = Math.min(dt, tapRemaining);
         tapRemaining = Math.max(0, tapRemaining - dt);
@@ -1733,6 +1742,7 @@ export function race(saved, start = "rolling") {
           } else {
             // The selected wattage stays a ceiling. No speed or position snaps.
             const air = 0.5 * density * area * (1 - draft);
+            const ceiling = watts;
             watts = follow(
               v,
               r.mass,
@@ -1744,6 +1754,8 @@ export function race(saved, start = "rolling") {
               airDelta,
               rolling,
             );
+            if (g < -0.035)
+              watts = Math.max(watts, downhillEffort(q, v, gap - 2.8, ceiling));
             target = q.x + (slope ? wake(gap, slope) : 0);
             limit = Math.min(limit, Math.max(0, q.v + (gap - 2.55) * 0.6));
           }
@@ -2159,10 +2171,25 @@ export function race(saved, start = "rolling") {
         r.windLean += (targetLean - r.windLean) * (1 - decay);
         if (Math.abs(r.windLean) < 1e-7) r.windLean = 0;
       }
-      const sideLoad = me ? ridingBend(r.s, r.x) * v * v + crossLoad : 0;
+      const curve = me ? ridingBend(r.s, r.x) : 0;
+      const sideLoad = curve * v * v + crossLoad;
       const prior = r.crossSpeed;
       let x, sideways;
-      if (manual) {
+      const freeSteer = manual && state.direct && state.lineTarget === null;
+      if (freeSteer) {
+        x = steerBike(
+          r, intent, held, Math.max(-lateral, low), Math.min(lateral, high),
+          traction, curve, crossLoad, state.braking, dt, contact,
+        );
+        // A widening shoulder must not restart a bike that hit the edge.
+        if (intent * state.vergeSide < 0) state.vergeSide = 0;
+        if (Math.abs(x) >= lateral - 0.001 && intent * x >= 0)
+          state.vergeSide = Math.sign(x);
+        if (state.vergeSide) {
+          limit = 0;
+          watts = 0;
+        }
+      } else if (manual) {
         x = rideLine(
           r,
           r.x + delta,
@@ -2199,9 +2226,10 @@ export function race(saved, start = "rolling") {
         );
         rollToward(r, targetBank, dt, frequency, decay);
       }
+      if (me && !freeSteer) state.vergeSide = 0;
       // Use the actual displacement after traffic and shoulder limits.
       sideways = (x - r.x) / Math.max(dt, 0.0001);
-      const scale = arcScale(r.s + 0.5 * dt * v, (r.x + x) * 0.5);
+      const scale = travelScale(r.s + 0.5 * dt * v, (r.x + x) * 0.5);
       // Each line gains the same elevation between two route stations.
       // Project gravity onto the tyre path, including lateral travel.
       const forward =
@@ -2211,8 +2239,9 @@ export function race(saved, start = "rolling") {
       r.draft = draft;
       // A gap to the next wheel can open before this rider clears the
       // apex. Keep the inside pedal up even if the pacer asks for power.
-      const turnLoad =
-        v > 1.5 && (g < 0.01 || tightTurn[station] || cornering)
+      const turnLoad = freeSteer
+        ? Math.tan(r.bank) * 9.81 / Math.max(v * v, 1)
+        : v > 1.5 && (g < 0.01 || tightTurn[station] || cornering)
           ? pedalTurn(r, traction)
           : 0;
       if (
@@ -2309,6 +2338,7 @@ export function race(saved, start = "rolling") {
         airDelta,
         rolling,
       );
+      if (me && state.vergeSide && r.v < 0.5) r.v = 0;
       // A wheel moving onto our path may be on a wider arc. Compare
       // actual station advances after steering, including both arc lengths.
       let travelSpeed = (v + r.v) * 0.5;
@@ -2462,6 +2492,7 @@ export function race(saved, start = "rolling") {
     action,
     tick,
     checkpoint,
+    stationAfter,
     riderById: (id) => byId[id],
   });
 }
@@ -2517,8 +2548,30 @@ function pedalTurn(r, traction) {
   return here;
 }
 
+export function roadDistance(s) {
+  return s >= length ? roadDistances.at(-1) : sample(roadDistances, s);
+}
+export function stationAfter(s, metres) {
+  const target = roadDistance(s) + metres;
+  let lo = 0, hi = roadDistances.length - 1;
+  if (target >= roadDistances[hi]) return length;
+  if (target <= 0) return 0;
+  while (hi - lo > 1) {
+    const mid = (hi + lo) >>> 1;
+    if (roadDistances[mid] <= target) lo = mid;
+    else hi = mid;
+  }
+  return 5 * (lo + (target - roadDistances[lo]) / (roadDistances[hi] - roadDistances[lo]));
+}
 export function arcScale(s, x) {
   return clamp(1 + x * roadBend(s), 0.82, 1.18);
+}
+function travelScale(s, x) {
+  const f = surveyIndex(s), i = Math.floor(f);
+  // The staging grid extends behind station zero at unit scale. Keep
+  // that spacing over the shortened first cell as the bunch crosses.
+  const scale = i ? (roadDistances[i + 1] - roadDistances[i]) / 5 : 1;
+  return scale * clamp(1 + x * interpolate(bends, i, f - i), 0.82, 1.18);
 }
 
 export function bendLimit(s, x) {

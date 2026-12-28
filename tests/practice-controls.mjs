@@ -50,6 +50,12 @@ try {
   assert.equal(await page.locator("#continue").count(), 0);
   await page.screenshot({ path: path + "-menu.jpg" });
   await page.tap("#start");
+  if (drill === "descent") {
+    await page.waitForSelector("#start-signal");
+    assert.equal(await page.locator('[data-code="KeyW"].active').count(), 0);
+    await page.tap('[data-code="KeyW"]');
+    await page.waitForSelector('[data-code="KeyW"].active');
+  }
   await page.waitForFunction(() =>
     document.querySelector("#numbers").innerText.includes("m left"),
   );

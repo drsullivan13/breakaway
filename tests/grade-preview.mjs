@@ -84,7 +84,7 @@ try {
   // A failed module also enables Start for a reload. Verify the real action
   // and the drill-specific SVG before any expensive WebGL setup.
   for (const [drill, button, elevation] of [
-    ["descent", "Ride descent", /loss\s*18\s*m/],
+    ["descent", "Ride descent", /loss\s*24\s*m/],
     ["wind", "Ride crosswind", /gain\s*17\s*m/],
     ["finish", "Ride final 300 m", /gain\s*26\s*m/],
   ]) {

@@ -22,6 +22,7 @@ try {
         { descentPractice } = await import("../descent-practice.js"),
         { create } = await import("../engine.js");
       const r = descentPractice(race());
+      r.action("KeyW");
       r.weather = mode === "performance" ? 1 : 0;
       r.camera = "track";
       for (let i = 0; i < 1200 && r.p.s < 16737; i++) r.tick(0.025);

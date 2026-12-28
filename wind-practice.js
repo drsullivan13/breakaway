@@ -4,7 +4,7 @@ export const windStart = 14490;
 export function windPractice(r, wind = 1) {
   r.wind = wind;
   r.practiceStart = windStart;
-  r.practiceEnd = windStart + 300;
+  r.practiceEnd = r.stationAfter(windStart, 300);
   r.power = 385;
   const front = [8, 9, 10, 11, 0, 1, 2];
   practiceOrder(r.group, front);

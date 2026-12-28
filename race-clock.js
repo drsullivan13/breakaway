@@ -2,16 +2,24 @@
 // that regularly needs several physics steps per frame. A single short
 // interval between two slow frames is common with buffered presentation.
 export function raceClock() {
-  let recent = 0;
+  let recent = 0, lag = 0;
   function reset() {
-    recent = 0;
+    recent = lag = 0;
   }
   function advance(elapsed, rate) {
     const sustained = recent >= 0.125 && elapsed <= 1;
     recent = elapsed > 1 ? 0 : Math.max(elapsed, recent * 0.5);
-    // No outstanding debt. At 30x the original limit of 75 steps still applies.
-    const seconds = Math.max(0.001, Math.min(sustained ? 0.75 : 0.25, elapsed));
-    return Math.min(7.5, seconds * rate);
+    const limit = sustained ? 0.75 : 0.25;
+    const seconds = Math.max(0.001, Math.min(limit, elapsed));
+    // Recover ordinary rendering stalls at 1× without replaying a pause
+    // or charging a fast-forward interval to the next steering input.
+    if (rate !== 1 || elapsed > 1) {
+      lag = 0;
+      return Math.min(7.5, seconds * rate);
+    }
+    const extra = Math.min(lag, seconds * 0.16, limit - seconds);
+    lag = Math.min(0.5, lag - extra + Math.max(0, elapsed - seconds));
+    return seconds + extra;
   }
   return { advance, reset };
 }

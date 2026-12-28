@@ -3,24 +3,29 @@ export const descentStart = 16615;
 
 export function descentPractice(r) {
   r.practiceStart = descentStart;
-  r.practiceEnd = descentStart + 300;
-  r.power = 210;
-  r.tuck = true;
-  r.followId = 13;
+  r.practiceEnd = r.stationAfter(descentStart, 300);
+  r.power = 300;
+  r.tuck = false;
+  r.direct = true;
+  r.followId = null;
+  // Rolling entry to the braking zone, with less speed on slick roads.
+  const entrySpeed = r.weather === 2 ? 13 : r.weather === 1 ? 15 : 16.5;
   const front = [8, 9, 10, 11, 12, 13, 14, 0];
   practiceOrder(r.group, front);
   // The right wheel starts 30 cm ahead in each pair.
   for (let i = 0; i < r.group.length; i += 2) {
     const left = r.group[i],
       right = r.group[i + 1];
-    right.s = descentStart + 12 - 2 * i;
+    // Leave a clear runway for acceleration and a correction on either side.
+    right.s = descentStart + 12 - 2 * i + (i < 6 ? 1 : i > 6 ? -4 : 0);
     left.s = right.s - 0.3;
     left.x = -0.65;
     right.x = 0.65;
-    left.v = right.v = 14;
+    left.v = right.v = entrySpeed;
     r.group[i] = right;
     r.group[i + 1] = left;
   }
+  r.group[7].s = descentStart - 4;
   r.p.watts = r.power;
   r.rank = 7;
   return timedPractice(r);

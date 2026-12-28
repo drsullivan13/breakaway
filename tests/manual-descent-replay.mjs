@@ -1,0 +1,26 @@
+import { race, recordReplay } from "./replay.mjs";
+import { descentPractice } from "../descent-practice.js";
+import { hairpinKeys } from "./descent-scenario.mjs";
+
+const r = descentPractice(race());
+const start = 108;
+for (let i = 0; i < start; i++) {
+  r.steer = hairpinKeys[i] ?? r.steer;
+  for (let j = 0; j < 2; j++) r.tick(1 / 48);
+}
+const steering = { 0: r.steer };
+for (const [frame, direction] of Object.entries(hairpinKeys))
+  if (frame >= start) steering[frame - start] = direction;
+
+await recordReplay({
+  shots: [{ saved: r.checkpoint(), camera: "chase", steering }],
+  dir: "../scratch/verified-steer",
+  viewport: { width: 1024, height: 576 },
+  mode: "performance",
+  fps: 24,
+  frames: 216,
+  steps: 2,
+  preload: true,
+  filter: "pad=ceil(iw/2)*2:ceil(ih/2)*2",
+  output: "../Breakaway-Steer-Peyragudes.mp4",
+});

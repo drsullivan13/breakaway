@@ -149,8 +149,8 @@ try {
   await step();
   await step();
   assert(await show());
-  // Button adds 10 W immediately and 130 W/s for two 250 ms frames.
-  assert.equal(await watts(), beforeButton + 75);
+  // Button adds 10 W immediately and 360 W/s for two 250 ms frames.
+  assert.equal(await watts(), Math.min(720, beforeButton + 190));
   assert.match(await page.locator("#meters").innerText(), /Set /);
   fs.mkdirSync("../scratch", { recursive: true });
   await checkGuide();

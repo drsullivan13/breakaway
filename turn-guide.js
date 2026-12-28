@@ -6,6 +6,8 @@ import {
   length,
   roadBend,
   roadGrip,
+  roadDistance,
+  stationAfter,
   roundabout,
 } from "./race.js";
 
@@ -53,24 +55,25 @@ for (let s = 5; s < length; s += 5) {
 finish();
 
 // Pure lookup so a jump in race time, a saved game or a change of weather
-// never replays a stale warning. Distances are in stage metres.
+// never replays a stale warning. Use the rendered road for approach distances.
 export function turnGuide(r) {
   const { s, x, v, finish } = r.p;
   if (finish || r.rear) return null;
+  const here = roadDistance(s);
   let lo = 0,
     hi = corners.length;
   while (lo < hi) {
     const mid = (lo + hi) >>> 1;
-    if (corners[mid].apex + 4 < s) lo = mid + 1;
+    if (roadDistance(corners[mid].apex) + 4 < here) lo = mid + 1;
     else hi = mid;
   }
   const bend = corners[lo];
   if (!bend || bend.apex > r.practiceEnd) return null;
-  const distance = bend.apex - s;
+  const distance = roadDistance(bend.apex) - here;
   if (distance > 150) return null;
   const grip = roadGrip(r.weather),
     target = grip * bendLimit(bend.apex, x);
-  const preview = Math.min(bend.apex, s + v * 1.2);
+  const preview = Math.min(bend.apex, stationAfter(s, v * 1.2));
   const phase =
     distance <= 4
       ? "Apex"

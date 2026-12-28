@@ -131,3 +131,45 @@ export function rideLine(r, target, held, low, high, grip, load, braking, dt, co
   r.crossSpeed = lateral;
   return x;
 }
+
+// Positive steer points right. In road coordinates a straight-running bike
+// picks up outward velocity as the road turns underneath it. Only the bars
+// generate a cornering force. At the verge the rider must turn back in.
+export function steerBike(r, steer, held, low, high, grip, curve, wind, brake, dt, contact) {
+  const speed = r.v;
+  const tyre = 7.8 * grip * grip;
+  const braking = Math.min(tyre, 0.8 * brake);
+  const room = Math.sqrt(tyre * tyre - braking * braking);
+  // A held key should sustain a lean through a hairpin. Ease the
+  // steering as the bike moves across the lane in the requested direction.
+  const force = Math.min(room, 4.5 * grip * grip, speed * 1.3);
+  let impulse = 0;
+  const max = speed * 0.38;
+  let across = r.crossSpeed;
+  let x = r.x;
+  for (let t = 0; t < dt;) {
+    const active = t < held;
+    const h = Math.min(1 / 120, dt - t, active ? held - t : Infinity);
+    const command = active && steer
+      ? steer * Math.max(0, Math.min(room, force - 2.5 * steer * across))
+      : 0;
+    impulse += command * h;
+    const outward = curve * Math.max(0, speed * speed - across * across);
+    const next = Math.max(-max, Math.min(max, across + (outward + command) * h));
+    x += (across + next) * h * 0.5;
+    across = next;
+    if (x <= low) {
+      x = low;
+      across = Math.max(0, across);
+    }
+    if (x >= high) {
+      x = high;
+      across = Math.min(0, across);
+    }
+    rollToward(r, -Math.atan(command / 9.81), h, 10, Math.exp(-10 * h));
+    t += h;
+  }
+  r.crossSpeed = across;
+  contact.sideLoad = wind - impulse / Math.max(dt, 0.0001);
+  return x;
+}

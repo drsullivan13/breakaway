@@ -1662,6 +1662,14 @@ function* segment(n) {
         shape("bar", white, x + side * 0.81, 0.43, 0, 0.095, 0.94, 0.095);
         shape("bar", 0xc22514, x + side * 0.81, 0.75, 0, 0.098, 0.15, 0.098);
       }
+      // Red-banded mountain delineators give the exposed downhill edge
+      // a regular scale between the lamps at Peyragudes.
+      if (town && s >= 16608 && s < 17040 && s % 12 === 0 &&
+          slope < -0.12 && !(side === 1 && s % 36 === 0)) {
+        const post = side * (edge + 0.29);
+        shape("bar", white, post, 0.44, 0, 0.11, 1.12, 0.11);
+        shape("bar", 0xc22514, post, 0.79, 0, 0.115, 0.19, 0.115);
+      }
       // Low hedgerows behind the left rail along the exposed cutting.
       if (side === -1 && s >= 510 && s < 810) {
         const brush = 0.5 + 0.5 * Math.sin(s * 0.073);
@@ -2201,8 +2209,12 @@ export async function create(mode = "auto", initial = 0, progress) {
       pz = roadZ - p.x * sin;
     const playerSlot = p.id * 4;
     sampleRoadPose(poses, playerSlot, s, p.x, roadX, roadZ);
-    const wanted = poses[playerSlot + 3];
-    const playerCurve = rollBend(s, p.x, p.v, p.id);
+    const direct = race.direct && race.followId === null &&
+      race.bridgeId === null && race.lineTarget === null;
+    // Follow the bike's heading into the corner, with limited lateral swing.
+    const wanted = poses[playerSlot + 3] +
+      (direct ? clamp(-Math.atan2(p.crossSpeed, Math.max(3, p.v)), -0.16, 0.16) : 0);
+    const playerCurve = direct ? 0 : rollBend(s, p.x, p.v, p.id);
     const lean = Math.atan(playerCurve * p.v * p.v / 9.81);
     // Stronger near-road parallax at normal climbing and bunch speeds.
     const speed = clamp(p.v / (10 + p.v) * 1.4, 0, 1);
@@ -2212,8 +2224,15 @@ export async function create(mode = "auto", initial = 0, progress) {
     const smooth = yaw === null ? 1 : 1 - Math.exp(-dt * 5);
     close += ((race.camera === "shoulder" ? 1 : 0) - close) * smooth;
     wide += ((race.camera === "pack" ? 1 : 0) - wide) * smooth;
+    // Lower the lens as the bike gathers speed. Widen the view in tandem
+    // so the rear tyre stays in frame and the road sweeps past at the edges.
+    const portrait = cam.aspect < 1;
+    const chase = (race.camera === "track" || rear || reduced.matches)
+      ? 0 : 1 - close - wide;
+    const rush = chase * clamp(p.v / 7, 0, 1);
     fov +=
-      ((cam.aspect < 1 ? 70 : 54) + speed * (cam.aspect < 1 ? 7 : 12) + wide * 4 - fov) *
+      ((portrait ? 70 : 54) + speed * (portrait ? 7 : 12) +
+        wide * 4 + rush * (portrait ? 6 : 10) - fov) *
       (1 - Math.exp(-dt * 4));
     if (Math.abs(cam.fov - fov) > 0.04) {
       cam.fov = fov;
@@ -2222,10 +2241,10 @@ export async function create(mode = "auto", initial = 0, progress) {
     yaw = chaseHeading(yaw, wanted, dt);
     const yawSin = Math.sin(yaw), yawCos = Math.cos(yaw);
     alignRoadPose(base, poses, playerSlot, s, 0, slope);
-    const portrait = cam.aspect < 1;
     const back =
       (portrait ? 3.86 : 3.27) - close * (portrait ? 0.89 : 0.82) + wide * 1.25 -
-      speed * (1 - close - wide) * (portrait ? 0.3 : 0.52);
+      speed * (1 - close - wide) * (portrait ? 0.3 : 0.52) -
+      rush * (portrait ? 0.38 : 0.49);
     const blocked = close > 0.01 ? shoulderClearance(p, riders) : 0;
     pressure +=
       (blocked - pressure) * (1 - Math.exp(-dt * (blocked > pressure ? 9 : 3)));
@@ -2242,6 +2261,7 @@ export async function create(mode = "auto", initial = 0, progress) {
         tmp.set(
           yawSin * back + yawCos * offset,
           height -
+            rush * (portrait ? 0.29 : 0.42) -
             slope * back -
             (0.32 - 0.09 * close + 0.22 * (1 - close - wide)) * speed +
             0.004 * (p.drive ?? 1) * Math.sin(p.phase * 2),
@@ -2251,7 +2271,7 @@ export async function create(mode = "auto", initial = 0, progress) {
     cam.rotation.set(
       Math.atan(slope) -
         (cam.aspect < 1 ? 0.284 : 0.156) +
-        0.069 * speed -
+        0.069 * speed + rush * (portrait ? 0.024 : 0.045) -
         wide * 0.089 -
         close * (portrait ? -0.023 : 0.031) -
         close * pressure * 0.065,

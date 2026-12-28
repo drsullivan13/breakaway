@@ -37,6 +37,7 @@ Run commands from the project root after `npm ci`. Node 22.12 or newer is recomm
 | `node tests/checkpoint-order-test.mjs` | Verify saved field order, tied wheels, helper identities and identical simulation after Continue |
 | `node tests/autosave-test.mjs` | Check timer and idle scheduling, cancellation, interrupted starts, cached pages and snapshot reuse |
 | `node tests/checkpoint-controls.mjs` | Check quota recovery and protect another tab’s save during exit |
+| `node tests/manual-descent-replay.mjs` | Render nine seconds at 1× with the same keyboard inputs as the 3D distance regression test. Requires Chromium, the local server and FFmpeg. |
 | `node tests/desktop-controls.mjs` | Desktop steering, effort and sprint in Chromium |
 | `node tests/line-controls.mjs --wind` | Exercise touch effort, braking and steering with a crosswind at fixed 250 ms intervals |
 | `node tests/clock-controls.mjs` | Replay slow frames, pause, resume and time acceleration with rendering disabled |

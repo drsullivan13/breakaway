@@ -7,7 +7,7 @@ const drills = {
   descent: {
     start: descentStart,
     name: "Descent",
-    route: "Hold the wheel through the bends.",
+    route: "Steer through the hairpin. W or ↑ to accelerate.",
     button: "Ride descent",
   },
   wind: {
@@ -26,7 +26,7 @@ const drills = {
 
 export function practiceMenu($, drill) {
   const { start, name, route, button } = drills[drill];
-  const { gain, svg } = practiceOverview(start);
+  const { gain, svg } = practiceOverview(start, drill !== "finish");
   document.title = "Breakaway · " + name + " practice";
   $(".kicker").innerHTML =
     `<i></i> ${name.toUpperCase()} PRACTICE <em></em> STAGE 17`;

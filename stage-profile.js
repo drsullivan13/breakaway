@@ -1,4 +1,4 @@
-import { at, clamp, length } from "./race.js";
+import { at, clamp, length, roadDistance, stationAfter } from "./race.js";
 
 export const landmarks = [
   [15000, "Peyragudes", true],
@@ -15,7 +15,9 @@ export const summitName = (metres) => summits.get(metres);
 // final kilometre and throughout short practice runs.
 export function finalDistance(r) {
   if (r.practiceEnd == null && r.p.s < length - 1000) return "";
-  return Math.max(0, Math.ceil((r.practiceEnd ?? length) - r.p.s)) + " m";
+  const remaining = r.practiceEnd == null ? length - r.p.s
+    : roadDistance(r.practiceEnd) - roadDistance(r.p.s);
+  return Math.max(0, Math.ceil(remaining - 1e-8)) + " m";
 }
 
 export function stageOverview() {
@@ -32,14 +34,15 @@ export function stageOverview() {
   return overview(points, labels);
 }
 
-export function practiceOverview(start) {
+export function practiceOverview(start, measured = false) {
+  const sample = (d) => at(measured ? stationAfter(start, d) : start + d);
   const first = at(start);
-  const gain = at(start + 300) - first;
+  const gain = sample(300) - first;
   const origin = gain < 0 ? 12 : 108;
   let points = "",
     labels = "";
   for (let d = 0; d <= 300; d += 5) {
-    const rise = d === 0 ? 0 : d === 300 ? gain : at(start + d) - first;
+    const rise = d === 0 ? 0 : d === 300 ? gain : sample(d) - first;
     const x = d * 2,
       y = origin - (96 * rise) / (Math.abs(gain) || 1);
     points += " " + x + "," + y;

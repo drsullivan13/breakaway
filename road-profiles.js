@@ -3,11 +3,11 @@
 export const tracks = 6,
   spacing = 2.68 / tracks;
 
-function brakeApproach(profile, allowance) {
+function brakeApproach(profile, allowance, distances) {
   for (let i = profile.length - 2; i >= 0; i--)
     profile[i] = Math.min(
       profile[i],
-      Math.sqrt(profile[i + 1] ** 2 + allowance),
+      Math.sqrt(profile[i + 1] ** 2 + allowance * Math.min(1, (distances[i + 1] - distances[i]) / 5)),
     );
 }
 
@@ -51,6 +51,7 @@ export function roadProfiles({
   bendSpeedSquared,
 }) {
   const count = length / 5 + 1;
+  const roadDistances = new Float64Array(count);
   const pitches = new Float32Array(count),
     bends = new Float32Array(count),
     windHead = new Float32Array(count),
@@ -78,6 +79,11 @@ export function roadProfiles({
     const s = i * 5;
     if (s < length) read(ahead, s + 5);
     else Object.assign(ahead, here);
+    // Route stations pin official summit distances. Measure the actual
+    // 3D centreline once for tyre travel, braking and distance readouts.
+    if (i) roadDistances[i] = roadDistances[i - 1] + Math.hypot(
+      here.x - behind.x, here.z - behind.z, here.height - behind.height,
+    );
     const run = Math.hypot(ahead.x - behind.x, ahead.z - behind.z);
     const turn = angle(ahead.yaw - behind.yaw);
     const distance = Math.max(1, run);
@@ -107,7 +113,7 @@ export function roadProfiles({
   // Flag tight turns before smoothing their braking approaches.
   for (let i = 0; i < count; i++)
     if (curve[i] < 13) tightTurn.fill(1, Math.max(0, i - 30), i + 6);
-  brakeApproach(curve, 33);
+  brakeApproach(curve, 33, roadDistances);
 
   // Check the grade and eligibility once per station. Reuse the base
   // array as the last lane after copying the others.
@@ -118,18 +124,21 @@ export function roadProfiles({
     const k = bends[i],
       s = i * 5;
     if (Math.abs(k) < 0.017 || grade(s) > -0.018 || roundabout(s)) continue;
+    // The most compressed hairpins can have under three metres
+    // between stations. Leave at least 3.5 m to settle before the apex.
+    const entry = Math.max(0, i - (roadDistances[i] - roadDistances[i - 1] < 3.5 ? 2 : 1));
     for (let lane = 0; lane < bendProfiles.length; lane++) {
       const profile = bendProfiles[lane];
       const safe = Math.sqrt(
         bendSpeedSquared(k, (lane - tracks) * spacing, 4.45),
       );
-      // Reach corner speed one sample early and hold it through the apex.
-      for (let j = Math.max(0, i - 1); j <= Math.min(i + 1, count - 1); j++)
+      for (let j = entry; j <= Math.min(i + 1, count - 1); j++)
         profile[j] = Math.min(profile[j], safe);
     }
   }
-  for (const profile of bendProfiles) brakeApproach(profile, 27);
+  for (const profile of bendProfiles) brakeApproach(profile, 27, roadDistances);
   return {
+    roadDistances,
     pitches,
     bends,
     windHead,

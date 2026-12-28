@@ -133,18 +133,20 @@ const signal = $("#start-signal");
 function freshRace() {
   const wind = Number($("#wind").value);
   const fresh = practice ? race() : race(null, departure.value);
-  if (crosswind) windPractice(fresh, wind);
-  else if (descending) descentPractice(fresh);
-  else if (practice) sprintPractice(fresh);
-  else fresh.countdown = fresh.grid ? 3 : 0;
   fresh.weather = Number($("#weather").value);
+  if (crosswind) windPractice(fresh, wind);
+  else if (descending) {
+    descentPractice(fresh);
+    fresh.countdown = 3;
+  } else if (practice) sprintPractice(fresh);
+  else fresh.countdown = fresh.grid ? 3 : 0;
   fresh.wind = wind;
   return fresh;
 }
 let lastSignal = -1;
 function starting(dt) {
   if (r.countdown > 0) r.countdown = Math.max(0, r.countdown - dt);
-  const value = r.grid && r.time < 0.8 ? Math.ceil(r.countdown) : -1;
+  const value = (r.grid || descending) && r.time < 0.8 ? Math.ceil(r.countdown) : -1;
   if (value !== lastSignal) {
     lastSignal = value;
     signal.hidden = value < 0;
@@ -152,11 +154,11 @@ function starting(dt) {
       signal.classList.toggle("go", value === 0);
       signal.querySelector("strong").textContent = value || "GO";
       signal.querySelector("span").textContent = value
-        ? "GRID START"
+        ? descending ? "DESCENT" : "GRID START"
         : "DÉPART";
-      signal.querySelector("small").textContent = value
-        ? "Set effort"
-        : "65 km";
+      signal.querySelector("small").textContent = descending
+        ? value ? "Steer left" : "300 m"
+        : value ? "Set effort" : "65 km";
     }
   }
   return r.countdown > 0;
@@ -248,7 +250,7 @@ function showPause() {
   else if (finished) closeResults = results($("#info"), r, report(r, clock));
   else
     $("#info").innerHTML = `
- ${crosswind ? "Keep the yellow dot inside the teal band to get at least 30% draft. Try steering first, then use Wheel to compare." : descending ? "Start tucked behind #14. Steer or brake to release the wheel." : practice ? "Use + and − to adjust effort. Save enough energy to pass before the line." : "On the standing grid, use + and − to set your effort before the countdown ends. The clock starts at GO."} Drag left or right on the road to choose a line. The yellow dot shows your bike and the white ring shows your target. On touchscreens, slide up to raise effort, down to ease off, or pull farther down to brake. With a mouse, drag down to brake. A longer pull applies more pressure. Lift to release the brake and hold your effort setting.<p>Steer <kbd>A D · ← →</kbd></p><p>Adjust effort <kbd>W S · ↑ ↓</kbd></p><p>Sprint <kbd>Hold Shift</kbd></p><p>Light brake <kbd>X</kbd></p><p>Full brake <kbd>Space</kbd></p><p>Follow or release a wheel <kbd>Q</kbd></p><p>Bridge or cancel a chase <kbd>E</kbd></p><p>Aero tuck · 220 W cap <kbd>T</kbd></p><p>Drink / Eat gel <kbd>H / F</kbd></p><p>Call or release pacer <kbd>R</kbd></p><p>Request or cancel supplies <kbd>B</kbd></p><p>Team radio <kbd>G</kbd></p><p>Pause <kbd>Esc</kbd></p>
+ ${crosswind ? "Keep the yellow dot inside the teal band to get at least 30% draft. Try steering first, then use Wheel to compare." : descending ? "Steer through the hairpin with A/D or the arrows. Hold W or ↑ to accelerate. Q selects a wheel to follow." : practice ? "Use + and − to adjust effort. Save enough energy to pass before the line." : "On the standing grid, use + and − to set your effort before the countdown ends. The clock starts at GO."} Drag left or right on the road to choose a line. The yellow dot shows your bike and the white ring shows your target. On touchscreens, slide up to raise effort, down to ease off, or pull farther down to brake. With a mouse, drag down to brake. A longer pull applies more pressure. Lift to release the brake and hold your effort setting.<p>Steer <kbd>A D · ← →</kbd></p><p>Adjust effort <kbd>W S · ↑ ↓</kbd></p><p>Sprint <kbd>Hold Shift</kbd></p><p>Light brake <kbd>X</kbd></p><p>Full brake <kbd>Space</kbd></p><p>Follow or release a wheel <kbd>Q</kbd></p><p>Bridge or cancel a chase <kbd>E</kbd></p><p>Aero tuck · 220 W cap <kbd>T</kbd></p><p>Drink / Eat gel <kbd>H / F</kbd></p><p>Call or release pacer <kbd>R</kbd></p><p>Request or cancel supplies <kbd>B</kbd></p><p>Team radio <kbd>G</kbd></p><p>Pause <kbd>Esc</kbd></p>
  Gears shift automatically. Tap Radio to check your gear, see group gaps and choose a teammate. Gaps are measured between groups. Press C to change camera. Side tracking follows you from the clearer side and pulls back in traffic. Hold L or the eye button to look back. Steering stays relative to your bike. Wind varies with altitude. The arrow shows where the air blows relative to you. Draft shows the reduction in air resistance. Radio estimates the extra watts you would need to ride solo at the same speed. The yellow dot is your line across the road. The teal band marks at least 30% draft behind the indicated bib at your current gap. Traffic can narrow it. Sit just behind and to the indicated side of the rider ahead. Wheel follows the shelter and prioritizes your pacer when in reach. Wheel respects your set power. If Losing wheel appears, raise effort to stay with the rider. Tap Gap opening to start a chase. Tap a red Attack or Sprint label or press E to cover the move. Closing means you are gaining on the rider. Bridge spends reserve at up to 580 W for 38 seconds, then returns to your setting. It follows the wheel if you catch it. For supplies, hold a steady line until the handoff finishes. Steer or brake to release. Drink and eat early. ↑ beside Water or Fuel means absorption is in progress. Radio shows the time remaining. Stay below 337 W to recover. On descents, the turn arrow counts down to the apex. The speed below it is the target for your current line and weather. Ease off means the braking zone is close. Braking means the brakes are engaged. The bike follows bends and brakes automatically. Tap 1× to speed up time.`;
   $("#departure").hidden = practice || (!!r && !r.p.finish);
   $("#display").hidden = !!r;
@@ -444,7 +446,7 @@ function frame(now) {
   firstFrame = false;
   last = now;
   r.power = clamp(
-    r.power + dt * 130 * clamp(+keys.has("ArrowUp") - keys.has("ArrowDown") + line.effort, -1, 1),
+    r.power + dt * 360 * clamp(+keys.has("ArrowUp") - keys.has("ArrowDown") + line.effort, -1, 1),
     0,
     720,
   );
@@ -501,6 +503,7 @@ function frame(now) {
   } else frameID = requestAnimationFrame(frame);
 }
 function run() {
+  r.direct = true;
   r.camera = camera.value;
   $("#rear").setAttribute("aria-pressed", "false");
   starting(0);

@@ -2,7 +2,8 @@ import { fetchAsset } from "./assets.mjs";
 import assert from "node:assert/strict";
 const old = global.fetch;
 global.fetch = fetchAsset;
-const { race, roadBend, bendLimit, roadGrip } = await import("../race.js");
+const { race, roadBend, bendLimit, roadGrip, roadDistance, stationAfter } =
+  await import("../race.js");
 const { corners, turnGuide } = await import("../turn-guide.js");
 global.fetch = old;
 const r = race();
@@ -14,12 +15,12 @@ const cue = (s, v = 14, x = 0, weather = 0) => {
 };
 assert.equal(cue(0), null);
 assert.equal(cue(65000), null);
-assert.equal(cue(16730 - 151), null);
-assert.equal(cue(16730 - 150).bend.side, "right");
+assert.equal(cue(stationAfter(16730, -151)), null);
+assert.equal(cue(stationAfter(16730, -149)).bend.side, "right");
 assert.equal(cue(25665 - 50).phase, "Ease off");
 assert.equal(cue(25665 - 50, 4).phase, "Hairpin");
 assert.equal(cue(25665).phase, "Apex");
-assert.equal(cue(25670), null);
+assert.equal(cue(stationAfter(25665, 5)), null);
 assert.equal(cue(25600).speed, 18);
 assert.equal(cue(25600, 15, 0, 1).speed, 15);
 assert.equal(cue(25600, 15, 0, 2).speed, 11);
@@ -48,10 +49,17 @@ for (const b of corners) {
 const stations = new Set();
 for (let s = 0; s <= 65000; s += 2) {
   const c = cue(s);
-  const expected = corners.find((bend) => bend.apex + 4 >= s);
-  assert.equal(c?.bend, expected?.apex <= s + 150 ? expected : undefined);
+  const expected = corners.find((bend) => roadDistance(bend.apex) + 4 >= roadDistance(s));
+  assert.equal(
+    c?.bend,
+    expected && roadDistance(expected.apex) - roadDistance(s) <= 150
+      ? expected
+      : undefined,
+  );
   if (!c) continue;
-  assert(Math.abs(c.metres - (c.bend.apex - s)) <= 4);
+  assert(
+    Math.abs(c.metres - (roadDistance(c.bend.apex) - roadDistance(s))) <= 4,
+  );
   assert(c.metres >= 0 && c.metres <= 150);
   stations.add(c.bend.apex);
 }
