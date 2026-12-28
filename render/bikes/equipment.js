@@ -4,6 +4,34 @@ import * as T from "three";
 import { teamFinish } from "./rival-bike.js";
 import { assembleBikeParts, bikeParts } from "./assembly.js";
 
+// A distant wheel has no rotating markings. Weld its triangular
+// cross-section around the rim and place a tread vertex at road height.
+function bunchWheel(segments) {
+  const pos = [], normals = [], indices = [];
+  for (let i = 0; i < segments; i++) {
+    const phase = i * 2 * Math.PI / segments;
+    const y = -Math.cos(phase), z = -Math.sin(phase);
+    const next = (i + 1) % segments;
+    for (let j = 0; j < 3; j++) {
+      const side = j - 1;
+      const radius = wheelRadius - (side ? 0.042 : 0);
+      pos.push(side * raceTyre, radius * y, radius * z);
+      if (side) normals.push(side, 0, 0);
+      else normals.push(0, y, z);
+      const k = (j + 1) % 3;
+      const a = i * 3, b = next * 3;
+      indices.push(a + j, b + j, a + k, a + k, b + j, b + k);
+    }
+  }
+  const wheel = new T.BufferGeometry();
+  wheel.setAttribute("position", new T.Float32BufferAttribute(pos, 3));
+  wheel.setAttribute("normal", new T.Float32BufferAttribute(normals, 3));
+  // Match the tube attributes for the shared frame assembly.
+  wheel.setAttribute("uv", new T.BufferAttribute(new Float32Array(segments * 6), 2));
+  wheel.setIndex(indices);
+  return wheel;
+}
+
 // One indexed mesh per assembly, shared by every bike in the field.
 export function equipment(geo, materials, low) {
   const team = 0xffffff;
@@ -73,17 +101,26 @@ export function equipment(geo, materials, low) {
   tube(crank, head, 0.039, team, 0.029);
   tube([0, 0.666, -0.176], [0, 0.674, -0.182], 0.018, team);
   finish("frameset", metal);
-  // Distant bicycles use a single instanced frame including fork and bars.
-  const rear = [0, 0.344, 0.51],
-    front = [0, 0.344, -0.51];
+  // Both wheels share the frame transform at distance. Keep the stays
+  // and fork on either side of the tyres as the close model recedes.
+  const rim = bunchWheel(low ? 10 : 12);
+  for (const z of [-0.51, 0.51]) {
+    paint(rim.clone().translate(0, wheelRadius, z), rubber);
+    const half = z < 0 ? 0.046 : 0.062;
+    tube([-half, wheelRadius, z], [half, wheelRadius, z], 0.017, alloy, 0.017, 3);
+  }
+  for (const side of [-1, 1]) {
+    const rear = [side * 0.062, wheelRadius, 0.51];
+    tube(rear, [side * 0.014, seat[1], seat[2]], 0.01, team, 0.014, 3);
+    tube(rear, [side * 0.024, crank[1], crank[2]], 0.012, graphite, 0.017, 3);
+    tube([side * 0.046, wheelRadius, -0.51],
+      [side * 0.021, head[1], head[2]], 0.011, team, 0.018, 3);
+  }
   for (const [a, b, r, paintColor = graphite] of [
-    [rear, seat, 0.014, team],
-    [rear, crank, 0.014],
     [seat, head, 0.023],
     [seat, crank, 0.025, team],
     [crank, head, 0.031, team],
     [seat, [0, 0.95 + saddleRise, 0.19], 0.02],
-    [head, front, 0.019, team],
     [head, stem, 0.02],
     [[-0.22, 0.95, -0.55], [0.22, 0.95, -0.55], 0.018],
   ])
@@ -123,11 +160,5 @@ export function equipment(geo, materials, low) {
   tube([-0.05, 0, 0], [0.05, 0, 0], 0.017, alloy);
   finish("raceWheel");
   geo.raceWheel.userData.shadowIndices = tyreIndices;
-  geo.distantWheel = new T.TorusGeometry(
-    low ? 0.317 : 0.316,
-    0.028,
-    3,
-    low ? 9 : 12,
-  ).rotateY(Math.PI / 2);
   geo.distantBall = new T.SphereGeometry(1, low ? 5 : 6, low ? 3 : 4);
 }

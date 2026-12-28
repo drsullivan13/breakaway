@@ -4,7 +4,8 @@ import { buildBike } from "../render/bikes/player-bike.js";
 import { bikeSelection } from "../render/bikes/rival-bike.js";
 import { pedalStroke } from "../render/riders/rider-leg.js";
 import { advanceCranks } from "../cycling-motion.js";
-import { gears } from "../gearing.js";
+import { raceTyre } from "../bike-fit.js";
+import { gears, wheelRadius } from "../gearing.js";
 import { BufferGeometry, Vector3 } from "three";
 
 for (const low of [false, true]) {
@@ -44,6 +45,33 @@ for (const low of [false, true]) {
     assert.equal(teamPaint.count, position.count);
     assert(teamPaint.array.includes(1) && teamPaint.array.includes(0));
     assert(teamPaint.array.every((v) => v === 0 || v === 1));
+  }
+  // Distant tyres share a single instance with the frame and both
+  // axle ends. Check the rolling envelope, ground contact and paint.
+  assert(!g.distantWheel);
+  const bunch = g.bunchFrame;
+  assert(bunch.index.count / 3 <= (low ? 204 : 228));
+  const { position, teamPaint } = bunch.attributes;
+  for (const z of [-0.51, 0.51]) {
+    let tread = 0, bottom = Infinity, left = Infinity, right = -Infinity;
+    for (let i = 0; i < position.count; i++) {
+      const x = position.getX(i), y = position.getY(i);
+      const radius = Math.hypot(y - wheelRadius, position.getZ(i) - z);
+      if (Math.abs(radius - wheelRadius) < 1e-6) {
+        assert.equal(teamPaint.getX(i), 0);
+        assert.equal(x, 0);
+        bottom = Math.min(bottom, y);
+        tread++;
+      }
+      if (Math.abs(radius - (wheelRadius - 0.042)) < 1e-6) {
+        assert.equal(teamPaint.getX(i), 0);
+        left = Math.min(left, x);
+        right = Math.max(right, x);
+      }
+    }
+    assert.equal(tread, low ? 10 : 12);
+    assert(Math.abs(bottom) < 1e-6);
+    assert(Math.abs(left + raceTyre) < 1e-6 && Math.abs(right - raceTyre) < 1e-6);
   }
   const wheel = g.carbonWheel;
   assert(

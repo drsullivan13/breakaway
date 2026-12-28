@@ -189,6 +189,7 @@ const paint = new T.MeshLambertMaterial(),
 // Three allocates the entire instance buffer on first use. Budget a pair
 // per visible rider unless a part is shared by several body or bike pieces.
 const riderCopies = {
+  bunchFrame: 1, // includes both fixed wheels
   number: 1, // both papers share the same jersey transform
   bar: 7, // two cranks, upper arms, handlebar drops and one neck
   ball: 6, // elbows, hands, head and glasses
@@ -497,8 +498,6 @@ function rider(batch, r, race, legs, arms, exchange, detailed, cast, turn, poses
   }
   if (distant) {
     batch.addPart("bunchFrame", bike, base.matrix);
-    for (const z of [-0.51, 0.51])
-      shape("distantWheel", black, 0, wheelRadius, z, 1, 1, 1);
   } else if (!r.id || closeBike) {
     if (closeBike) {
       geo.rivalFrame.userData.setGear(r.gear);
