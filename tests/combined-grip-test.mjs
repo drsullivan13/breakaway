@@ -1,6 +1,6 @@
 import { fetchAsset } from "./assets.mjs";
 import assert from "node:assert/strict";
-import { rideLine, brakeLimit, cornerBrake, steerBike } from "../handling.js";
+import { advanceLever, rideLine, brakeLimit, cornerBrake, steerBike } from "../handling.js";
 global.fetch = fetchAsset;
 const { race, roadGrip, rollBend, direction, angle } =
   await import("../race.js");
@@ -169,3 +169,58 @@ for (const grip of [1, roadGrip(1), roadGrip(2)]) {
 }
 assert(largest < 1e-10);
 console.log("Largest braking difference at fixed pressure (m/s²)", largest);
+
+// Reverse against lateral momentum for only the first 71 ms of a
+// 125 ms frame. Braking after release of the bars has full wind-only grip.
+const ramp = {};
+let errorRamp = 0;
+for (const grip of [1, roadGrip(1), roadGrip(2)]) {
+  for (const sign of [-1, 1]) {
+    for (const [initial, input] of [[1, 0], [0, 1], [0.7, 0.2], [0.25, 0.8], [1, 1]]) {
+      function correction(steps) {
+        const rider = { x: 0, v: 16, bank: 0, crossSpeed: -3 * sign, lever: initial };
+        const contact = {};
+        const dt = 0.125 / steps;
+        let average = 0;
+        for (let i = 0; i < steps; i++) {
+          const held = Math.max(0, Math.min(dt, 0.071 - i * dt));
+          const pressure = advanceLever(rider, input, dt, ramp);
+          const demand = pressure * brakeLimit(grip);
+          rider.x = steerBike(rider, sign, held, -4, 4, grip, -0.002 * sign,
+            0.17 * sign, demand, dt, contact, 4, ramp);
+          average += demand * contact.brakeGrip / steps;
+        }
+        return { average, ...rider };
+      }
+      const coarse = correction(1), fine = correction(15);
+      for (const key of Object.keys(fine))
+        errorRamp = Math.max(errorRamp, Math.abs(coarse[key] - fine[key]));
+    }
+  }
+}
+console.log("Peak difference during changing brake pressure", errorRamp);
+assert(errorRamp < 1e-8);
+
+// Check the race wiring too. Unlike the isolated solver, the race also
+// updates wheel speed, grade and curvature between short frames.
+for (const weather of [0, 1, 2]) {
+  for (const brake of [0, 1]) {
+    function reverse(hz) {
+      const sim = race();
+      sim.group.splice(1);
+      Object.assign(sim, { weather, direct: true, brake, steer: 1, power: 0 });
+      Object.assign(sim.p, { s: 28205, x: 0, v: 16, crossSpeed: -3, lever: 1 - brake });
+      let deceleration = 0;
+      for (let i = 0; i < hz / 8; i++) {
+        sim.tick(1 / hz);
+        deceleration += sim.braking * 8 / hz;
+      }
+      return { deceleration, x: sim.p.x, v: sim.p.v };
+    }
+    const coarse = reverse(8), fine = reverse(120);
+    assert(fine.deceleration > 0.4);
+    assert(Math.abs(coarse.deceleration - fine.deceleration) < 0.001);
+    assert(Math.abs(coarse.x - fine.x) < 0.001);
+    assert(Math.abs(coarse.v - fine.v) < 0.001);
+  }
+}

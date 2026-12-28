@@ -1111,6 +1111,7 @@ export function race(saved, start = "rolling") {
     wake,
   });
   const windSample = {};
+  const leverRamp = {};
   // Reuse the scan result. The caller consumes it before the next rider.
   const contact = { sideLoad: 0, brakeGrip: 1, edgeSpeed: 0, edgeLoss: 0 };
   const traffic = {
@@ -2319,19 +2320,20 @@ export function race(saved, start = "rolling") {
       // Use this step's brake demand for the grip reservation. The
       // achieved deceleration depends on the turn we are about to solve.
       r.tuck = me ? state.tuck : g < -0.025;
-      const pressure = me ? advanceLever(r, Number(state.brake), dt) : 0;
+      const freeSteer = manual && state.direct && state.lineTarget === null;
+      const ramp = freeSteer && intent && !traffic.emergency ? leverRamp : undefined;
+      const pressure = me ? advanceLever(r, Number(state.brake), dt, ramp) : 0;
       const straight = pressure || traffic.emergency
         ? brakeLimit(traction, r.tuck ? r.posture : 0)
         : 0;
       const requestedBrake = manual && straight
         ? Math.max(pressure * straight, Math.min(straight, traffic.emergency))
         : 0;
-      const freeSteer = manual && state.direct && state.lineTarget === null;
       if (freeSteer) {
         x = steerBike(
           r, intent, held, Math.max(-lateral, low), Math.min(lateral, high),
           traction, laneBend(bend, startX + 0.5 * dt * prior), crossLoad,
-          requestedBrake, dt, contact, lateral,
+          requestedBrake, dt, contact, lateral, ramp,
         );
         vergeContact(state, x, lateral, intent, v, contact.edgeSpeed);
         if (state.vergeSide) {

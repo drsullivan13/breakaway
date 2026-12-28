@@ -16,18 +16,34 @@ export function steeringLimit(speed, grip, lateralLoad, braking) {
   );
 }
 
+const steeringStep = 1 / 120;
+const squeeze = 0.07, release = 0.05;
+const squeezeStep = -Math.expm1(-steeringStep / squeeze);
+const releaseStep = -Math.expm1(-steeringStep / release);
+
 // A lever squeeze builds pressure and easing off releases it more quickly.
 // Emergency braking for traffic and the route planner retain priority.
 // Integrate the lever once. Steering and wheel braking use the mean
 // over this step, while checkpoints retain the end pressure.
-export function advanceLever(rider, input, dt) {
+export function advanceLever(rider, input, dt, ramp) {
+  if (ramp) ramp.tau = 0;
   const previous = rider.lever ?? 0;
   if (dt <= 0 || input === previous) return previous;
-  const ratio = dt / (input > previous ? 0.07 : 0.05);
+  const tau = input > previous ? squeeze : release;
+  const ratio = dt / tau;
   const change = (input - previous) * -Math.expm1(-ratio);
   const end = previous + change;
   rider.lever = end < 0.001 && !input ? 0 : end;
-  return input - change / ratio;
+  const mean = input - change / ratio;
+  // Normalize to the whole-frame demand. The steering loop only needs
+  // the changing part while the bars are held. Reuse the race scratch.
+  if (ramp && mean > 0 && Math.abs(change) > 1e-7) {
+    ramp.tau = tau;
+    ramp.target = input / mean;
+    ramp.offset = (previous - input) / mean;
+    ramp.step = tau === squeeze ? squeezeStep : releaseStep;
+  }
+  return mean;
 }
 
 // Straight-line deceleration at full pressure, in m/s².
@@ -183,13 +199,12 @@ export function vergeContact(state, x, limit, intent, speed, edgeSpeed) {
   } else state.vergeImpulse = impulse;
 }
 
-const steeringStep = 1 / 120;
 const steeringDecay = Math.exp(-10 * steeringStep);
 
 // Positive steer points right. In road coordinates a straight-running bike
 // picks up outward velocity as the road turns underneath it. Only the bars
 // generate a cornering force. At the verge the rider must turn back in.
-export function steerBike(r, steer, held, low, high, grip, curve, wind, brake, dt, contact, roadLimit = Infinity) {
+export function steerBike(r, steer, held, low, high, grip, curve, wind, brake, dt, contact, roadLimit = Infinity, ramp) {
   const speed = r.v;
   let impulse = 0, drive = 0, damping = 0, limit = 0;
   const direction = held > 0 ? Math.sign(steer) : 0;
@@ -198,17 +213,12 @@ export function steerBike(r, steer, held, low, high, grip, curve, wind, brake, d
   const tyre = 7.8 * grip * grip;
   const baseGrip = brake ? brakeFraction(tyre, wind) : 1;
   let gripChange = 0;
-  if (direction) {
-    const braking = Math.min(tyre, 0.8 * brake);
-    const available = Math.sqrt(tyre * tyre - braking * braking);
-    const room = Math.max(0, available + direction * wind);
-    const magnitude = Math.abs(steer);
-    // Ease steering as the bike moves across the lane. Scale damping
-    // so a partial drag cannot eventually overtake a full key press.
-    damping = 2.5 * direction * Math.sqrt(magnitude);
-    drive = Math.min(room, 4.5 * grip * grip, speed * 1.3) * magnitude;
-    limit = room * magnitude;
-  }
+  const varying = brake && ramp?.tau && (dt > steeringStep || held < dt);
+  let offset = varying ? ramp.offset : 0;
+  const magnitude = Math.abs(steer);
+  const maximum = Math.min(4.5 * grip * grip, speed * 1.3);
+  // Scale damping so a partial drag cannot overtake a full key press.
+  if (direction) damping = 2.5 * direction * Math.sqrt(magnitude);
   const max = speed * 0.38;
   let steerLoad = r.steerLoad ?? 0;
   contact.edgeSpeed = contact.edgeLoss = 0;
@@ -220,6 +230,21 @@ export function steerBike(r, steer, held, low, high, grip, curve, wind, brake, d
     const outward = curve * Math.max(0, speed * speed - across * across);
     let command = 0;
     if (active) {
+      // A short turn may coincide with just the start or end of a
+      // squeeze. Integrate the exponential over this steering step.
+      let weight = 1;
+      if (varying) {
+        const fraction = h === steeringStep ? ramp.step : -Math.expm1(-h / ramp.tau);
+        const change = offset * fraction;
+        weight = ramp.target + change * (ramp.tau / h);
+        offset -= change;
+      }
+      if (varying || t === 0) {
+        const braking = Math.min(tyre, 0.8 * brake * weight);
+        const room = Math.max(0, Math.sqrt(tyre * tyre - braking * braking) + direction * wind);
+        drive = Math.min(room, maximum) * magnitude;
+        limit = room * magnitude;
+      }
       // Evaluate damping at the midpoint of the lateral speed change.
       // Solve the linear response directly, then apply grip and clearance.
       const mid = across + 0.5 * h * outward;
@@ -233,7 +258,7 @@ export function steerBike(r, steer, held, low, high, grip, curve, wind, brake, d
       }
       command = direction * Math.max(0, request);
       if (brake && command)
-        gripChange += h * (brakeFraction(tyre, wind - command) - baseGrip);
+        gripChange += h * weight * (brakeFraction(tyre, wind - command) - baseGrip);
     }
     impulse += command * h;
     const next = Math.max(-max, Math.min(max, across + (outward + command) * h));
