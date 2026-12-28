@@ -2216,6 +2216,7 @@ export async function create(mode = "auto", initial = 0, progress) {
   function draw(race, dt, adaptive = true, targetId = race.bridgeId, team = race.support()) {
     resize();
     trails.update(race);
+    trails.flush(renderer);
     passing.value = race.p.s;
     animate.value = reduced.matches ? 0 : 1;
     courseWind.value = race.wind ?? 0;

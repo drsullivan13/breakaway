@@ -11,6 +11,8 @@ Run commands from the project root after `npm ci`. Node 22 or newer is recommend
 | `node tests/field-order-test.mjs` | Compare incremental rider ordering with stable sorting through passes, tied finishes, reversed fields and 600 race ticks. Check practice formations and count full sorts. |
 | `node tests/route-pack-test.mjs` | Compare decoded road and verge bytes and places with their originals, exercise missing, corrupt and truncated files and browsers without gzip stream support |
 | `node tests/startup-test.mjs` | Measure the menu and race downloads in Chromium and check that the packed route loads once. Set `DESKTOP=1` for a desktop viewport |
+| `node tests/snow-tracks-test.mjs` | Check snow deposition, overlap, turns and row reuse with the full field |
+| `node tests/snow-upload-test.mjs` | Compare WebGL snow mask readbacks with the CPU data and count upload calls and bytes. Requires the local server. |
 | `node tests/terrain-grid-test.mjs` | Check all 105 mountain tiles against route samples, survey data and grid indices in both modes. Count coordinate lookups and shared buffer bytes. |
 | `node tests/terrain-range-test.mjs` | Check terrain clipping against independent triangle bounds |
 | `node tests/terrain-tiles-test.mjs` | Verify texture eviction and late bitmap cleanup after checkpoint jumps |
