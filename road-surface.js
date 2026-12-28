@@ -50,7 +50,8 @@ export function roadSurface(map, uv, color) {
     vec3 scan=texture2D(${map},pavement,-.28).rgb;
     float stone=texture2D(${map},pavement.yx*1.73+.36,-.35).g;
     float grit=clamp((stone-.082)*3.3,-.17,.31);
-    float track=abs(abs(x-1.76+.09*sin(.19*pavementMetres))-.77);
+    // Follow each lane centre while keeping the tyre spacing fixed.
+    float track=abs(abs(.5*(x-edgeInset)+.09+.09*sin(.19*pavementMetres))-.77);
     float polish=1.-smoothstep(.04,.46,track+grit*.3);
     // Keep the repair pattern independent of compressed texture orientation.
     vec2 wear=texture2D(pavementField,vec2(.5+${uv}.x*.625+.026*sin(pavementMetres*.127),pavementMetres/64.)).rg;
@@ -60,7 +61,7 @@ export function roadSurface(map, uv, color) {
     vec3 pavementColor=scan*(.94+1.55*grain+grit*1.26-.19*polish);
     pavementColor*=mix(vec3(1.),vec3(.42,.47,.53),repair);
     // Exposed aggregate in the wheel tracks and loose fines at the verge.
-    float fines=smoothstep(2.92,3.76,x+.42*(wear.g-.5)+.32*grit)*(1.-circular);
+    float fines=smoothstep(2.92,3.76,3.7-edgeInset+.42*(wear.g-.5)+.32*grit)*(1.-circular);
     pavementColor*=vec3(.97,.99,1.03)*(1.+.48*(wear.g-.5));
     pavementColor+=vec3(.011,.013,.016)*polish*(1.-repair);
     pavementColor=mix(pavementColor,vec3(.19,.166,.135)*(1.+grit),.48*fines);
@@ -69,9 +70,9 @@ export function roadSurface(map, uv, color) {
     // Integrate thin stripes over the projected pixel footprint so their
     // edges and the gaps between dashes don't flash as they recede.
     float laneMetres=roadLateral();
-    float px=max(.006,fwidth(${uv}.x)*5.);
+    float px=max(.006,fwidth(edgeInset));
     float py=max(.008,fwidth(pavementMetres));
-    float edge=clamp((.055-abs(x-3.46))/px+.5,0.,min(1.,.11/px));
+    float edge=clamp((.055-abs(edgeInset-.24))/px+.5,0.,min(1.,.11/px));
     // Keep the centre stripe 12 cm wide even when the road narrows.
     float cx=max(.006,fwidth(laneMetres));
     float centre=clamp((.06-abs(laneMetres))/cx+.5,0.,min(1.,.12/cx));
@@ -89,7 +90,7 @@ export function roadSurface(map, uv, color) {
     // samples as the surrounding pavement to avoid crawling speckles.
     float pigment=clamp(.54+grain+grit*.92-.34*chips,.1,.9)*(1.-.78*repair);
     pavementColor=mix(pavementColor,vec3(.88,.875,.84),line*pigment);
-    float shoulder=smoothstep(3.28,3.83,x+grain*.56+grit*.16)*(1.-circular);
+    float shoulder=smoothstep(3.28,3.83,3.7-edgeInset+grain*.56+grit*.16)*(1.-circular);
     ${color}=mix(pavementColor,vec3(.30,.24,.165)*(1.+grit),shoulder);
   `;
 }

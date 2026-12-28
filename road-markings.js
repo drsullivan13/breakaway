@@ -4,6 +4,13 @@
 export const cycleMetres = 13;
 export const strokeMetres = 3;
 
+// The scan and wheel contacts share metric UVs. Each triangle stays on
+// one side of the centre, so distance to that edge interpolates linearly.
+export function pavementVertex(uv, place, x, edge, roadV, station, style) {
+  uv.push(x / 5, roadV);
+  place.push(edge - Math.abs(x), station, style);
+}
+
 // Illustrative passing restrictions derived from the road survey.
 // Use the same cumulative distances as the pavement and the wheels.
 export function markingProfile({ bends, roadDistances }) {

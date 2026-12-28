@@ -1,3 +1,4 @@
+import { pavementVertex } from "../road-markings.js";
 import { fetchAsset } from "./assets.mjs";
 import assert from "node:assert/strict";
 import { roadStrip, vergeHeight } from "../verge-height.js";
@@ -11,7 +12,7 @@ const chunks = new Map();
 for (let n = 0; n <= 406; n++) {
   const begin = n * 160 || -32,
     points = [],
-    uv = [];
+    place = [], uv = [];
   for (let s = begin; s <= Math.min(n * 160 + 160, 65068); s += 2) {
     const d = direction(s),
       extra = s - Math.min(65000, Math.max(0, s)),
@@ -21,7 +22,9 @@ for (let n = 0; n <= 406; n++) {
       const shift = edgeShift.get(sign * s);
       const x = sign * shoulder(s),
         dist = extra / Math.hypot(1, slope);
-      uv.push(column / 5, roadDistance(s) / 5);
+      pavementVertex(uv, place, x, shoulder(s), roadDistance(s) / 5, s, 0);
+      assert(Math.abs(5 * uv.at(-2) - x) < 1e-6);
+      assert.equal(place.at(-3), sign ? 0 : shoulder(s));
       points.push(
         at(s, 0) + x * Math.cos(d) - dist * Math.sin(d) + (shift?.x ?? 0),
         at(s) + dist * slope,

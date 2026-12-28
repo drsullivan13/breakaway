@@ -1,4 +1,4 @@
-import { markingProfile, markingAt } from "./road-markings.js";
+import { markingProfile, markingAt, pavementVertex } from "./road-markings.js";
 import { carbonTyre, raceTyre } from "./bike-fit.js";
 import { edgeShift, urban } from "./road-layout.js";
 import { cutMountains } from "./mountain-cut.js";
@@ -1541,12 +1541,11 @@ function* segment(n) {
           tmp.y -= 0.36;
         pos.push(tmp.x, tmp.y, tmp.z);
         // Match the nine-metre terrain projection across the verge seam.
-        if (side) uv.push(tmp.x / 9, tmp.z / 9);
-        else uv.push(strip[j] / 5, roadV);
         if (!side) {
-          coordinates.push(x, s, marking);
+          pavementVertex(uv, coordinates, x, edge, roadV, s, marking);
           paintCoordinates(writing, s, x);
         } else {
+          uv.push(tmp.x / 9, tmp.z / 9);
           const occlusion = shadeWindow.verge(s, x);
           shoulderColors.push(
             1 - 0.52 * occlusion,
