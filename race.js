@@ -8,9 +8,9 @@ import {
   steerBike,
   vergeContact,
   rollToward,
-  meanPressure,
-  squeeze,
-  leverBrake,
+  advanceLever,
+  brakeLimit,
+  cornerBrake,
   dragArea,
 } from "./handling.js";
 import { summitEffort } from "./summit-effort.js";
@@ -2203,12 +2203,22 @@ export function race(saved, start = "rolling") {
       const bend = interpolate(bends, midCell, mid - midCell);
       const startX = r.x, prior = r.crossSpeed;
       let x, sideways, stepping = false;
+      // Use this step's brake demand for the grip reservation. The
+      // achieved deceleration depends on the turn we are about to solve.
+      r.tuck = me ? state.tuck : g < -0.025;
+      const pressure = me ? advanceLever(r, Number(state.brake), dt) : 0;
+      const straight = pressure || traffic.emergency
+        ? brakeLimit(traction, r.tuck ? r.posture : 0)
+        : 0;
+      const requestedBrake = manual && straight
+        ? Math.max(pressure * straight, Math.min(straight, traffic.emergency))
+        : 0;
       const freeSteer = manual && state.direct && state.lineTarget === null;
       if (freeSteer) {
         x = steerBike(
           r, intent, held, Math.max(-lateral, low), Math.min(lateral, high),
           traction, laneBend(bend, startX + 0.5 * dt * prior), crossLoad,
-          state.braking, dt, contact, lateral,
+          requestedBrake, dt, contact, lateral,
         );
         vergeContact(state, x, lateral, intent, v, contact.edgeSpeed);
         if (state.vergeSide) {
@@ -2224,7 +2234,7 @@ export function race(saved, start = "rolling") {
           Math.min(lateral, high),
           traction,
           ridingBend(r.s, r.x) * v * v + crossLoad,
-          state.braking,
+          requestedBrake,
           dt,
           contact,
         );
@@ -2289,25 +2299,15 @@ export function race(saved, start = "rolling") {
         factor = nutritionFactor(r.stores);
         watts *= factor;
       }
-      r.tuck = me ? state.tuck : g < -0.025;
       entrySpeed[r.id] = v;
-      let pressure = 0;
-      if (me && (state.brake || r.lever)) {
-        pressure = meanPressure(r.lever, Number(state.brake), dt);
-        r.lever = squeeze(r.lever, Number(state.brake), dt);
-      }
       const automatic = clamp((v - limit) * 4, 0, 5 * traction);
-      const capacity =
-        pressure || traffic.emergency
-          ? leverBrake(
-              1,
-              traction,
-              manual
-                ? contact.sideLoad
-                : ridingBend(r.s, r.x) * v * v + crossLoad,
-              r.tuck ? r.posture : 0,
-            )
-          : 0;
+      const capacity = straight
+        ? cornerBrake(
+            straight,
+            traction,
+            manual ? contact.sideLoad : ridingBend(r.s, r.x) * v * v + crossLoad,
+          )
+        : 0;
       const brake = Math.max(
         automatic,
         pressure * capacity,

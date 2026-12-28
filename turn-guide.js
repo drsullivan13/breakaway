@@ -1,4 +1,4 @@
-import { leverBrake } from "./handling.js";
+import { brakeLimit } from "./handling.js";
 import {
   angle,
   at,
@@ -70,7 +70,7 @@ finish();
 // react, 0.13 s for the map refresh and 0.07 s for the lever to load.
 // Leave 10% in reserve for corrections and ignore the help from air drag.
 function brakeLead(v, target, grip, bend, here) {
-  const decel = Math.max(0.5, 0.9 * leverBrake(1, grip, 0) - bend.gravity);
+  const decel = Math.max(0.5, 0.9 * brakeLimit(grip) - bend.gravity);
   const slowing = (v * v - target * target) / (2 * decel);
   return (bend.entryDistance - here - slowing) / v - 0.85;
 }

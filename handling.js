@@ -18,30 +18,28 @@ export function steeringLimit(speed, grip, lateralLoad, braking) {
 
 // A lever squeeze builds pressure and easing off releases it more quickly.
 // Emergency braking for traffic and the route planner retain priority.
-export function squeeze(previous, input, dt) {
-  const pressure =
-    input +
-    (previous - input) * Math.exp(-dt / (input > previous ? 0.07 : 0.05));
-  return pressure < 0.001 ? 0 : pressure;
-}
-// Exact time average of the pressure curve above. The end pressure
-// is saved on the bike for the next step, including after a pause.
-export function meanPressure(previous, input, dt) {
+// Integrate the lever once. Steering and wheel braking use the mean
+// over this step, while checkpoints retain the end pressure.
+export function advanceLever(rider, input, dt) {
+  const previous = rider.lever ?? 0;
   if (dt <= 0 || input === previous) return previous;
   const ratio = dt / (input > previous ? 0.07 : 0.05);
-  return input + (previous - input) * (-Math.expm1(-ratio) / ratio);
+  const change = (input - previous) * -Math.expm1(-ratio);
+  const end = previous + change;
+  rider.lever = end < 0.001 && !input ? 0 : end;
+  return input - change / ratio;
 }
-export function leverBrake(pressure, grip, lateralLoad, posture = 0) {
-  const fraction = Math.min(1, Math.abs(lateralLoad) / (7.8 * grip * grip));
-  // Approximate rear-wheel lift limit g * horizontal reach / centre
-  // of mass height. Assume a slightly more forward position in a tuck.
+
+// Straight-line deceleration at full pressure, in m/s².
+export function brakeLimit(grip, posture = 0) {
+  // Approximate rear-wheel lift limit from the centre of mass.
   const lift = (9.81 * (0.56 - 0.04 * posture)) / (0.96 - 0.03 * posture);
-  const tyre = 7.8 * grip * grip;
-  return (
-    Math.min(lift, 5.6 * grip, tyre) *
-    pressure *
-    Math.sqrt(1 - fraction * fraction)
-  );
+  return Math.min(lift, 5.6 * grip, 7.8 * grip * grip);
+}
+
+export function cornerBrake(limit, grip, lateralLoad) {
+  const fraction = Math.min(1, Math.abs(lateralLoad) / (7.8 * grip * grip));
+  return limit * Math.sqrt(1 - fraction * fraction);
 }
 
 // Estimated CdA in m². Standing leaves the hips high even in the drops.

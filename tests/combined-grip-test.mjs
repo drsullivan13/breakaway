@@ -1,6 +1,6 @@
 import { fetchAsset } from "./assets.mjs";
 import assert from "node:assert/strict";
-import { rideLine, leverBrake, steerBike } from "../handling.js";
+import { rideLine, brakeLimit, cornerBrake, steerBike } from "../handling.js";
 global.fetch = fetchAsset;
 const { race, roadGrip, rollBend, direction, angle } =
   await import("../race.js");
@@ -11,7 +11,7 @@ function turn(grip, load, steer) {
     contact = {};
   const dt = 1 / 60;
   rideLine(rider, steer, dt, -2, 2, grip, load, 0, dt, contact);
-  const brake = leverBrake(1, grip, contact.sideLoad);
+  const brake = cornerBrake(brakeLimit(grip), grip, contact.sideLoad);
   assert(Math.hypot(brake, contact.sideLoad) <= 7.8 * grip * grip + 1e-8);
   return { brake, bank: rider.bank, load: contact.sideLoad };
 }
@@ -100,6 +100,35 @@ for (const weather of [0, 1, 2]) {
       steerBike(rider, sign, dt, -3, 3, grip, 0, wind, brake, dt, contact);
       assert(Math.abs(Math.hypot(contact.sideLoad, 0.8 * brake) - tyre) < 1e-8);
       assert(rider.bank * sign < 0);
+    }
+  }
+}
+
+// Release the lever while reversing a lane change. A checkpoint keeps
+// the lever but deliberately omits the previous tick's HUD deceleration.
+for (const direct of [false, true]) {
+  for (const weather of [0, 1, 2]) {
+    for (const hz of [8, 30, 60, 144]) {
+      const live = race();
+      // Keep the line assist below its full-pressure steering plateau.
+      const input = direct ? 1 : 0.8;
+      Object.assign(live, { direct, weather, brake: input, power: 0 });
+      Object.assign(live.p, { s: 28205, x: 0, v: 15 });
+      for (let i = 0; i < 30; i++) live.tick(1 / 60);
+      assert(live.braking > 2);
+      live.p.crossSpeed = -2;
+      const saved = live.checkpoint();
+      const resumed = race(JSON.parse(saved));
+      const held = race(JSON.parse(saved));
+      for (const sim of [resumed, live, held]) {
+        sim.brake = sim === held ? input : 0;
+        sim.steer = 1;
+        sim.tick(1 / hz);
+      }
+      for (const key of ["x", "v", "crossSpeed", "bank", "lever"])
+        assert.equal(resumed.p[key], live.p[key]);
+      assert(resumed.p.crossSpeed > held.p.crossSpeed);
+      assert(resumed.braking < held.braking);
     }
   }
 }

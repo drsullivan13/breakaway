@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { dragArea, leverBrake, squeeze, steeringLimit } from "../handling.js";
+import { dragArea, brakeLimit, cornerBrake, advanceLever, steeringLimit } from "../handling.js";
 
 const { instance } = await WebAssembly.instantiate(
   fs.readFileSync("physics.wasm"),
@@ -30,11 +30,17 @@ assert(
 for (const hz of [8, 30, 60, 120]) {
   assert(Math.abs(run(720, 0, 8, hz) - run(720, 0, 8, 240)) < 0.04);
   assert(run(720, 0, 8, hz) > run(300, 0, 8, hz));
-  let pressure = 0;
-  for (let i = 0; i < hz; i++) pressure = squeeze(pressure, 1, 1 / hz);
+  const rider = { lever: 0 };
+  let integral = 0;
+  for (let i = 0; i < hz; i++) integral += advanceLever(rider, 1, 1 / hz) / hz;
+  assert(Math.abs(integral - (1 - 0.07 * rider.lever)) < 1e-12);
+  const pressure = rider.lever;
   assert(pressure > 0.99);
-  assert(leverBrake(pressure, 1, 0) > leverBrake(pressure, 1, 5));
-  assert(leverBrake(pressure, 1, 0) > leverBrake(pressure, 0.78, 0));
+  const dry = pressure * brakeLimit(1);
+  assert(cornerBrake(dry, 1, 0) > cornerBrake(dry, 1, 5));
+  assert(dry > pressure * brakeLimit(0.78));
+  const mean = advanceLever(rider, 0, 1 / hz);
+  assert(Math.abs(mean / hz - 0.05 * (pressure - rider.lever)) < 1e-12);
 }
 assert(steeringLimit(0, 1, 0, 0) === 0);
 assert(steeringLimit(10, 1, 0, 0) > steeringLimit(10, 1, 4, 3));
