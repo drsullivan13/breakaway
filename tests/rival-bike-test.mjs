@@ -1,0 +1,109 @@
+import assert from "node:assert/strict";
+import { buildBike } from "../player-bike.js";
+import { bikeSelection } from "../rival-bike.js";
+import { pedalStroke } from "../rider-leg.js";
+import { advanceCranks } from "../cycling-motion.js";
+import { gears } from "../gearing.js";
+import { Vector3 } from "three";
+
+for (const low of [false, true]) {
+  const g = {},
+    m = {};
+  buildBike(g, m, low);
+  const frame = g.rivalFrame,
+    player = g.carbonFrame;
+  const count = player.attributes.position.count;
+  for (const piece of [frame, g.carbonWheel]) {
+    const { teamPaint, position } = piece.attributes;
+    assert.equal(teamPaint.count, position.count);
+    assert(teamPaint.array.includes(1) && teamPaint.array.includes(0));
+    assert(teamPaint.array.every((v) => v === 0 || v === 1));
+  }
+  const wheel = g.carbonWheel;
+  assert(
+    wheel.userData.shadowIndices > 0 &&
+      wheel.userData.shadowIndices < wheel.index.count,
+  );
+  for (const id of wheel.index.array.slice(0, wheel.userData.shadowIndices)) {
+    const p = wheel.attributes.position;
+    assert(Math.hypot(p.getY(id), p.getZ(id)) > 0.31);
+    assert.equal(wheel.attributes.teamPaint.getX(id), 0);
+  }
+  assert.notEqual(
+    player.attributes.position.array,
+    frame.attributes.position.array,
+  );
+  for (const i of [...gears.keys(), undefined]) {
+    const rival = frame.attributes.position.array.slice();
+    player.userData.setGear(i);
+    assert.deepEqual(frame.attributes.position.array, rival);
+    const current = player.attributes.position.array.slice();
+    const chain = g.driveChain.userData.select(i);
+    frame.userData.setGear(i);
+    assert.deepEqual(player.attributes.position.array, current);
+    for (const key of ["position", "normal"]) {
+      const data = frame.attributes[key].array;
+      assert.deepEqual(
+        data.subarray(0, count * 3),
+        player.attributes[key].array,
+      );
+      assert.deepEqual(
+        data.subarray(count * 3, (count + chain.attributes[key].count) * 3),
+        chain.attributes[key].array,
+      );
+    }
+    assert.equal(frame.drawRange.count, player.index.count + chain.index.count);
+    assert.equal(frame.userData.shadowIndices, player.index.count);
+    assert(
+      Math.max(...frame.index.array.slice(0, frame.drawRange.count)) <
+        count + chain.attributes.position.count,
+    );
+    const version = frame.index.version;
+    frame.userData.setGear(i);
+    assert.equal(frame.index.version, version);
+  }
+}
+const q = { id: 8, s: 102, x: 0, phase: 1, v: 8, watts: 280 };
+for (let i = 0; i < 600; i++) {
+  q.v = 5 + 3 * Math.sin(i / 45);
+  const angle = q.cassetteAngle,
+    phase = q.phase;
+  advanceCranks(q, 1 / 60, 0, 0);
+  if (i)
+    assert(
+      Math.abs(
+        Math.sin(
+          (q.cassetteAngle - angle - (q.phase - phase) * gears[q.gear].ratio) /
+            2,
+        ),
+      ) < 1e-8,
+    );
+  for (const side of [-1, 1]) {
+    const pin = new Vector3(side * 0.095, side * 0.169, 0)
+      .applyAxisAngle(new Vector3(1, 0, 0), Math.PI - q.phase)
+      .add(new Vector3(0, 0.32, 0.03));
+    assert(pin.distanceTo(pedalStroke(q.phase, side, 0, 0).pedal) < 1e-8);
+  }
+}
+q.watts = 0;
+for (let i = 0; i < 90; i++) advanceCranks(q, 1 / 60, 0, 0);
+const settled = q.cassetteAngle;
+advanceCranks(q, 1 / 60, 0, 0);
+assert.equal(q.cassetteAngle, settled);
+const p = { id: 0, s: 100, x: 0 },
+  other = { id: 9, s: 102.25, x: 0 };
+const choose = bikeSelection(),
+  selected = new Uint8Array(176).fill(1);
+const pick = () => choose([p, q, other], p, 1, 0, selected);
+assert.equal(pick(), 8);
+q.s = 102.4;
+assert.equal(pick(), 8);
+q.s = 103;
+assert.equal(pick(), 9);
+other.s = q.s = 105;
+assert.equal(pick(), -1);
+q.s = 97;
+assert.equal(choose([p, q], p, -1, 0, selected), 8);
+console.log(
+  "Independent shifting, crank alignment, freewheeling and detail selection passed",
+);

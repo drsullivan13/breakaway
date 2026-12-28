@@ -1,0 +1,92 @@
+import { fetchAsset } from "./assets.mjs";
+import assert from "node:assert/strict";
+import { PerspectiveCamera, Vector3 } from "three";
+global.fetch = fetchAsset;
+const { at, direction, shoulder } = await import("../race.js");
+const { trackingCamera } = await import("../tracking-camera.js");
+for (const aspect of [390 / 844, 1, 16 / 9]) {
+  const cam = new PerspectiveCamera(aspect < 1 ? 70 : 54, aspect, 0.1, 9000);
+  const p = { s: 0, x: 0 },
+    r = { p, group: [p], camera: "track" };
+  let maximum = 0,
+    worst,
+    vertical = 0;
+  const v = new Vector3();
+  for (const lane of [-1, 0, 1]) {
+    const track = trackingCamera();
+    for (let s = 0; s <= 65000; s += 2) {
+      p.s = s;
+      p.x = lane * Math.min(2.68, shoulder(s) - 0.61);
+      const side = track(cam, r, 0.12);
+      assert(side === 1 || side === -1);
+      cam.updateMatrixWorld();
+      const d = direction(s),
+        sn = Math.sin(d),
+        cs = Math.cos(d);
+      for (const [y, z] of [
+        [0.34, 0.81],
+        [0.34, -0.83],
+        [1.65, -0.32],
+        [0, 0.48],
+        [0, -0.47],
+      ]) {
+        v.set(
+          at(s, 0) + p.x * cs + z * sn,
+          at(s) + y,
+          at(s, 1) - p.x * sn + z * cs,
+        ).project(cam);
+        assert(Number.isFinite(v.x) && v.z > 0 && v.z < 1);
+        if (Math.abs(v.x) > maximum) {
+          maximum = Math.abs(v.x);
+          worst = { s, lane, y, z };
+        }
+        if (Math.abs(v.y) > vertical) {
+          vertical = Math.abs(v.y);
+          worst = {
+            s,
+            lane,
+            y,
+            z,
+            cam: cam.position.toArray(),
+            rider: [at(s, 0) + p.x * cs, at(s), at(s, 1) - p.x * sn],
+          };
+        }
+      }
+    }
+  }
+  console.log({ aspect, maximum, vertical, worst });
+  assert(maximum < 1 && vertical < 1);
+  const track = trackingCamera();
+  p.x = 0;
+  p.s = 64700;
+  const q = { s: p.s, x: 1.25 };
+  r.group.push(q);
+  assert.equal(track(cam, r, 1), -1);
+  const original = cam.position.clone();
+  q.x = -1.25;
+  for (let i = 0; i < 60; i++) assert.equal(track(cam, r, 0.016), -1);
+  assert(cam.position.y - original.y > 1);
+  r.rear = true;
+  const held = cam.position.clone();
+  assert.equal(track(cam, r, 0.1), 0);
+  assert(held.equals(cam.position));
+  r.rear = false;
+  r.camera = "chase";
+  assert.equal(track(cam, r, 0.1), 0);
+  r.camera = "track";
+  assert.equal(track(cam, r, 0.1), 1);
+}
+const { trackingFlow } = await import("../effects.js");
+const camera = new PerspectiveCamera(54, 1.6, 0.1, 1000);
+const flow = new Vector3();
+for (const side of [-1, 1]) {
+  camera.position.set(side * 3, 0, 0);
+  camera.lookAt(0, 0, 0);
+  camera.updateMatrixWorld();
+  trackingFlow(flow, camera, 0, 1, 0);
+  assert(Math.abs(flow.z) < 1e-6 && Math.abs(flow.y) < 1e-6);
+  assert(flow.x * side < -0.5);
+}
+trackingFlow(flow, null);
+assert.deepEqual(flow.toArray(), [0, 0, 1]);
+console.log("Lateral tracking blur and radial chase reset passed");

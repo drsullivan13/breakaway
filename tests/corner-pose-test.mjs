@@ -1,0 +1,73 @@
+import { fetchAsset } from "./assets.mjs";
+import assert from "node:assert/strict";
+import { Vector3 } from "three";
+import { balance, grip } from "../cycling-motion.js";
+import { pedalStroke } from "../rider-leg.js";
+
+let maxReach = 0,
+  maxOpen = 0;
+for (let id = 0; id < 176; id++) {
+  const breadth = id ? 0.925 + ((id * 37) % 15) * 0.01 : 1;
+  const size = id ? 0.955 + ((id * 11) % 10) * 0.01 : 1;
+  for (const sign of [-1, 1]) {
+    const lean = sign * 0.48;
+    const r = { id, phase: sign > 0 ? 0 : Math.PI, drive: 0, v: 12, watts: 0 };
+    for (const tuck of [0, 0.25, 0.5, 0.75, 1]) {
+      const b = balance(r, tuck, 0, size, 2, 0, lean);
+      assert(Math.abs(b.headRoll + lean) < 0.4 * Math.abs(lean));
+      assert(Math.sign(b.headRoll + lean) === sign);
+      assert.equal(balance(r, tuck, 1, size, 2, 0, lean).kneeOpen, 0 * sign);
+      for (const side of [-1, 1]) {
+        const half = side * 0.175 * breadth;
+        const anchor = new Vector3(
+          b.sx + half * b.rightX,
+          b.sy + half * b.rightY,
+          b.sz + half * b.rightZ,
+        );
+        const hand = grip(new Vector3(), side, tuck);
+        maxReach = Math.max(maxReach, anchor.distanceTo(hand));
+        const plain = pedalStroke(r.phase, side, 0, 0);
+        const leg = pedalStroke(r.phase, side, 0, 0, 0, b.kneeOpen);
+        assert(leg.pedal.equals(plain.pedal));
+        assert(Math.abs(leg.hip.distanceTo(leg.knee) - 0.449) < 1e-6);
+        assert(Math.abs(leg.ankle.distanceTo(leg.knee) - 0.439) < 1e-6);
+        const open = (leg.knee.x - plain.knee.x) * side;
+        if (sign === side) assert(Math.abs(open) < 1e-6);
+        else assert(open > 0.04);
+        maxOpen = Math.max(maxOpen, open);
+      }
+    }
+  }
+}
+console.log({ maxReach, maxOpen });
+assert(maxReach < 0.619);
+
+// On the Peyragudes descent check that the player lifts the inside foot before
+// committing to the right turn and holds it while the bunch leans over.
+import { doubleFile } from "./descent-scenario.mjs";
+global.fetch = fetchAsset;
+const { race, roadBend } = await import("../race.js");
+for (const rate of [8, 24, 60, 120]) {
+  const r = doubleFile(race);
+  let early = false,
+    apex = false;
+  while (r.time < 50 && r.p.s < 16760) {
+    r.tick(1 / rate);
+    const p = r.p;
+    const acceleration = roadBend(p.s) * p.v * p.v;
+    if (
+      p.s > 16705 &&
+      p.s < 16717 &&
+      acceleration > -1.55 &&
+      p.coastSide === -1
+    )
+      early = true;
+    if (p.s > 16721 && p.s < 16759) {
+      apex = true;
+      assert(Math.cos(p.phase) < -0.99);
+      assert.equal(p.rpm, 0);
+    }
+  }
+  assert(early && apex);
+}
+console.log("Pedal anticipation and outside-foot loading passed");

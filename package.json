@@ -1,10 +1,11 @@
 {
   "name": "breakaway",
   "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
+  "description": "A single-stage cycling simulator for desktop and mobile browsers",
   "scripts": {
-    "test": "node test.mjs",
+    "test": "node tests/test.mjs",
+    "test:quick": "node tests/tracking-camera-test.mjs && node tests/pursuit-test.mjs && node tests/bunch-braking-test.mjs",
+    "bench": "node tests/simulation-bench.mjs",
     "compact": "node tools/compact.mjs",
     "prebuild": "node tools/survey.mjs && node tools/relief-mips.mjs",
     "build": "esbuild view.js --bundle --format=esm --external:./race.js --minify --outfile=engine.js",

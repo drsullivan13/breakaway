@@ -13,4 +13,4 @@ The original build is Breakaway-shadows. The optimized build initializes rider f
 
 The benchmark stages the starting formation at each distance. It measures 1,200 single steps at 1× and 320 five-step batches for each 30× scenario, assuming a display interval of 1/60 s. Both trials matched all 16 serialized race states per comparison. Browser timing resolution and other work on the machine can affect results. These timings exclude graphics and do not establish frame rates on physical devices.
 
-For reproduction, extract race.js from Breakaway-shadows.zip to a separate location. Follow the simulation-browser.mjs instructions in README.md.
+For reproduction, extract race.js from Breakaway-shadows.zip to a separate location. Follow the tests/simulation-browser.mjs instructions in README.md.
