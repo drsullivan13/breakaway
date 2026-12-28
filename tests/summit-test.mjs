@@ -7,6 +7,18 @@ for (const gate of [0, 15000, 37000, 65000]) {
 }
 for (const s of [650, 13700, 31000, 44000, 64000])
   assert.equal(crowdLevel(s), 0);
+// Each approach and exit extends 65 metres past the spectator zone.
+for (const [start, end] of [
+  [0, 460],
+  [14480, 15520],
+  [36480, 37520],
+  [64480, 65032],
+]) {
+  assert.equal(crowdLevel(start - 65), 0);
+  assert(crowdLevel(start - 64) > 0);
+  assert(crowdLevel(end + 64) > 0);
+  assert.equal(crowdLevel(end + 65), 0);
+}
 const b = await launchBrowser({ webgl: false });
 try {
   const p = await b.newPage({
@@ -79,6 +91,21 @@ try {
   await p.tap("#resume");
   await p.waitForFunction(
     () => gains[1].gain.value > 0.5 && gains[0].gain.value > 0.5,
+  );
+  // Resume inside the 180 ms fade window, at the same grid position.
+  await p.evaluate(() => {
+    const button = document.querySelector("#sound");
+    button.click();
+    button.click();
+  });
+  await p.waitForTimeout(300);
+  assert(
+    await p.evaluate(
+      () =>
+        sources.length === 7 &&
+        gains[0].context.state === "running" &&
+        gains.every((node) => node.gain.value > 0.5),
+    ),
   );
   await p.tap("#radio-open");
   await p.waitForFunction(() => gains[0].context.state === "suspended");

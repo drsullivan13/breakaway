@@ -104,7 +104,9 @@ On pause, expand Stage times and ride data to see the active mode, drawing resol
 
 The speaker button or Race sound in Controls and the pause menu turns on wind, bicycle and crowd audio. The bike sounds are synthesized locally with Web Audio. Freehub clicks follow wheel speed while coasting. Chain sound tracks crank speed and front ring size. Changes under load add a brief gear sound. Wind softens in the draft. Brake friction follows applied braking and tyre noise changes with speed, water and snow cover. Sound follows the simulated bike speed even at accelerated race time. Muting, pausing and opening Team Radio fade and suspend the audio graph.
 
-Run `node tests/bike-sound-test.mjs` to render the bike mix at 44.1 and 48 kHz in Chromium. Run `node tests/summit-test.mjs` to check the sound controls, crowd download and audio suspension with the WebGL scene stubbed.
+The bike mixer samples the simulation up to 40 times a second. It schedules a Web Audio change only when a target value or its fade time changes. A pause clears the cached crowd position so resuming on the same spot brings the spectators back.
+
+Run `node tests/bike-sound-test.mjs` to count scheduled changes and render the bike mix at 44.1 and 48 kHz in Chromium. Run `node tests/summit-test.mjs` to check the sound controls, crowd download and audio suspension with the WebGL scene stubbed.
 
 The game downloads the 18.5-second cheering loop only after you opt in. Crowd volume rises on the approach to the start and mountain gates and fades beyond the barriers. The audio and spectator cutouts are generated assets. Spectators use two background strips with an extra row in High detail. Small groups of individual spectators stand at the rail in both modes. Flags use a subdivided mesh animated in a vertex shader. Reduced motion freezes the flags.
 

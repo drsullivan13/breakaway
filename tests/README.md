@@ -12,6 +12,8 @@ Run commands from the project root after `npm ci`. Node 22 or newer is recommend
 | `node tests/road-pose-test.mjs` | Compare 3,168 rider transforms with independent placements across the grid, corners and finish |
 | `node tests/verge-grass-test.mjs` | Check wind bounds, section boundaries, camera reversal and buffer reuse |
 | `node tests/terrain-photos-test.mjs` | Check the shared terrain photo tracker in Chromium through cancellation, fetch and decode failures |
+| `node tests/bike-sound-test.mjs` | Count Web Audio events over ten seconds at steady speed and on a descent, then check levels, shifts and fades |
+| `node tests/summit-test.mjs` | Check crowd coverage, a single loop download, quick mute and resume, suspension and Team Radio |
 | `node tests/desktop-controls.mjs` | Desktop steering, effort and sprint in Chromium |
 | `node tests/line-controls.mjs --wind` | Exercise touch effort, braking and steering with a crosswind at fixed 250 ms intervals |
 | `node tests/clock-controls.mjs` | Replay slow frames, pause, resume and time acceleration with rendering disabled |

@@ -4,6 +4,43 @@ const browser = await launchBrowser({ webgl: false });
 try {
   const page = await browser.newPage();
   await page.goto("http://localhost:3000");
+  const counts = await page.evaluate(async () => {
+    const { bikeSound } = await import("../bike-sound.js");
+    const { race } = await import("../race.js");
+    const original = AudioParam.prototype.setTargetAtTime;
+    let calls = 0;
+    AudioParam.prototype.setTargetAtTime = function (...args) {
+      calls++;
+      return original.apply(this, args);
+    };
+    try {
+      function schedule(ride) {
+        const ctx = new OfflineAudioContext(1, 480000, 48000);
+        const mix = bikeSound(ctx);
+        const r = race();
+        r.wind = 1;
+        for (const rider of r.group) rider.s += 16600;
+        calls = 0;
+        for (let frame = 0; frame < 600; frame++) {
+          if (ride) {
+            r.weather = Math.floor(frame / 200);
+            r.brake = frame % 100 < 12 ? 0.25 : 0;
+            r.tick(1 / 60);
+          }
+          mix.update(r, frame / 60);
+        }
+        return calls;
+      }
+      return { steady: schedule(false), descent: schedule(true) };
+    } finally {
+      AudioParam.prototype.setTargetAtTime = original;
+    }
+  });
+  // One master fade and eleven initial channel targets. The descent
+  // previously sent all eleven targets on each of 300 mixer ticks.
+  assert.equal(counts.steady, 12);
+  assert(counts.descent > counts.steady && counts.descent < 3301);
+  console.log("Ten-second automation event counts", counts);
   for (const hz of [44100, 48000]) {
     const data = await page.evaluate(async (hz) => {
       const { bikeSound } = await import("../bike-sound.js");
@@ -25,6 +62,11 @@ try {
         r.braking = settings.braking || 0;
         const mix = bikeSound(ctx);
         mix.update(r, 0);
+        if (settings.restart) {
+          mix.quiet(0.15);
+          mix.quiet(0.17);
+          mix.update(r, 0.25);
+        }
         if (settings.change) {
           r.p.shiftRemaining = 0.1;
           r.p.shiftDuration = 0.23;
@@ -50,6 +92,7 @@ try {
         park: { ...coast, v: 0 },
         easy: { v: 4 },
         pedal: {},
+        resumed: { restart: true },
         shelter: { draft: 0.72 },
         coast,
         fast: { ...coast, v: 26 },
@@ -70,6 +113,7 @@ try {
     }
     assert.equal(data.park.peak, 0);
     assert(data.pedal.rms > data.easy.rms);
+    assert(Math.abs(data.resumed.rms / data.pedal.rms - 1) < 0.02);
     assert(data.pedal.rms > data.shelter.rms);
     assert(data.fast.rms > data.coast.rms);
     assert(data.brake.rms > data.coast.rms);

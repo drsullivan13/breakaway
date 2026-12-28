@@ -9,14 +9,15 @@ export function spectatorZone(s) {
 }
 export function crowdLevel(s) {
   for (const [start, end, gate] of zones) {
+    if (s <= start - 65) break;
+    if (s >= end + 65) continue;
     const fade = Math.min(1, (s - start + 65) / 95, (end + 65 - s) / 95);
-    if (fade > 0)
-      return (
-        fade *
-        (0.65 +
-          0.16 * Math.sin(s * 0.057) +
-          0.72 * Math.exp(-Math.abs(s - gate) / 85))
-      );
+    return (
+      fade *
+      (0.65 +
+        0.16 * Math.sin(s * 0.057) +
+        0.72 * Math.exp(-Math.abs(s - gate) / 85))
+    );
   }
   return 0;
 }
@@ -36,14 +37,10 @@ export function audience(ctx) {
     })
     .catch((e) => console.warn("Crowd audio unavailable", e));
   let last = 0;
-  return (level) => {
+  return (level, now) => {
     if (level === last || (Math.abs(level - last) < 0.012 && level !== 0))
       return;
     last = level;
-    gain.gain.setTargetAtTime(
-      level,
-      ctx.currentTime,
-      level === 0 ? 0.015 : 0.18,
-    );
+    gain.gain.setTargetAtTime(level, now, level === 0 ? 0.015 : 0.18);
   };
 }

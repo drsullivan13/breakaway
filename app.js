@@ -13,9 +13,7 @@ import { results } from "./results.js";
 import { lineControl } from "./line-control.js";
 import { radioPanel } from "./radio.js";
 import { pursuitMarker, pursuitTracker } from "./pursuit.js";
-import { audience, crowdLevel } from "./summit.js";
-import { bikeSound } from "./bike-sound.js";
-let cheer;
+import { raceSound } from "./race-sound.js";
 import { dashboard, report } from "./telemetry.js";
 const telemetry = dashboard(document.querySelector("#raceboard"));
 import { navigatorFor } from "./navigation.js";
@@ -44,10 +42,7 @@ let r,
   rate = 1,
   keys = new Set(),
   owners = new Map(),
-  tapped = new Set(),
-  audio,
-  bikeAudio,
-  on = false;
+  tapped = new Set();
 const line = lineControl($("#hud"), $("#line-guide"), () =>
   playing && !keys.has("ArrowLeft") && !keys.has("ArrowRight") ? r : null,
 );
@@ -116,41 +111,7 @@ const dlg = $("dialog"),
     [t / 3600, (t / 60) % 60, t % 60]
       .map((v) => String(Math.floor(v)).padStart(2, "0"))
       .join(":");
-let audioIdle;
-function quietSound() {
-  if (!audio) return;
-  bikeAudio.quiet();
-  cheer(0);
-  clearTimeout(audioIdle);
-  // Finish the short fade before suspending the graph. Resuming a ride
-  // before this timeout expires keeps the same loops running.
-  audioIdle = setTimeout(() => {
-    if (!on || !playing) audio.suspend();
-  }, 180);
-}
-function sound() {
-  $("#sound").setAttribute("aria-pressed", String(on));
-  $("#mix").value = on ? "on" : "off";
-  $("#sound").innerHTML =
-    '<svg viewBox="0 0 24 24"><path d="M3 9h4l5-5v16l-5-5H3z' +
-    (on ? "M16 8q4 4 0 8m3-11q7 7 0 14" : "M16 9l6 6m-6 0 6-6") +
-    '"/></svg>';
-  quietSound();
-}
-sound();
-$("#sound").onclick = () => {
-  on = !on;
-  if (!audio) {
-    audio = new AudioContext();
-    bikeAudio = bikeSound(audio);
-    cheer = audience(audio);
-  }
-  if (on) audio.resume();
-  sound();
-};
-$("#mix").onchange = () => {
-  if (($("#mix").value === "on") !== on) $("#sound").click();
-};
+const sound = raceSound($("#sound"), $("#mix"), () => playing);
 $("#full").onclick = () =>
   document.fullscreenElement
     ? document.exitFullscreen()
@@ -274,7 +235,7 @@ function suspend() {
   keys.clear();
   if (r) r.sprinting = false;
   tapped.clear();
-  quietSound();
+  sound.pause();
 }
 const radio = $("#radio");
 function openRadio() {
@@ -558,10 +519,7 @@ function frame(now) {
   const refresh = now >= next || p.finish;
   const altitude = refresh && refreshReadouts(r, line.effort);
   line.update();
-  if (on) {
-    bikeAudio.update(r);
-    cheer(crowdLevel(p.s));
-  }
+  sound.update(r);
   if (now - lastSave > 15000) {
     save();
     lastSave = now;
@@ -589,10 +547,7 @@ function run() {
   simulation.reset();
   frames = 0;
   last = performance.now();
-  if (on) {
-    clearTimeout(audioIdle);
-    audio.resume();
-  }
+  sound.resume();
   playing = true;
   frameID = requestAnimationFrame(frame);
 }
@@ -604,10 +559,7 @@ start.disabled = false;
 start.onclick = () => begin(null);
 async function begin(snapshot) {
   // Unlock audio during the start gesture before awaiting the WebGL scene.
-  if (on) {
-    clearTimeout(audioIdle);
-    audio.resume();
-  }
+  sound.resume();
   const resume = $("#continue");
   if (resume) resume.hidden = true;
   $("#help").disabled = true;
@@ -652,7 +604,7 @@ async function begin(snapshot) {
     run();
   } catch (error) {
     console.error(error);
-    quietSound();
+    sound.pause();
     // Reload clears failed module requests, partial GPU state and workers.
     // Retry a requested Continue only if the checkpoint is still present.
     const reason =

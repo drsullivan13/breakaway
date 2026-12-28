@@ -4,6 +4,18 @@ import { airflow, rollingResistance } from "./race.js";
 const unit = (x) => Math.min(1, Math.max(0, x));
 const circumference = 2 * Math.PI * wheelRadius;
 
+// Web Audio keeps approaching a target until a new event changes it.
+// A faster fade to the same level (for example on pause) still matters.
+function smooth(param) {
+  let target, decay;
+  return (value, now, seconds) => {
+    if (value === target && seconds === decay) return;
+    param.setTargetAtTime(value, now, seconds);
+    target = value;
+    decay = seconds;
+  };
+}
+
 // One source runs continuously for each texture. Mechanical loops are
 // indexed by distance, so no timers or per-tooth audio nodes are needed.
 export function bikeSound(ctx) {
@@ -35,9 +47,9 @@ export function bikeSound(ctx) {
     source.connect(filter).connect(gain).connect(master);
     source.start(0, offset);
     return {
-      level: gain.gain,
-      speed: source.playbackRate,
-      tone: filter.frequency,
+      level: smooth(gain.gain),
+      speed: smooth(source.playbackRate),
+      tone: smooth(filter.frequency),
     };
   }
   // Each impact starts with a short broadband attack followed by a
@@ -118,42 +130,27 @@ export function bikeSound(ctx) {
       change.start(now);
     }
     previous = shifts;
-    wind.level.setTargetAtTime(
-      0.012 * Math.min(relative, 32) * exposure,
-      now,
-      0.09,
-    );
-    wind.tone.setTargetAtTime(340 + 335 * fast, now, 0.1);
-    tyres.tone.setTargetAtTime((snow ? 320 : 520) + 500 * fast, now, 0.06);
-    tyres.level.setTargetAtTime(
-      moving * (0.045 + 0.075 * fast + 0.055 * powder),
-      now,
-      0.045,
-    );
-    spray.level.setTargetAtTime(
-      wet ? moving * (0.005 + 0.019 * fast) : 0,
-      now,
-      0.06,
-    );
-    pads.tone.setTargetAtTime(1180 + 950 * fast, now, 0.06);
-    pads.level.setTargetAtTime(moving * 0.14 * unit(r.braking / 5), now, 0.032);
-    hub.speed.setTargetAtTime(Math.max(0.1, v / circumference / 5), now, 0.018);
-    hub.level.setTargetAtTime(driven ? 0 : moving * 0.205, now, 0.014);
-    chain.speed.setTargetAtTime(
-      Math.max(0.1, (rpm * (gear?.front || 34)) / 4080),
-      now,
-      0.025,
-    );
-    chain.level.setTargetAtTime(
+    wind.level(0.012 * Math.min(relative, 32) * exposure, now, 0.09);
+    wind.tone(340 + 335 * fast, now, 0.1);
+    tyres.tone((snow ? 320 : 520) + 500 * fast, now, 0.06);
+    tyres.level(moving * (0.045 + 0.075 * fast + 0.055 * powder), now, 0.045);
+    spray.level(wet ? moving * (0.005 + 0.019 * fast) : 0, now, 0.06);
+    pads.tone(1180 + 950 * fast, now, 0.06);
+    pads.level(moving * 0.14 * unit(r.braking / 5), now, 0.032);
+    hub.speed(Math.max(0.1, v / circumference / 5), now, 0.018);
+    hub.level(driven ? 0 : moving * 0.205, now, 0.014);
+    chain.speed(Math.max(0.1, (rpm * (gear?.front || 34)) / 4080), now, 0.025);
+    chain.level(
       driven ? moving * (0.055 + 0.115 * unit(p.watts / 630)) : 0,
       now,
       0.018,
     );
   }
   function quiet(now = ctx.currentTime) {
+    if (!running) return;
     master.gain.setTargetAtTime(0, now, 0.009);
     for (const channel of [wind, tyres, spray, pads, hub, chain])
-      channel.level.setTargetAtTime(0, now, 0.012);
+      channel.level(0, now, 0.012);
     running = false;
     next = 0;
   }
