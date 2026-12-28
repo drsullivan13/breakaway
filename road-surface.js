@@ -1,3 +1,4 @@
+import { cycleMetres, strokeMetres } from "./road-markings.js";
 import { unpack } from "./packed.js";
 import * as T from "three";
 export const pavementField = { value: null };
@@ -67,17 +68,26 @@ export function roadSurface(map, uv, color) {
 
     // Integrate thin stripes over the projected pixel footprint so their
     // edges and the gaps between dashes don't flash as they recede.
-    float px=max(.006,fwidth(x));
+    float laneMetres=roadLateral();
+    float px=max(.006,fwidth(${uv}.x)*5.);
     float py=max(.008,fwidth(pavementMetres));
-    float edge=clamp((.055-abs(x-3.46))/px+.5,0.,1.)*min(1.,.11/px);
-    float centre=clamp((.052-x)/px+.5,0.,1.)*min(1.,.104/px);
-    float dash=clamp((1.-abs(mod(pavementMetres-1.,4.)-2.))/py+.5,0.,1.);
-    dash=mix(dash,.5,smoothstep(1.,4.,py));
+    float edge=clamp((.055-abs(x-3.46))/px+.5,0.,min(1.,.11/px));
+    // Keep the centre stripe 12 cm wide even when the road narrows.
+    float cx=max(.006,fwidth(laneMetres));
+    float centre=clamp((.06-abs(laneMetres))/cx+.5,0.,min(1.,.12/cx));
+    float strokes=1.+2.*step(.5,markingStyle);
+    float period=${cycleMetres}./strokes;
+    float gap=abs(mod(pavementMetres+.5*period,period)-.5*period);
+    float dash=clamp((${strokeMetres / 2}-gap)/py+.5,0.,1.);
+    dash=mix(dash,${strokeMetres}./period,smoothstep(.25*period,period,py));
+    dash=max(dash,step(1.5,markingStyle));
     float ring=clamp((.275-abs(mod(station-.725,2.)-1.))/py+.5,0.,1.);
     ring=mix(ring,.275,smoothstep(.5,2.,py));
     float line=max(centre*dash*(1.-circular),edge*mix(1.,ring,circular));
     float chips=smoothstep(.52,.76,wear.g-grit*.72+repair*.24);
-    float pigment=clamp(.54+grain+grit*.92-.28*chips,.16,.9);
+    // Tar repairs interrupt the paint. Filter the wear with the same
+    // samples as the surrounding pavement to avoid crawling speckles.
+    float pigment=clamp(.54+grain+grit*.92-.34*chips,.1,.9)*(1.-.78*repair);
     pavementColor=mix(pavementColor,vec3(.88,.875,.84),line*pigment);
     float shoulder=smoothstep(3.28,3.83,x+grain*.56+grit*.16)*(1.-circular);
     ${color}=mix(pavementColor,vec3(.30,.24,.165)*(1.+grit),shoulder);

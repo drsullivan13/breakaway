@@ -1,3 +1,4 @@
+import { markingProfile, markingAt } from "./road-markings.js";
 import { carbonTyre, raceTyre } from "./bike-fit.js";
 import { smoothEdges } from "./road-edge.js";
 import { cutMountains } from "./mountain-cut.js";
@@ -135,6 +136,7 @@ import {
   at,
   roadXZ,
   roadDistance,
+  finishStage,
   length as stageLength,
   roundabout,
   roadSlope,
@@ -822,6 +824,7 @@ const texture = async (name) => {
   return t;
 };
 let shadeWindow;
+const markings = markingProfile(finishStage.profiles);
 const asphalt = new T.MeshPhongMaterial({
   specular: 0x34302e,
   shininess: 11,
@@ -1494,7 +1497,9 @@ function* segment(n) {
       const edge = edgeAt(s);
       // Survey stations stretch on the bends. Keep the scan and dashes
       // in travelled metres across chunk boundaries and the finish runout.
-      const roadV = side ? 0 : (s < 0 ? s : roadDistance(s) + Math.max(0, s - stageLength)) / 5;
+      const metres = side ? 0 : s < 0 ? s : roadDistance(s) + Math.max(0, s - stageLength);
+      const roadV = metres / 5;
+      const marking = side ? 0 : markingAt(markings, metres);
       const spread = side && 0.47 + 0.53 * clamp((s - 770) / 120, 0, 1);
       const dip = side && 0.065 * Math.cos(s / 41);
       const ring = side && roundabout(s);
@@ -1542,7 +1547,7 @@ function* segment(n) {
         if (side) uv.push(tmp.x / 9, tmp.z / 9);
         else uv.push(strip[j] / 5, roadV);
         if (!side) {
-          coordinates.push(x, s);
+          coordinates.push(x, s, marking);
           paintCoordinates(writing, s, x);
         } else {
           const occlusion = shadeWindow.verge(s, x);
@@ -1582,7 +1587,7 @@ function* segment(n) {
     if (!side)
       ribbonMesh.geometry.setAttribute(
         "roadPlace",
-        new T.Float32BufferAttribute(coordinates, 2),
+        new T.Float32BufferAttribute(coordinates, 3),
       );
     if (!side)
       ribbonMesh.geometry.setAttribute(

@@ -1,0 +1,34 @@
+// A French T1 cycle has one 3 m stroke in 13 m. T3 fits three in
+// the same interval. Centre a stroke on each boundary so the styles
+// meet inside paint even when the 2 m road rows straddle a change.
+export const cycleMetres = 13;
+export const strokeMetres = 3;
+
+// Illustrative passing restrictions derived from the road survey.
+// Use the same cumulative distances as the pavement and the wheels.
+export function markingProfile({ bends, roadDistances }) {
+  const count = Math.floor(roadDistances.at(-1) / cycleMetres) + 1;
+  const styles = new Uint8Array(count);
+  for (let i = 0; i < bends.length; i++) {
+    const curvature = Math.abs(bends[i]);
+    if (curvature < 1 / 75) continue;
+    const cell = Math.floor(roadDistances[i] / cycleMetres);
+    const sharp = curvature >= 1 / 42;
+    const radius = sharp ? 4 : 1;
+    for (
+      let j = Math.max(0, cell - radius);
+      j <= Math.min(count - 1, cell + radius);
+      j++
+    ) {
+      if (sharp && Math.abs(j - cell) <= 1) styles[j] = 2;
+      else if (!styles[j]) styles[j] = 1;
+    }
+  }
+  return styles;
+}
+
+// Continue the end markings along the launch area and finish runout.
+export function markingAt(styles, metres) {
+  const cell = Math.floor(metres / cycleMetres);
+  return styles[Math.max(0, Math.min(cell, styles.length - 1))];
+}

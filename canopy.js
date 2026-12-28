@@ -6,21 +6,23 @@ import { cols, rows, sections, span } from "./woodland.js";
 // Four consecutive 160 m sections occupy a circular texture. Scale the
 // vertical coordinates in the vertex shader, before fragment interpolation.
 export const canopyVertex = `
-attribute vec2 roadPlace; attribute vec3 chalkPlace; varying vec3 vChalk;
+attribute vec3 roadPlace; attribute vec3 chalkPlace; varying vec3 vChalk;
 varying vec2 canopyUV;
-varying float pavementMetres;
+varying float pavementMetres, markingStyle;
 `;
 export const canopyCoordinates = `
 vChalk=chalkPlace;
 pavementMetres=uv.y*5.;
-canopyUV=roadPlace*vec2(1./${span}.,1./640.)+vec2(.5,0.);
+markingStyle=roadPlace.z;
+canopyUV=roadPlace.xy*vec2(1./${span}.,1./640.)+vec2(.5,0.);
 `;
 export const canopyFragment =
   paintShader +
   `
 varying vec2 canopyUV;
-varying float pavementMetres;
+varying float pavementMetres, markingStyle;
 uniform sampler2D forestShade;
+float roadLateral(){ return (canopyUV.x-.5)*${span}.; }
 float canopyCover(){
   float trees=texture2D(forestShade,canopyUV,.32).r;
   #ifdef RIDER_MASK

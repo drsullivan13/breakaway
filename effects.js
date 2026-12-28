@@ -1,5 +1,4 @@
 import * as T from "three";
-import { span } from "./woodland.js";
 import { uploadSpan } from "./instance-updates.js";
 
 export const climate = { value: 0 };
@@ -49,7 +48,7 @@ export function surfaces(
      outgoingLight=outgoingLight*(1.-image.a*amount)+image.rgb*amount;
     }
   if(weather>1.5){
-   float lane=(canopyUV.x-.5)*${span}.;
+   float lane=roadLateral();
    float tracks=smoothstep(.12,.59,abs(abs(lane)-1.41)+ripple*.61);
    float snow=clamp(.22+.58*tracks+.23*smoothstep(2.,3.,abs(lane))+.4*(grain-.12),0.,1.);
    ${
