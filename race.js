@@ -140,6 +140,11 @@ function reserveForecast(p) {
   return { watts, seconds: 60, fraction };
 }
 
+// Preserve a neighbouring line if the gap will close in the next
+// 850 ms. Wheels already on our line use longitudinal braking instead.
+function converging(gap, side, closing) {
+  return side >= 0.64 && gap <= 2.15 + Math.max(0, closing) * 0.85;
+}
 export function race(saved, start = "rolling") {
   const group = Array.from({ length: 176 }, (_, i) => {
     let j = i === 0 ? 28 : i === 28 ? 0 : i;
@@ -968,14 +973,14 @@ export function race(saved, start = "rolling") {
       }
       // Use start-of-step speeds for both riders. The leader has
       // already moved, so using its final speed amplifies braking.
-      if (
-        w < 0.66 &&
-        d < 13 &&
-        (applied[q.id] > 1 || (q.v < 2 && v > q.v + 1))
-      ) {
+      if (w < 0.66 && d < 13 && (applied[q.id] > 1 || v > q.v + 0.35)) {
+        const closing = Math.max(0, v - entrySpeed[q.id]);
+        // Budget space for the next step and a standing wheel. Start
+        // matching speed while there is still room to pass.
+        const safeGap = d - Math.min(0.55, 0.16 * closing);
         emergency = Math.max(
           emergency,
-          wheelBrake(v, entrySpeed[q.id], d, applied[q.id]),
+          wheelBrake(v, entrySpeed[q.id], safeGap, applied[q.id]),
         );
       }
       // Leave room to coast when the next wheel reaches the exit first.
@@ -998,9 +1003,9 @@ export function race(saved, start = "rolling") {
       // Allow a longer braking margin when the tyres have less grip,
       // including while peeling out of a slowing line to pass.
       const margin = 0.5 * (1 - traction);
-      if (w < 0.64 && d < 2.25 + margin + Math.max(0, v - q.v) * 0.45) {
+      if (w < 0.66 && d < 2.25 + margin + Math.max(0, v - q.v) * 0.45) {
         blocking = true;
-        limit = Math.min(limit, Math.max(0, q.v + (d - 2 - margin) * 2));
+        limit = Math.min(limit, Math.max(0, q.v + (d - 2.16 - margin) * 2));
         target = r.x;
       } else if (!blocking && w < Math.min(3.7, 0.8 + d * 0.25) && d > 2.25) {
         const cost =
@@ -1897,6 +1902,23 @@ export function race(saved, start = "rolling") {
         if (offset > 0.35 && offset < 1.65 && Math.abs(room) < lateral)
           target = side * Math.max(side * target, side * room);
       }
+      // Leave an open path around a stopped captain and the two
+      // domestiques waiting with them. Choose a side while still rolling.
+      const queue =
+        p.v < 0.5 &&
+        state.brake &&
+        !me &&
+        r.id > 2 &&
+        r !== helper &&
+        r.s < p.previous + 3;
+      if (queue && r.s > p.previous - 35) {
+        const side =
+          Math.abs(p.x) > lateral - 1.35
+            ? -Math.sign(p.x)
+            : Math.sign(r.x - p.x) || (r.id % 2 ? 1 : -1);
+        const clearance = 1.55;
+        target = side * Math.max(side * target, side * p.x + clearance);
+      }
       // Start easing in before touching a neighbour. A small deadband keeps a
       // line of followers from amplifying tiny lateral corrections.
       let low = -lateral,
@@ -1909,9 +1931,12 @@ export function race(saved, start = "rolling") {
           : lateral;
       const launchTraffic = state.grid && state.time < 30;
       const merging = cornering || launchTraffic ? 3.25 : 2.05;
-      for (let j = i - 1; j >= 0 && group[j].previous - r.s < merging; j--) {
+      for (let j = i - 1; j >= 0 && group[j].previous - r.s < 7; j--) {
         const q = group[j];
         if (q.finish) continue;
+        const gap = q.previous - r.s;
+        if (gap >= merging && !converging(gap, Math.abs(q.x - r.x), v - q.v))
+          continue;
         if (
           (cornering || launchTraffic) &&
           Math.abs(q.x - r.x) < 0.66 &&
@@ -1941,16 +1966,17 @@ export function race(saved, start = "rolling") {
       }
       for (
         let j = i + 1;
-        j < group.length && r.s - group[j].previous < 3.25;
+        j < group.length && r.s - group[j].previous < 7;
         j++
       ) {
         const q = group[j];
         // Keep the passing lane open when another rider has already
         // pulled alongside and is closing from just over a bike length.
-        if (
-          r.s - q.previous >= merging &&
-          (q.passId !== r.id || q.v <= v || Math.abs(q.x - r.x) < 0.66)
-        )
+        const gap = r.s - q.previous,
+          side = Math.abs(q.x - r.x);
+        const passing =
+          gap < 3.25 && q.passId === r.id && q.v > v && side >= 0.64;
+        if (gap >= merging && !passing && !converging(gap, side, q.v - v))
           continue;
         // A faster wheel comes into peripheral vision. Use the same short
         // neighbour scan as lateral clearance, including manual player passes.
@@ -2021,11 +2047,21 @@ export function race(saved, start = "rolling") {
           contact,
         );
       } else {
-        const rate = Math.min(0.98, v * 0.16 + 0.2);
+        // After a prolonged standstill, unclip to step into an open
+        // passing lane. The wheels do not rotate during a lateral step.
+        if (queue && v < 0.1) r.waiting = (r.waiting || 0) + dt;
+        else if (r.waiting) r.waiting = 0;
+        const stepping = r.waiting > 5;
+        if (stepping) r.gridOrigin = r.s;
+        const rate = stepping ? 0.32 : Math.min(0.98, v * 0.16 + 0.2, v * 0.32);
         const desired =
           Math.abs(delta) < 0.045 ? 0 : clamp(delta * 2.35, -rate, rate);
         sideways = prior + clamp(desired - prior, -2.15 * dt, 2.15 * dt);
-        x = clamp(clamp(r.x + sideways * dt, low, high), -lateral, lateral);
+        x = clamp(
+          clamp(r.x + clamp(sideways, -rate, rate) * dt, low, high),
+          -lateral,
+          lateral,
+        );
         r.crossSpeed = clamp((x - r.x) / Math.max(dt, 0.0001), -rate, rate);
         const targetBank = clamp(
           (prior - r.crossSpeed) / Math.max(dt, 0.001) / 9.81,
@@ -2209,7 +2245,26 @@ export function race(saved, start = "rolling") {
             i,
           );
       }
-      ridingStance(r, g, dt);
+      // Preserve an out-of-saddle attack through a brief automatic
+      // check of the wheel ahead. A manual brake always ends the effort.
+      if (
+        me &&
+        !state.brake &&
+        !r.tuck &&
+        !r.feed &&
+        v > 2 &&
+        brake < 1 &&
+        state.power > 435 &&
+        r.stand > 0 &&
+        r.watts < 435 &&
+        (r.checkTime || 0) < 0.48
+      ) {
+        r.checkTime = (r.checkTime || 0) + dt;
+      } else {
+        if (me && (r.watts >= 435 || state.brake || state.power <= 435))
+          r.checkTime = 0;
+        ridingStance(r, g, dt);
+      }
       sprintGrip(
         r,
         g,
