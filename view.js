@@ -2180,7 +2180,6 @@ export async function create(mode = "auto", initial = 0, progress) {
   const stones = soft ? null : new Batch();
   if (stones) scene.add(stones);
   let currentSection = -1;
-  const track = trackingCamera();
   const chasePoint = new V();
   // Resizing the drawing buffer clears the canvas. Keep the last frame
   // visible while paused and apply new dimensions on the next draw.
@@ -2203,13 +2202,21 @@ export async function create(mode = "auto", initial = 0, progress) {
       budget.reset(innerWidth, innerHeight, devicePixelRatio),
     );
   }
-  let yaw = null,
-    bank = 0,
-    close = 0,
-    pressure = 0,
-    wide = 0,
-    checkSide = 1,
-    fov = cam.fov;
+  const initialFov = cam.fov;
+  let track, yaw, bank, close, pressure, wide, checkSide, fov;
+  function resetRide() {
+    track = trackingCamera();
+    yaw = null;
+    bank = close = pressure = wide = checkTurn = steerLean = 0;
+    checkSide = 1;
+    fov = initialFov;
+    if (cam.fov !== fov) {
+      cam.fov = fov;
+      cam.updateProjectionMatrix();
+    }
+  }
+  resetRide();
+  draw.resetRide = resetRide;
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
   draw.sampleSnow = trails.update;
   return draw;

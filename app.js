@@ -31,7 +31,7 @@ $("#profile").innerHTML =
     .map((d, i) => {
       let x = (d * 600) / 65,
         y = 113 - (at(d * 1000) - 600) * 0.047;
-      return `<path stroke="#fff9" stroke-dasharray="3 4" d="M${x} ${y}V114"/><circle cx="${x}" cy="${y}" r="4" fill="white"/><text x="${x - (i === 2 ? 0 : 0)}" y="${y - 13}" text-anchor="${i === 2 ? "end" : "middle"}" fill="white" font-size="14">${["Peyragudes", "Val Louron-Azet", "Col du Portet"][i]}</text>`;
+      return `<path stroke="#fff9" stroke-dasharray="3 4" d="M${x} ${y}V114"/><circle cx="${x}" cy="${y}" r="4" fill="white"/><text x="${x}" y="${y - 13}" text-anchor="${i === 2 ? "end" : "middle"}" fill="white" font-size="14">${["Peyragudes", "Val Louron-Azet", "Col du Portet"][i]}</text>`;
     })
     .join(
       "",
@@ -143,14 +143,14 @@ departure.onchange = () => {
 };
 const signal = $("#start-signal");
 function freshRace() {
-  if (practice) {
-    rate = 1;
-    $("#rate").textContent = "1×";
-    if (crosswind) return windPractice(race(), Number($("#wind").value));
-    return descending ? descentPractice(race()) : sprintPractice(race());
-  }
-  const fresh = race(null, departure.value);
-  fresh.countdown = fresh.grid ? 3 : 0;
+  const wind = Number($("#wind").value);
+  const fresh = practice ? race() : race(null, departure.value);
+  if (crosswind) windPractice(fresh, wind);
+  else if (descending) descentPractice(fresh);
+  else if (practice) sprintPractice(fresh);
+  else fresh.countdown = fresh.grid ? 3 : 0;
+  fresh.weather = Number($("#weather").value);
+  fresh.wind = wind;
   return fresh;
 }
 let lastSignal = -1;
@@ -220,7 +220,6 @@ function openRadio() {
 }
 function closeRadio() {
   radio.close();
-  next = 0;
   run();
 }
 $("#radio-open").onclick = openRadio;
@@ -302,8 +301,10 @@ $("#resume").onclick = () => {
       closeResults?.();
       closeResults = undefined;
       r = freshRace();
-      r.weather = Number($("#weather").value);
-      r.wind = Number($("#wind").value);
+      setRate(1);
+      trackPursuit = pursuitTracker();
+      draw.resetRide();
+      save();
     }
     run();
   }
@@ -322,10 +323,12 @@ $("#discard").onclick = () => {
   leaving = true;
   location.reload();
 };
-$("#rate").onclick = () => {
-  rate = rate === 1 ? 4 : rate === 4 ? 12 : rate === 12 ? 30 : 1;
+function setRate(value) {
+  rate = value;
   $("#rate").textContent = rate + "×";
-};
+}
+$("#rate").onclick = () =>
+  setRate(rate === 1 ? 4 : rate === 4 ? 12 : rate === 12 ? 30 : 1);
 // Each pointer and keyboard key releases only its own hold.
 function release(source) {
   const code = owners.get(source);
@@ -403,8 +406,8 @@ const refreshReadouts = raceReadouts(
   $("#numbers"), $("#progress"), $("#speed"), $("#meters"), clock,
 );
 const mark = $("#mark");
-const displayPursuit = pursuitMarker(mark),
-  trackPursuit = pursuitTracker();
+const displayPursuit = pursuitMarker(mark);
+let trackPursuit = pursuitTracker();
 function coverMarked() {
   if (!playing || mark.hidden || mark.disabled || r.rear || r.bridgeId !== null)
     return;
@@ -512,6 +515,7 @@ function run() {
   $("#rear").setAttribute("aria-pressed", "false");
   starting(0);
   firstFrame = true;
+  next = 0;
   simulation.reset();
   historyWindow.reset();
   last = performance.now();
@@ -550,10 +554,6 @@ async function begin(snapshot) {
   try {
     const engine = await view;
     const nextRace = snapshot ? race(snapshot) : freshRace();
-    if (!snapshot) {
-      nextRace.weather = Number($("#weather").value);
-      nextRace.wind = Number($("#wind").value);
-    }
     nextRace.camera = camera.value;
     draw = await engine.create(
       graphics.value,

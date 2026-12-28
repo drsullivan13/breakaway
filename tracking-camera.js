@@ -16,24 +16,14 @@ const smooth = (x) => {
   const u = clamp(x, 0, 1);
   return u * u * (3 - 2 * u);
 };
-// Keep the side chosen on entry. Switching sides in the middle of
-// an overtake would reverse the apparent direction of travel.
-function obstruction(p, group, side) {
-  let level = 0;
-  for (const q of group) {
-    if (q === p || q.finish) continue;
-    const gap = q.s - p.s;
-    if (gap < -6 || gap > 3) continue;
-    const across = (q.x - p.x) * side;
-    if (across < -0.65 || across > 4) continue;
-    const risk =
-      smooth((gap + 4.5) / 2.5) *
-      smooth((3 - gap) / 2) *
-      smooth((across + 0.18) / 0.7) *
-      smooth((4 - across) / 1.35);
-    level = Math.max(level, risk);
-  }
-  return level;
+function obstruction(gap, across) {
+  if (across < -0.65 || across > 4) return 0;
+  return (
+    smooth((gap + 4.5) / 2.5) *
+    smooth((3 - gap) / 2) *
+    smooth((across + 0.18) / 0.7) *
+    smooth((4 - across) / 1.35)
+  );
 }
 export function trackingCamera() {
   const aim = new Vector3();
@@ -47,15 +37,22 @@ export function trackingCamera() {
     const { p, group } = race;
     const s = p.s;
     const entry = !side;
-    if (entry) {
-      const left = obstruction(p, group, -1),
-        right = obstruction(p, group, 1);
-      side = left - right >= p.x * 0.38 ? 1 : -1;
+    // Compare both sides in one pass on entry. Keep the chosen side
+    // through overtakes so the apparent direction of travel stays stable.
+    let left = 0, right = 0;
+    for (const q of group) {
+      if (q === p || q.finish) continue;
+      const gap = q.s - s;
+      if (gap < -6 || gap > 3) continue;
+      const across = q.x - p.x;
+      if (side <= 0) left = Math.max(left, obstruction(gap, -across));
+      if (side >= 0) right = Math.max(right, obstruction(gap, across));
     }
+    if (entry) side = left - right >= p.x * 0.38 ? 1 : -1;
     const room = Math.max(0, shoulder(s) - 0.68 - side * p.x);
     const bend = Math.abs(angle(direction(s + 5) - direction(s - 5)));
     const blocked = Math.max(
-      obstruction(p, group, side),
+      side === 1 ? right : left,
       smooth((2.6 - room) / 2.2),
       smooth((bend - 0.21) / 0.72),
     );

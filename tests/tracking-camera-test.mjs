@@ -59,9 +59,11 @@ for (const aspect of [390 / 844, 1, 16 / 9]) {
   const track = trackingCamera();
   p.x = 0;
   p.s = 64700;
-  const q = { s: p.s, x: 1.25 };
+  let reads = 0;
+  const q = { get s() { reads++; return p.s; }, x: 1.25 };
   r.group.push(q);
   assert.equal(track(cam, r, 1), -1);
+  assert.equal(reads, 1, "camera entry must scan the field once");
   const original = cam.position.clone();
   q.x = -1.25;
   for (let i = 0; i < 60; i++) assert.equal(track(cam, r, 0.016), -1);

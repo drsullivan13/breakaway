@@ -1,4 +1,4 @@
-import { launchBrowser } from "./browser.mjs";
+import { launchBrowser, manualRaceFrames } from "./browser.mjs";
 import fs from "node:fs";
 import assert from "node:assert/strict";
 const b = await launchBrowser();
@@ -50,7 +50,9 @@ try {
     r.timing[740] = 4870;
     localStorage.setItem("breakaway-stage17-v1", r.checkpoint());
   });
+  await page.addInitScript(manualRaceFrames);
   await page.reload();
+  await page.waitForSelector("#continue");
   // The main race is ready. Finishing must work with the stage files offline.
   const repeats = [];
   await page
@@ -63,6 +65,13 @@ try {
       },
     );
   await page.click("#continue");
+  await page.waitForFunction(() => !!window.ride);
+  const canvas = await page.locator("canvas[data-quality]").elementHandle();
+  await page.click("#rate");
+  await page.click("#pause");
+  await page.click("#resume");
+  assert.equal(await page.innerText("#rate"), "4×");
+  await page.evaluate(() => window.ride(performance.now() + 16));
   await page.waitForSelector("dialog[open]");
   assert.match(await page.innerText("dialog"), /Stage complete/);
   await page.keyboard.press("Escape");
@@ -130,6 +139,11 @@ try {
   );
   await page.screenshot({ path: "../scratch/results-page.jpg" });
   await page.click("#resume");
+  assert.equal(await page.innerText("#rate"), "1×");
+  assert(await canvas.evaluate((el) => el === document.querySelector("canvas[data-quality]")));
+  assert.equal(await page.evaluate(() =>
+    JSON.parse(localStorage.getItem("breakaway-stage17-v1")).elapsed), 0);
+  await page.evaluate(() => window.ride(performance.now() + 16));
   await page.waitForFunction(() =>
     document.querySelector("#numbers").textContent.includes("65.0 km"),
   );
