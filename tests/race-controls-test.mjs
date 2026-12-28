@@ -138,6 +138,71 @@ try {
   assert.equal(readouts.idle, 0);
   assert.equal(readouts.clocks, 1);
   assert(readouts.braking && readouts.rear && readouts.reused && readouts.calm);
+  const marker = await page.evaluate(async () => {
+    const { pursuitMarker } = await import("./pursuit.js");
+    const mark = document.querySelector("#mark");
+    const show = pursuitMarker(mark);
+    const cue = { state: "attack", label: "Attack", id: 9, bib: 10, gap: 12 };
+    const point = { x: 0, y: 0 };
+    const update = () => show(cue, point, 1280, 800);
+    update();
+    const observer = new MutationObserver(() => {});
+    observer.observe(mark, {
+      subtree: true,
+      attributes: true,
+      childList: true,
+    });
+    let pointerCalls = 0;
+    const setProperty = mark.style.setProperty.bind(mark.style);
+    mark.style.setProperty = (...args) => {
+      pointerCalls++;
+      setProperty(...args);
+    };
+    for (let i = 0; i < 1000; i++) update();
+    const idle = observer.takeRecords().length;
+    const stableCalls = pointerCalls;
+    point.x = -1;
+    update();
+    const offset = mark.style.getPropertyValue("--pointer");
+    const wasEnabled = !mark.disabled;
+    point.y = 1;
+    update();
+    observer.takeRecords();
+    for (let i = 0; i < 1000; i++) update();
+    const hidden = mark.hidden && !observer.takeRecords().length;
+    point.x = point.y = 0;
+    Object.assign(cue, {
+      id: 16,
+      bib: 1,
+      state: "response",
+      label: "Leader chasing",
+    });
+    update();
+    cue.label = "Pacer chasing";
+    update();
+    return {
+      idle,
+      stableCalls,
+      offset,
+      hidden,
+      wasEnabled,
+      visible: !mark.hidden && mark.disabled,
+      label: mark.getAttribute("aria-label"),
+      detail: mark.querySelector("span").textContent,
+      target: mark.dataset.target,
+    };
+  });
+  assert.deepEqual(marker, {
+    idle: 0,
+    stableCalls: 0,
+    offset: "-68.0px",
+    hidden: true,
+    wasEnabled: true,
+    visible: true,
+    label: "Pacer chasing, rider 1",
+    detail: "#1 · 12 m",
+    target: "16",
+  });
   const profile = await page.evaluate(async () => {
     const { dashboard } = await import("./telemetry.js");
     const { race } = await import("./race.js");
@@ -175,7 +240,7 @@ try {
     geometryWrites: 0,
   });
   console.log(
-    "1,000 stable refreshes made zero control or readout changes. Power and gap updates each touched one node.",
+    "1,000 stable refreshes made zero control, marker or readout changes. Power and gap updates each touched one node.",
   );
 } finally {
   await browser.close();

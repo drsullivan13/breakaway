@@ -132,7 +132,7 @@ export function pursuitTracker() {
         const distance = pacer?.s - r.p.s;
         if (distance > 2 && distance < 32 && !pacer.finish) {
           cue.id = pacer.id;
-          cue.bib = pacer.id + 1;
+          cue.bib = bib(pacer.id);
           cue.gap = Math.round(distance);
           cue.state = "pace";
           cue.label = turn.exit === null ? "Pacing" : "Peeling off";
@@ -157,7 +157,7 @@ export function pursuitTracker() {
     if (Math.abs(velocity) > 0.42) trend = Math.sign(velocity);
     else if (Math.abs(velocity) < 0.19 || velocity * trend < 0) trend = 0;
     cue.id = q.id;
-    cue.bib = q.id === 16 ? 1 : q.id + 1;
+    cue.bib = bib(q.id);
     cue.gap = Math.max(0, Math.round(gap));
     cue.state = caught ? "wheel" : active ? "chase" : "attack";
     cue.label = caught
@@ -181,7 +181,11 @@ export function pursuitMarker(mark) {
   let lastState = "",
     lastLabel = "",
     lastGap = -1,
-    lastId = -1;
+    lastId = -1,
+    lastPin,
+    lastOffset,
+    lastLeft,
+    lastY;
   return (cue, point, width, height) => {
     if (!cue || !point) {
       if (!mark.hidden) mark.hidden = true;
@@ -200,7 +204,7 @@ export function pursuitMarker(mark) {
     const left = Math.max(margin, Math.min(width - margin, x));
     const minY = height <= 540 ? 110 : compact ? 168 : 136;
     if (y < minY || y > height - 90) {
-      mark.hidden = true;
+      if (!mark.hidden) mark.hidden = true;
       return;
     }
     // At low camera angles use a small noninteractive pointer near HUD
@@ -212,12 +216,16 @@ export function pursuitMarker(mark) {
         : compact
           ? y < 253
           : y < 316 && left > width - 278;
-    mark.classList.toggle("pin", pin);
+    if (lastPin !== pin) mark.classList.toggle("pin", (lastPin = pin));
     const disabled = pin || (cue.state !== "attack" && cue.state !== "bridge");
     if (mark.disabled !== disabled) mark.disabled = disabled;
-    if (cue.state !== lastState || cue.id !== lastId) {
-      mark.dataset.state = lastState = cue.state;
-      mark.dataset.target = lastId = cue.id;
+    // The tracker mutates one cue in place, so retain individual values.
+    const changed = cue.id !== lastId;
+    const stateChanged = cue.state !== lastState;
+    const roleChanged = cue.label !== lastLabel;
+    if (stateChanged) mark.dataset.state = lastState = cue.state;
+    if (changed) mark.dataset.target = lastId = cue.id;
+    if (changed || stateChanged || (roleChanged && cue.state === "response")) {
       mark.setAttribute(
         "aria-label",
         cue.state === "attack"
@@ -229,16 +237,26 @@ export function pursuitMarker(mark) {
               : "Rider " + cue.bib,
       );
     }
-    if (cue.label !== lastLabel) label.textContent = lastLabel = cue.label;
-    const text = "#" + cue.bib + " · " + cue.gap + " m";
-    if (text !== lastGap) detail.textContent = lastGap = text;
-    mark.style.setProperty("--pointer", (x - left).toFixed(1) + "px");
-    mark.style.transform =
-      "translate3d(" +
-      left.toFixed(1) +
-      "px," +
-      (y - 3).toFixed(1) +
-      "px,0) translate(-50%,-100%)";
+    if (roleChanged) label.textContent = lastLabel = cue.label;
+    if (changed || cue.gap !== lastGap) {
+      lastGap = cue.gap;
+      detail.textContent = "#" + cue.bib + " · " + cue.gap + " m";
+    }
+    const offset = x - left;
+    if (offset !== lastOffset) {
+      lastOffset = offset;
+      mark.style.setProperty("--pointer", offset.toFixed(1) + "px");
+    }
+    if (left !== lastLeft || y !== lastY) {
+      lastLeft = left;
+      lastY = y;
+      mark.style.transform =
+        "translate3d(" +
+        left.toFixed(1) +
+        "px," +
+        (y - 3).toFixed(1) +
+        "px,0) translate(-50%,-100%)";
+    }
     if (mark.hidden) mark.hidden = false;
   };
 }

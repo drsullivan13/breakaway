@@ -93,7 +93,7 @@ export function raceReadouts(numbers, progress, speed, meters, clock) {
         lastAngle = angle;
         arrow.style.transform = "rotate(" + angle + "deg)";
       }
-      let hint = r.windHint(air);
+      let hint = r.windHint(air, r.shelterBand);
       if (p.draft >= 0.3 && hint.startsWith("Sit ")) hint = "Sheltered";
       windText(
         `Wind ${Math.round(3.6 * Math.hypot(air.head, air.side))} km/h · ${hint}`,

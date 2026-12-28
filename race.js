@@ -292,14 +292,19 @@ export function race(saved, start = "rolling") {
     bridgeUntil: 0,
     bridgeTarget,
     draftGuide,
-    windHint(air) {
+    windHint(air, guide) {
       if (air.along <= 0) return "No wake";
       if (Math.abs(air.slope) < 0.085) return "Sit behind";
       const q = byId[state.followId];
       if (q && !q.finish && q.s > p.s) {
-        const ideal = q.x + wake(q.s - p.s, air.slope);
-        if (Math.abs(ideal) > lineLimit(p.s) + 0.32 && p.draft < 0.32)
-          return "No room";
+        if (p.draft < 0.32) {
+          // Use the draft meter's measurement from this refresh. The hint
+          // still works outside the meter's 2–13 m display window.
+          const wheel = guide?.id === q.id ? guide : null;
+          const ideal = wheel?.centre ?? q.x + wake(q.s - p.s, air.slope);
+          if (Math.abs(ideal) > (wheel?.limit ?? lineLimit(p.s)) + 0.32)
+            return "No room";
+        }
         const row = state.relay;
         if (
           row &&

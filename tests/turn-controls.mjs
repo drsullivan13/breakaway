@@ -1,6 +1,6 @@
 import { fetchAsset } from "./assets.mjs";
 import assert from "node:assert/strict";
-import { launchBrowser } from "./browser.mjs";
+import { launchBrowser, manualRaceFrames } from "./browser.mjs";
 const old = global.fetch;
 global.fetch = fetchAsset;
 const { race } = await import("../race.js");
@@ -25,12 +25,9 @@ try {
   });
   page.setDefaultTimeout(75000);
   // Stage a single animation frame per resize so every viewport sees the same bend.
+  await page.addInitScript(manualRaceFrames);
   await page.addInitScript((saved) => {
-    const next = requestAnimationFrame.bind(window);
-    window.requestAnimationFrame = (fn) =>
-      fn.name === "frame" ? ((window.ride = fn), 0) : next(fn);
     localStorage.setItem("breakaway-stage17-v1", saved);
-    localStorage.setItem("breakaway-graphics", "performance");
   }, r.checkpoint());
   await page.goto("http://localhost:3000");
   await page.tap("#continue");

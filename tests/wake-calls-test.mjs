@@ -47,6 +47,27 @@ for (const wind of [-1, 0, 1]) {
   r.tick(0.05);
   assert.equal(scores, wind ? 8 : 0);
 }
+// Both HUD elements display the same wheel. A meter reading should cover
+// both, even when the rider is too close to the verge to use the wake.
+for (const wind of [-1, 1]) {
+  const r = windLine(race, wind);
+  const wheel = r.group[0];
+  r.followId = wheel.id;
+  const air = airflow(r.p.s, r.p.v, wind);
+  assert(Math.abs(air.slope) >= 0.085);
+  for (const x of [0, 3 * Math.sign(air.slope)]) {
+    wheel.x = x;
+    r.p.draft = 0;
+    const expected = r.windHint(air);
+    calls = 0;
+    const guide = r.draftGuide(air);
+    assert.equal(r.windHint(air, guide), expected);
+    assert.equal(calls, 1);
+    r.p.draft = 0.4;
+    r.windHint(air);
+    assert.equal(calls, 1);
+  }
+}
 // A wheel in the narrow overlap between the scoring and clearance
 // windows must become a blocker if a better wheel takes its place.
 for (const reverse of [false, true]) {

@@ -1,7 +1,7 @@
 import { fetchAsset } from "./assets.mjs";
 import fs from "node:fs";
 import assert from "node:assert/strict";
-import { launchBrowser } from "./browser.mjs";
+import { launchBrowser, manualRaceFrames } from "./browser.mjs";
 const orig = global.fetch;
 global.fetch = fetchAsset;
 const { race } = await import("../race.js");
@@ -30,13 +30,10 @@ try {
   page.on("console", (m) => {
     if (m.type() === "error") errors.push(m.text().slice(0, 200));
   });
+  await page.addInitScript(manualRaceFrames);
   await page.addInitScript(
     ([key, checkpoint]) => {
       localStorage.setItem(key, checkpoint);
-      localStorage.setItem("breakaway-graphics", "performance");
-      const next = window.requestAnimationFrame.bind(window);
-      window.requestAnimationFrame = (fn) =>
-        fn.name === "frame" ? ((window.ride = fn), 0) : next(fn);
     },
     [key, r.checkpoint()],
   );

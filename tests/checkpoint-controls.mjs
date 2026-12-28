@@ -1,4 +1,4 @@
-import { launchBrowser } from "./browser.mjs";
+import { launchBrowser, manualRaceFrames } from "./browser.mjs";
 import assert from "node:assert/strict";
 const browser = await launchBrowser();
 const url = "http://localhost:3000",
@@ -14,11 +14,8 @@ try {
   page.on("console", (m) => {
     if (m.type() === "error") errors.push(m.text().slice(0, 400));
   });
+  await page.addInitScript(manualRaceFrames);
   await page.addInitScript((key) => {
-    localStorage.setItem("breakaway-graphics", "performance");
-    const next = requestAnimationFrame.bind(window);
-    window.requestAnimationFrame = (fn) =>
-      fn.name === "frame" ? ((window.ride = fn), 0) : next(fn);
     const write = Storage.prototype.setItem;
     Storage.prototype.setItem = function (k, v) {
       if (k === key && window.testStorageFull)

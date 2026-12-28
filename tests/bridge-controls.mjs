@@ -1,6 +1,6 @@
 import { fetchAsset } from "./assets.mjs";
 import assert from "node:assert/strict";
-import { launchBrowser } from "./browser.mjs";
+import { launchBrowser, manualRaceFrames } from "./browser.mjs";
 const original = global.fetch;
 global.fetch = fetchAsset;
 const { race } = await import("../race.js");
@@ -43,7 +43,16 @@ try {
     [r.checkpoint(), solo],
   );
   await page.goto("http://localhost:3000");
+  // Hold the offer during screenshots. The solo reload below restores
+  // real time for the chase, pause, resume and catch.
+  await page.evaluate(manualRaceFrames);
   await page.tap("#continue");
+  await page.waitForFunction(() => !!window.ride);
+  const step = () => page.evaluate(() => {
+    window.now = (window.now ?? performance.now()) + 150;
+    window.ride(window.now);
+  });
+  await step();
   const b = page.locator("#bridge");
   await b.waitFor({ state: "visible" });
   console.log(await b.innerText());
@@ -59,10 +68,12 @@ try {
   await page.screenshot({ path: prefix + "offer.jpg", quality: 97 });
   if (desktop) await marker.click({ force: true });
   else await marker.tap({ force: true });
+  await step();
   await page.waitForSelector("#bridge[aria-pressed=true]");
   await page.waitForSelector('#mark[data-state="chase"]:disabled');
   await page.screenshot({ path: prefix + "chase.jpg", quality: 97 });
   await page.keyboard.press("e");
+  await step();
   await page.waitForSelector("#bridge[aria-pressed=false]");
   // Isolate the catch from riders overtaking the target during the test.
   await page.goto("http://localhost:3000/?solo");

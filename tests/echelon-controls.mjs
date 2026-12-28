@@ -1,4 +1,4 @@
-import { launchBrowser } from "./browser.mjs";
+import { launchBrowser, manualRaceFrames } from "./browser.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 fs.mkdirSync("../scratch", { recursive: true });
@@ -15,12 +15,7 @@ try {
   page.on("console", (m) => {
     if (m.type() === "error") errors.push(m.text().slice(0, 350));
   });
-  await page.addInitScript(() => {
-    const next = requestAnimationFrame.bind(window);
-    window.requestAnimationFrame = (fn) =>
-      fn.name === "frame" ? ((window.ride = fn), 0) : next(fn);
-    localStorage.setItem("breakaway-graphics", "performance");
-  });
+  await page.addInitScript(manualRaceFrames);
   await page.goto("http://localhost:3000");
   await page.evaluate(async () => {
     const { race } = await import("../race.js");
