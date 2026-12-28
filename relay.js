@@ -1,3 +1,5 @@
+import { firstAtOrBehind } from "./field-order.js";
+
 // A temporary agreement between riders from different teams. Store bib
 // indices, not references, so a save can resume in the middle of a turn.
 export function relayPlanner({
@@ -8,43 +10,37 @@ export function relayPlanner({
   clamp,
   wake,
 }) {
-  const safe = (q) => {
+  const air = {};
+  function eligible(q, pilots, time) {
+    const pilot = pilots[q.team];
+    if (
+      !q.team ||
+      q.feed ||
+      q.finish ||
+      q.s <= 950 ||
+      q.s >= 48500 ||
+      q.reserve <= 0.12 ||
+      q.v <= 3 ||
+      q.attackUntil > time ||
+      (pilot && Math.abs(pilot.s - q.s) < 18)
+    )
+      return false;
     const g = grade(q.s);
     return (
-      q.team &&
-      !q.feed &&
-      !q.finish &&
-      q.s > 950 &&
-      q.s < 48500 &&
-      q.reserve > 0.12 &&
-      g >= -0.009 &&
-      g < 0.095 &&
-      q.v > 3 &&
-      Math.abs(roadBend(q.s)) * q.v * q.v < 2.3
+      g >= -0.009 && g < 0.095 && Math.abs(roadBend(q.s)) * q.v * q.v < 2.3
     );
-  };
-  const sideFor = (q, wind) => {
-    const slope = wind ? airflow(q.s, q.v, wind).slope : 0;
-    return Math.abs(slope) > 0.04 ? -Math.sign(slope) : q.x > 0 ? -1 : 1;
-  };
+  }
+  const sideFor = (q, slope) =>
+    Math.abs(slope) > 0.04 ? -Math.sign(slope) : q.x > 0 ? -1 : 1;
   // A crosswind shifts the wake of each successive wheel. Reserve a
   // windward return lane and compress the diagonal on narrow roads.
-  function echelon(row, state, byId) {
-    const front = byId[row.line[0]];
-    const slope = state.wind ? airflow(front.s, front.v, state.wind).slope : 0;
+  function echelon(row, state, byId, front, slope) {
     row.home ??= row.lane;
     if (!slope) {
       row.step = 0;
       if (row.off < 0 && row.signal === undefined) row.lane = row.home;
       return;
     }
-    const attached =
-      state.followId === row.line.at(-1) && front.s - state.p.s < 32;
-    const slots = row.line.length - 1 + Number(attached);
-    let width = 2.68;
-    for (const id of row.line)
-      width = Math.min(width, shoulder(byId[id].s) - 0.61);
-    if (attached) width = Math.min(width, shoulder(state.p.s) - 0.61);
     const drift = wake(2.7, slope);
     const side = Math.sign(drift);
     const committed = row.off >= 0 || row.signal !== undefined;
@@ -54,6 +50,13 @@ export function relayPlanner({
       row.step = 0;
       return;
     }
+    const attached =
+      state.followId === row.line.at(-1) && front.s - state.p.s < 32;
+    const slots = row.line.length - 1 + Number(attached);
+    let width = 2.68;
+    for (const id of row.line)
+      width = Math.min(width, shoulder(byId[id].s) - 0.61);
+    if (attached) width = Math.min(width, shoulder(state.p.s) - 0.61);
     if (!committed) {
       const room = Math.max(0, width - 1.36);
       row.lane = clamp(row.home - 0.5 * slots * drift, -room, room);
@@ -69,7 +72,7 @@ export function relayPlanner({
     const a = race.group;
     for (let i = 0; i < Math.min(12, a.length); i++) {
       const q = a[i];
-      if (!safe(q) || (i && a[i - 1].s - q.s < 16)) continue;
+      if (i && a[i - 1].s - q.s < 16) continue;
       let j = i;
       while (j + 1 < a.length && j - i < 6 && a[j].s - a[j + 1].s < 12) j++;
       if (j === i || j - i >= 6 || (a[j + 1] && a[j].s - a[j + 1].s < 16))
@@ -78,39 +81,40 @@ export function relayPlanner({
       if (a[j] === race.p) j--;
       if (j <= i) continue;
       let teams = 0,
-        eligible = true,
+        valid = true,
         escaped = false;
       for (let k = i; k <= j; k++) {
         const mate = a[k],
           flag = 1 << mate.team;
         if (
-          !safe(mate) ||
-          mate.attackUntil > race.time ||
-          (pilots[mate.team] && Math.abs(pilots[mate.team].s - mate.s) < 18) ||
           mate.passId >= 0 ||
           teams & flag ||
-          (k > i && a[k - 1].s - mate.s < 2.12)
+          (k > i && a[k - 1].s - mate.s < 2.12) ||
+          !eligible(mate, pilots, race.time)
         ) {
-          eligible = false;
+          valid = false;
           break;
         }
         teams |= flag;
         escaped ||= mate.launched;
       }
-      if (!eligible || (!escaped && !i)) continue;
+      if (!valid || (!escaped && !i)) continue;
+      const line = [];
+      for (let k = i; k <= j; k++) line.push(a[k].id);
       return {
-        line: a.slice(i, j + 1).map((q) => q.id),
+        line,
         since: race.time,
         off: -1,
         lane: clamp(q.x, -0.55, 0.55),
-        side: sideFor(q, race.wind),
+        side: 0,
       };
     }
     return null;
   }
   return function plan(state, byId, pilots) {
     let row = state.relay;
-    if (!row) {
+    const forming = !row;
+    if (forming) {
       // Scan twice a second rather than on every physics substep.
       if (state.time < (state.scanAt ?? 0)) return;
       state.scanAt = state.time + 0.5;
@@ -119,28 +123,29 @@ export function relayPlanner({
     }
     const line = row.line,
       front = byId[line[0]];
-    let lo = Infinity,
-      hi = -Infinity;
-    for (const id of line) {
-      const q = byId[id];
-      if (
-        !safe(q) ||
-        (pilots[q.team] && Math.abs(pilots[q.team].s - q.s) < 18) ||
-        q.attackUntil > state.time
-      ) {
-        state.relay = null;
-        return;
+    // New lines were just checked in field order. Rotations can leave
+    // the returning rider anywhere, so recheck the bounds on later ticks.
+    let hi = front.s,
+      lo = byId[line.at(-1)].s;
+    if (!forming) {
+      for (const id of line) {
+        const q = byId[id];
+        if (!eligible(q, pilots, state.time)) {
+          state.relay = null;
+          return;
+        }
+        lo = Math.min(lo, q.s);
+        hi = Math.max(hi, q.s);
       }
-      lo = Math.min(lo, q.s);
-      hi = Math.max(hi, q.s);
     }
     // A catch, a split or a rider moving up from the bunch ends the agreement.
     if (hi - lo > line.length * 7 + 3) {
       state.relay = null;
       return;
     }
-    for (const q of state.group) {
-      if (q.s > hi + 9) continue;
+    const group = state.group;
+    for (let i = firstAtOrBehind(group, hi + 9); i < group.length; i++) {
+      const q = group[i];
       if (q.s < lo - 9) break;
       if (line.includes(q.id)) continue;
       const last = byId[line.at(row.off < 0 ? -1 : -2)];
@@ -153,7 +158,11 @@ export function relayPlanner({
       state.relay = null;
       return;
     }
-    echelon(row, state, byId);
+    const slope = state.wind
+      ? airflow(front.s, front.v, state.wind, air).slope
+      : 0;
+    if (forming) row.side = sideFor(front, slope);
+    echelon(row, state, byId, front, slope);
     if (row.off >= 0) {
       const off = byId[row.off],
         last = byId[line.at(-2)];
@@ -204,7 +213,7 @@ export function relayPlanner({
       )
         return;
     }
-    row.side = sideFor(front, state.wind);
+    row.side = sideFor(front, slope);
     const outside = row.lane + row.side * 1.22;
     if (Math.abs(outside) > shoulder(front.s) - 0.74) return;
     row.signal = state.time;

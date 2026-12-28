@@ -10,6 +10,7 @@ Run commands from the project root after `npm ci`. Node 22.12 or newer is recomm
 | `npm test -- --grid` | Full stage from the standing grid |
 | `npm run bench` | Four simulation scenarios, checkpoint digests and peak process memory |
 | `node tests/team-support-test.mjs` | Compare both pacer exit lanes with independent full scans. The sorted field search uses O(log n + k) time for k riders in reach and O(1) extra space. |
+| `node tests/relay-work-test.mjs` | Count road and wind samples during relay formation and rotation. Check both edges of the nine-metre catch zone behind 160 riders. |
 | `node tests/wheel-range-test.mjs` | Count rider lookups for bridge targets, drafting, traffic clearance and rear-view chasers. Check riders entering the search area during overtakes. |
 | `node tests/field-order-test.mjs` | Compare incremental rider ordering with stable sorting through passes, tied finishes, reversed fields and 600 race ticks. Check practice formations and count full sorts. Verify the shared list of nearby riders against a full scan through passes and rear-view changes. |
 | `node tests/classification-test.mjs` | Compare each batch of new finishers with a full classification, including replayed rows and ties |
