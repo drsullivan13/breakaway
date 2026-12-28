@@ -407,14 +407,7 @@ function rider(batch, r, race, legs, arms, exchange, detailed, cast, playerCurve
   // Reuse the same fitted transform for the decals, frame and spray.
   fitWheels(base, s, batch.roadSections);
   base.updateMatrix();
-  if (race.weather) {
-    const i = r.id * 6,
-      m = base.matrix.elements;
-    for (let j = 0; j < 3; j++) {
-      batch.tracks[i + j] = m[12 + j] + 0.51 * m[8 + j];
-      batch.tracks[i + 3 + j] = m[8 + j];
-    }
-  }
+  if (race.weather) batch.spray.add(r, base.matrix, poses[slot + 3]);
   batch.shape("shadow", white, 0.14, 0.03, 0, 0.49, 1, 1.1);
   if (!distant) {
     batch.shape("shadow", white, 0.03, 0.016, 0, 0.17, 1, 0.89);
@@ -2122,8 +2115,7 @@ export async function create(mode = "auto", initial = 0, progress) {
   }
   const wet = reflections(soft);
   wet.receive(asphalt);
-  const mist = spray(scene),
-    finishFrame = lens(renderer, soft);
+  const finishFrame = lens(renderer, soft);
   let previousWeather = -1;
   const chunks = new Map(),
     budget = resolutionBudget(soft, software);
@@ -2134,7 +2126,7 @@ export async function create(mode = "auto", initial = 0, progress) {
     }
   }
   bikes.roadSections = chunks;
-  bikes.tracks = new Float64Array(176 * 6);
+  bikes.spray = spray(scene);
   const ahead = roadAhead(segment, release);
   const blades = closeGrass(soft);
   scene.add(blades.mesh);
@@ -2259,7 +2251,7 @@ export async function create(mode = "auto", initial = 0, progress) {
     steerLean += (glance - steerLean) * (1 - Math.exp(-dt * 8));
     bikes.reset();
     bikes.spokes.reset(race.time);
-    if (race.weather) bikes.tracks.fill(NaN);
+    bikes.spray.reset(race);
     legs.reset();
     arms.reset();
     const halfView = Math.tan((cam.fov * PI) / 360) * cam.aspect;
@@ -2478,7 +2470,7 @@ export async function create(mode = "auto", initial = 0, progress) {
       asphalt.specular.set(weather ? 0x989da0 : 0x34302e);
       asphalt.shininess = weather ? 52 : 11;
     }
-    mist(race, bikes.tracks);
+    bikes.spray.finish();
     // The blended panoramas need the landscape as their underlay.
     landscape.renderOrder = !rear && !weather && s < 900 ? -7 : 0;
     sky.position.copy(cam.position);

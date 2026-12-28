@@ -1,6 +1,6 @@
 import * as T from "three";
 import { span } from "./woodland.js";
-import { at, direction, roadSlope } from "./race.js";
+import { uploadSpan } from "./instance-updates.js";
 
 export const climate = { value: 0 };
 const skyMap = { value: null };
@@ -148,50 +148,55 @@ export function spray(scene) {
     { length: 1024 },
     (_, j) => Math.abs(Math.sin(29.351 * j) * 2187.113) % 1,
   );
-  return (race, tracks) => {
-    points.visible = race.weather > 0;
-    if (!points.visible) return;
+  let count = 0, phase = 0, station = 0, sense = 1;
+  function reset(race) {
+    count = 0;
+    if (!race.weather) return;
     const snow = race.weather === 2;
     mat.size = snow ? 0.038 : 0.021;
     mat.opacity = snow ? 0.72 : 0.44;
-    let count = 0;
-    for (const q of race.group) {
-      if (q.s < race.p.s - 0.6 || q.s > race.p.s + 18 || q.v < 1.5 || q.finish)
-        continue;
-      const j = q.id * 6;
-      if (tracks && !Number.isFinite(tracks[j])) continue;
-      const d = direction(q.s),
-        cos = Math.cos(d),
-        sin = Math.sin(d);
-      const x = tracks ? tracks[j] : at(q.s, 0) + q.x * cos + 0.51 * sin,
-        y = tracks ? tracks[j + 1] : at(q.s) - 0.51 * roadSlope(q.s),
-        z = tracks ? tracks[j + 2] : at(q.s, 1) - q.x * sin + 0.51 * cos,
-        dx = tracks ? tracks[j + 3] : sin,
-        dy = tracks ? tracks[j + 4] : -roadSlope(q.s),
-        dz = tracks ? tracks[j + 5] : cos;
-      const n = Math.min(
-        q.id ? 25 : 100,
-        Math.floor(q.v * (q.id ? 2.6 : 10)),
-        640 - count,
+    phase = race.time * 3;
+    station = race.p.s;
+    sense = race.rear ? -1 : 1;
+  }
+  // Consume the fitted bike transform before the rider leans. The visible
+  // pass already prioritizes nearby wheels when the pack fills the buffer.
+  function add(q, matrix, yaw) {
+    if (count === pos.count || q.v < 1.5 || q.finish) return;
+    const gap = sense * (q.s - station);
+    if (gap < -0.6 || gap > 18) return;
+    const m = matrix.elements;
+    const dx = m[8], dy = m[9], dz = m[10];
+    const x = m[12] + 0.51 * dx,
+      y = m[13] + 0.51 * dy,
+      z = m[14] + 0.51 * dz;
+    const cos = Math.cos(yaw), sin = Math.sin(yaw);
+    const speed = 1.35 + Math.min(q.v, 18) * 0.34;
+    const n = Math.min(
+      q.id ? 25 : 100,
+      Math.floor(q.v * (q.id ? 2.6 : 10)),
+      pos.count - count,
+    );
+    for (let k = 0; k < n; k++) {
+      const i = (k * 7 + q.id * 29) % 1020;
+      const age = ((phase + random[i]) % 1) / 3;
+      const back = 0.04 + age * speed * random[i + 1];
+      const side = age * (random[i + 2] - 0.5) * 1.95;
+      const lift = age * (1.7 + random[i + 3] * 1.9 - 4.905 * age);
+      pos.setXYZ(
+        count++,
+        x + cos * side + dx * back,
+        y + lift + dy * back,
+        z - sin * side + dz * back,
       );
-      for (let k = 0; k < n; k++) {
-        let i = (k * 7 + q.id * 29) % 1020;
-        let age = ((race.time * 3 + random[i]) % 1) / 3;
-        let back =
-          0.04 + age * (1.35 + Math.min(q.v, 18) * 0.34) * random[i + 1];
-        let side = age * (random[i + 2] - 0.5) * 1.95;
-        let lift = age * (1.7 + random[i + 3] * 1.9 - 4.905 * age);
-        pos.setXYZ(
-          count++,
-          x + cos * side + dx * back,
-          y + lift + dy * back,
-          z - sin * side + dz * back,
-        );
-      }
     }
+  }
+  function finish() {
+    points.visible = count > 0;
     geo.setDrawRange(0, count);
-    pos.needsUpdate = true;
-  };
+    if (count) uploadSpan(pos, 0, count);
+  }
+  return { reset, add, finish };
 }
 // Camera-space travel determines the vanishing point. Across the road,
 // foreground motion is almost horizontal. Behind the rider it is radial.

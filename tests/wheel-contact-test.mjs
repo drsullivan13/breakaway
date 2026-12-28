@@ -118,27 +118,43 @@ if (fit) {
       points = m;
     },
   });
-  const tracks = new Float64Array(176 * 6).fill(NaN);
-  tracks.set([35, 1.75, 10, 0, -0.15, Math.sqrt(1 - 0.15 ** 2)]);
-  const player = { id: 0, v: 9, s: 57070, x: 1.4 };
-  const state = {
-    weather: 1,
-    p: player,
-    group: [player, { ...player, id: 1 }],
-    time: 0,
-  };
-  mist(state, tracks);
+  // Rear patch is 51 cm behind the fitted origin on a pitched bike.
+  const dy = -0.15, dz = Math.sqrt(1 - dy * dy);
+  const frame = bike.matrix.makeRotationX(Math.asin(-dy));
+  frame.setPosition(35, 1.75 - 0.51 * dy, 10 - 0.51 * dz);
+  const player = { id: 0, v: 9, s: 57070 };
+  const state = { weather: 1, p: player, time: 0, rear: false };
   const pos = points.geometry.attributes.position;
-  assert.equal(points.geometry.drawRange.count, 90);
+  function draw(...riders) {
+    pos.clearUpdateRanges();
+    mist.reset(state);
+    for (const q of riders) mist.add(q, frame, 0);
+    mist.finish();
+    const count = points.geometry.drawRange.count;
+    assert.equal(points.visible, count > 0);
+    assert.deepEqual(pos.updateRanges, count ? [{ start: 0, count: count * 3 }] : []);
+    return count;
+  }
+  assert.equal(draw(player), 90);
   assert(Math.abs(pos.getX(0) - 35) < 1e-5);
-  assert(Math.abs(pos.getY(0) - (1.75 - 0.04 * 0.15)) < 1e-5);
-  assert(Math.abs(pos.getZ(0) - (10 + 0.04 * tracks[5])) < 1e-5);
+  assert(Math.abs(pos.getY(0) - (1.75 + 0.04 * dy)) < 1e-5);
+  assert(Math.abs(pos.getZ(0) - (10 + 0.04 * dz)) < 1e-5);
+  const ahead = { id: 1, s: player.s + 8, v: 12 };
+  const behind = { id: 2, s: player.s - 8, v: 5 };
+  assert.equal(draw(player, ahead, behind), 90 + 25);
   state.weather = 2;
-  mist(state, tracks);
+  state.rear = true;
+  assert.equal(draw(player, ahead, behind), 90 + 13);
   assert.equal(points.material.size, 0.038);
+  assert.equal(draw({ ...behind, finish: 4 }, { ...player, v: 1 }, ahead), 0);
+  assert.equal(draw({ ...behind, s: player.s - 18.01 }), 0);
+  const pack = Array.from({ length: 60 }, (_, i) => ({ ...behind, id: i + 1 }));
+  assert.equal(draw(player, ...pack), pos.count);
+  assert.equal(draw(player), 90);
   state.weather = 0;
-  mist(state, tracks);
-  assert.equal(points.visible, false);
+  const version = pos.version;
+  assert.equal(draw(), 0);
+  assert.equal(pos.version, version);
   console.log(
     "Off-course fallback, rear tyre spray and weather changes passed",
   );
