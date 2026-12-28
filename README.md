@@ -104,7 +104,9 @@ The engine prepares an extra 160 m section in short browser idle callbacks. Each
 
 At 1×, a single frame delay advances the rider by at most 250 ms. During sustained slow rendering, the race can advance up to 750 ms per frame in physics steps of at most 100 ms each. The camera and effort controls retain their 250 ms limit. Delays over one second reset the slowdown detector and advance at most 250 ms. Missed time never accumulates across frames or a pause. All speeds share a ceiling of 75 physics steps per frame. These limits can still slow the race on severely overloaded devices.
 
-On pause, expand Stage times and ride data to see the active mode, drawing resolution, average frames per second and the 95th percentile of frame intervals. The sample covers up to 180 screen updates since the last resume. Frame timing uses the real display interval even in accelerated play.
+Pause and expand **Stage times and ride data** to see the graphics mode, drawing resolution, average FPS, 95th percentile frame time and number of frames over 50 ms. The report covers the latest 180 complete racing intervals since starting or resuming. It excludes loading, the countdown and pauses.
+
+**Race clock** compares simulated time with the time requested at each playback speed. For example, ten seconds at 4× should advance the stage by 40 seconds. If the simulation advances by 36 seconds, the reading is 90%. A reading of 100% means the race kept pace even if the picture stuttered.
 
 The speaker button or Race sound in Controls and the pause menu turns on wind, bicycle and crowd audio. The bike sounds are synthesized locally with Web Audio. Freehub clicks follow wheel speed while coasting. Chain sound tracks crank speed and front ring size. Changes under load add a brief gear sound. Wind softens in the draft. Brake friction follows applied braking and tyre noise changes with speed, water and snow cover. Sound follows the simulated bike speed even at accelerated race time. Muting, pausing and opening Team Radio fade and suspend the audio graph.
 

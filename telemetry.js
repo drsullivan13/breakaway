@@ -92,11 +92,25 @@ export function dashboard(host) {
     if (info.textContent !== support) info.textContent = support;
   };
 }
+const row = (label, value) => "<p>" + label + "<b>" + value + "</b></p>";
+
+export function performanceReport(stats, canvas) {
+  if (!stats || !canvas) return "";
+  return (
+    "<h3>Rendering</h3>" +
+    row("Graphics", canvas.dataset.quality) +
+    row("Resolution", canvas.width + " × " + canvas.height) +
+    row(stats.count === 1 ? "Last frame" : "Last " + stats.count + " frames", stats.fps.toFixed(1) + " FPS") +
+    row("95th percentile", Math.round(stats.p95Ms) + " ms") +
+    row("Frames over 50 ms", stats.slow + " / " + stats.count) +
+    row("Race clock", (stats.clockRatio * 100).toFixed(1) + "% of target")
+  );
+}
+
 export function report(r, clock) {
   const a = r.stats,
     elapsed = r.p.finish || r.time,
     duration = Math.max(0.01, elapsed - a.first);
-  const row = (label, value) => "<p>" + label + "<b>" + value + "</b></p>";
   let html =
     row(r.p.finish ? "Finish position" : "Position", r.rank + " / 176") +
     row(r.practiceStart ? "Practice time" : "Stage time", clock(elapsed)) +

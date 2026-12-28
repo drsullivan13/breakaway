@@ -1,5 +1,5 @@
 import { stageSave, periodicSave } from "./stage-save.js";
-import { raceClock } from "./race-clock.js";
+import { frameHistory, raceClock } from "./race-clock.js";
 import { raceControls } from "./race-controls.js";
 import { windPractice, windResult } from "./wind-practice.js";
 import { raceReadouts } from "./race-readouts.js";
@@ -15,7 +15,7 @@ import { lineControl } from "./line-control.js";
 import { radioPanel } from "./radio.js";
 import { pursuitMarker, pursuitTracker } from "./pursuit.js";
 import { raceSound } from "./race-sound.js";
-import { dashboard, report } from "./telemetry.js";
+import { dashboard, performanceReport, report } from "./telemetry.js";
 const telemetry = dashboard(document.querySelector("#raceboard"));
 import { navigatorFor } from "./navigation.js";
 const updateNavigation = navigatorFor(document.getElementById("navigation"));
@@ -196,19 +196,9 @@ $("#weather").onchange = () => {
     save();
   }
 };
-// Capture presentation intervals without allocating or querying WebGL in the frame loop.
-const intervals = new Float32Array(180);
 const simulation = raceClock();
-let frames = 0,
-  previousFrame;
-function performanceReport() {
-  if (!frames) return "";
-  const sorted = intervals.slice(0, Math.min(frames, intervals.length)).sort();
-  const fps = (1000 * sorted.length) / sorted.reduce((a, b) => a + b, 0);
-  const canvas = document.querySelector("canvas");
-  const label = canvas.dataset.quality;
-  return `<h3>Rendering</h3><p>Graphics<b>${label}</b></p><p>Resolution<b>${canvas.width} × ${canvas.height}</b></p><p>Last ${sorted.length} frames<b>${fps.toFixed(1)} FPS</b></p><p>95th percentile<b>${Math.round(sorted[Math.ceil(sorted.length * 0.95) - 1])} ms</b></p>`;
-}
+const historyWindow = frameHistory();
+let firstFrame;
 function suspend() {
   cancelAnimationFrame(frameID);
   autosave.stop();
@@ -281,7 +271,7 @@ function stop() {
       "beforeend",
       "<details><summary>Stage times and ride data</summary>" +
         report(r, clock) +
-        performanceReport() +
+        performanceReport(historyWindow.summary(), $("canvas")) +
         "</details>",
     );
   $("#resume").textContent = r
@@ -439,16 +429,15 @@ function frame(now) {
   // The first rendered frame can take seconds on a cold GPU. Show each
   // count before advancing and keep preparation time off the race clock.
   const before = r.countdown;
-  const shown = previousFrame === undefined ? 0 : Math.min(0.9, elapsed);
+  const shown = firstFrame ? 0 : Math.min(0.9, elapsed);
   const waiting = starting(shown);
   const active = before && !waiting ? shown - before : elapsed;
   // Smooth the view separately from the time covered by the wheels.
   const dt = Math.max(0.001, Math.min(0.25, active));
   const simulated = waiting ? 0 : simulation.advance(active, rate);
-  if (previousFrame === undefined) simulation.reset();
-  if (previousFrame !== undefined && now > previousFrame)
-    intervals[frames++ % intervals.length] = now - previousFrame;
-  previousFrame = now;
+  if (firstFrame) simulation.reset();
+  else if (!before) historyWindow.record(elapsed, rate, simulated);
+  firstFrame = false;
   last = now;
   r.steer = +keys.has("ArrowRight") - keys.has("ArrowLeft");
   r.brake = Math.max(brakeDemand(keys), line.braking);
@@ -523,9 +512,9 @@ function run() {
   r.camera = camera.value;
   $("#rear").setAttribute("aria-pressed", "false");
   starting(0);
-  previousFrame = undefined;
+  firstFrame = true;
   simulation.reset();
-  frames = 0;
+  historyWindow.reset();
   last = performance.now();
   sound.resume();
   playing = true;

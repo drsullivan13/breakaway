@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 
 const browser = await launchBrowser({ webgl: false });
 try {
-  const page = await browser.newPage();
+  const page = await browser.newPage({ viewport: { width: 320, height: 660 } });
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await page.route("**/engine.js", (route) =>
@@ -45,10 +45,25 @@ try {
     [16, 250, 500, 33, 400, 250, 250, 500],
   );
   await page.click("#pause");
+  const rows = () => page.locator("#info details p").allTextContents();
+  const first = await rows();
+  assert(first.includes("Last 8 frames2.0 FPS"));
+  assert(first.includes("95th percentile1500 ms"));
+  assert(first.includes("Frames over 50 ms6 / 8"));
+  assert(first.includes("Race clock55.7% of target"));
+  await page.click("#info summary");
+  const overflow = await page
+    .locator("#info details")
+    .evaluate((el) => el.scrollWidth - el.clientWidth);
+  assert(overflow <= 1);
   await page.click("#resume");
   assert.deepEqual(await run([500, 500]), [250, 500]);
   for (let i = 0; i < 3; i++) await page.click("#rate");
   assert.deepEqual(await run([500, 500]), [7500, 7500]);
+  await page.click("#pause");
+  const second = await rows();
+  assert(second.includes("Last 4 frames2.0 FPS"));
+  assert(second.includes("Race clock50.8% of target"));
   assert.deepEqual(errors, []);
   console.log(
     "Live race clock passed slow frames, long stalls, resume and 30x.",

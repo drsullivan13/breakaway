@@ -5,23 +5,41 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import assert from "node:assert/strict";
 
+const args = process.argv.slice(2);
+const mobile = args.includes("--mobile");
+const descent = args.includes("--descent");
+const prior = args.find((arg) => !arg.startsWith("--"));
 const browser = await launchBrowser();
 try {
-  const page = await browser.newPage({ viewport: { width: 960, height: 610 } });
+  const page = await browser.newPage(
+    mobile
+      ? {
+          viewport: { width: 390, height: 844 },
+          hasTouch: true,
+          isMobile: true,
+          deviceScaleFactor: 2,
+        }
+      : { viewport: { width: 960, height: 610 } },
+  );
+
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  const dir = process.argv[2] ?? ".";
+  const dir = prior ?? ".";
+  const probe =
+    "\nwindow.stageTime=()=>r?.time;" +
+    (prior ? "" : "window.samples=historyWindow;");
   for (const file of ["app.js", "engine.js"]) {
     const source = readFileSync(join(dir, file), "utf8");
     await page.route("**/" + file, (route) =>
       route.fulfill({
         contentType: "text/javascript",
-        body:
-          source + (file === "app.js" ? "\nwindow.stageTime=()=>r?.time;" : ""),
+        body: source + (file === "app.js" ? probe : ""),
       }),
     );
   }
-  await page.goto("http://localhost:3000");
+  await page.goto(
+    "http://localhost:3000/" + (descent ? "?practice=descent" : ""),
+  );
   await page.click("#start", { timeout: 60000 });
   await page.waitForFunction(() => window.stageTime?.() > 0, null, {
     timeout: 90000,
@@ -33,6 +51,7 @@ try {
     const frames = [];
     for (let i = 0; i < 25; i++) {
       const t = await new Promise(requestAnimationFrame);
+      if (i === 4) window.samples?.reset();
       frames.push({
         t,
         time: window.stageTime(),
@@ -49,6 +68,8 @@ try {
       .map((frame, i) => frame.t - measured[i].t)
       .sort((a, b) => a - b);
     return {
+      recorded: window.samples?.summary(),
+      slow: durations.filter((ms) => ms > 50).length,
       renderer: debug
         ? gl.getParameter(debug.UNMASKED_RENDERER_WEBGL)
         : "unknown",
@@ -63,6 +84,12 @@ try {
     };
   });
   console.log(stats);
+  if (!prior) {
+    assert.equal(stats.recorded.count, 20);
+    assert.equal(stats.recorded.slow, stats.slow);
+    for (const key of ["fps", "p95Ms", "clockRatio"])
+      assert(Math.abs(stats.recorded[key] - stats[key]) < 0.001, key);
+  }
   assert.deepEqual(errors, []);
   assert(stats.simulatedSeconds > 0 && stats.final.every((n) => n > 0));
 } finally {

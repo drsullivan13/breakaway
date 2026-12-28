@@ -54,6 +54,7 @@ try {
   await shot("phone");
   assert.equal(surveyRequests.size, 0);
   await page.tap("#pause");
+  assert.doesNotMatch(await page.textContent("#info details"), /Rendering/);
   const first = await saved();
   assert.equal(first.elapsed, 0);
   assert.equal(first.effort, 320);
@@ -77,6 +78,7 @@ try {
   await step(240);
   await page.tap("#pause");
   assert.deepEqual(surveyRequests, new Set(["ridges", "valley"]));
+  assert.match(await page.textContent("#info details"), /Last frame4\.2 FPS/);
   const moving = await saved();
   assert(moving.elapsed > 0 && moving.riders.find((q) => q.id === 0).v > 0);
   await page.tap("#quit");

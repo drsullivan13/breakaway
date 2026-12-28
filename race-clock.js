@@ -15,3 +15,52 @@ export function raceClock() {
   }
   return { advance, reset };
 }
+
+// Only store completed racing intervals. Keep a fixed window and leave
+// aggregation and sorting to the pause screen.
+export function frameHistory() {
+  const capacity = 180;
+  const intervals = new Float32Array(capacity);
+  const rates = new Uint8Array(capacity);
+  const advances = new Float32Array(capacity);
+  let count = 0,
+    cursor = 0;
+
+  function reset() {
+    count = cursor = 0;
+  }
+
+  function record(seconds, rate, simulated) {
+    if (seconds <= 0) return;
+    intervals[cursor] = seconds * 1000;
+    rates[cursor] = rate;
+    advances[cursor] = simulated * 1000;
+    cursor = (cursor + 1) % capacity;
+    if (count < capacity) count++;
+  }
+
+  function summary() {
+    if (!count) return null;
+    let elapsed = 0,
+      target = 0,
+      advanced = 0,
+      slow = 0;
+    for (let i = 0; i < count; i++) {
+      const ms = intervals[i];
+      elapsed += ms;
+      target += ms * rates[i];
+      advanced += advances[i];
+      if (ms > 50) slow++;
+    }
+    const sorted = intervals.slice(0, count).sort();
+    return {
+      count,
+      fps: (1000 * count) / elapsed,
+      p95Ms: sorted[Math.ceil(count * 0.95) - 1],
+      slow,
+      clockRatio: advanced / target,
+    };
+  }
+
+  return { record, reset, summary };
+}

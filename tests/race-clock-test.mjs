@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { raceClock } from "../race-clock.js";
+import { frameHistory, raceClock } from "../race-clock.js";
 import { resolutionBudget } from "../frame-budget.js";
 
 const clock = raceClock();
@@ -48,3 +48,33 @@ for (const soft of [true, false]) {
   assert(next > floor);
 }
 console.log("Race clock, bounded catch-up and resolution recovery passed");
+
+const history = frameHistory();
+history.record(0, 1, 0.001);
+assert.equal(history.summary(), null);
+history.record(0.5, 30, 7.5);
+history.record(0.05, 1, 0.05);
+assert.deepEqual(history.summary(), {
+  count: 2,
+  fps: 2000 / 550,
+  p95Ms: 500,
+  slow: 1,
+  clockRatio: 7550 / 15050,
+});
+// A report must never reorder the live ring buffer.
+for (let i = 0; i < 179; i++) history.record(0.02, 4, 0.08);
+assert.equal(history.summary().clockRatio, 1);
+for (let i = 0; i < 9; i++) history.record(0.1, 12, 1.2);
+assert.equal(history.summary().p95Ms, 20);
+history.record(0.1, 12, 1.2);
+const filled = history.summary();
+assert.equal(filled.count, 180);
+assert.equal(filled.slow, 10);
+assert.equal(filled.p95Ms, 100);
+history.reset();
+assert.equal(history.summary(), null);
+history.record(0.016, 1, 0.016);
+assert.equal(history.summary().fps, 62.5);
+console.log(
+  "Frame report passed mixed rates, wraparound, percentiles and reset",
+);
