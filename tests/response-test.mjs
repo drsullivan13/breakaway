@@ -79,3 +79,33 @@ r.power = 280;
 for (let i = 0; i < 100; i++) r.tick(0.05);
 assert.equal(track(r, null), null);
 console.log("Pacer handover, threshold and chase release passed");
+
+// Each captain sees the furthest rival in (1.5, 32] metres. A teammate
+// skipped by one captain can still be the next captain's first choice.
+for (const [gap, expected] of [
+  [32.01, 0],
+  [32, 17],
+  [1.5, -1],
+  [1.51, 17],
+]) {
+  const r = race();
+  const captain = r.group[8],
+    other = r.group[16],
+    rival = r.group[17],
+    teammate = r.group[29];
+  r.group.splice(0, 176, captain, other, teammate, rival, r.p);
+  r.nextMove = 100;
+  r.p.attackUntil = gap > 10 ? 10 : 0;
+  for (const [q, delta, x] of [
+    [r.p, 10, -1],
+    [captain, 0, 0],
+    [other, 0, -1],
+    [rival, gap, 1],
+    [teammate, 32, -1],
+  ])
+    Object.assign(q, { s: 56000 + delta, x, v: 4.8 });
+  teammate.attackUntil = rival.attackUntil = 10;
+  r.tick(0.05);
+  assert.equal(captain.markId, expected);
+  assert.equal(other.markId, teammate.id);
+}

@@ -996,7 +996,6 @@ export function race(saved, start = "rolling") {
     target: 0,
     blocking: false,
     obstacle: null,
-    threat: null,
     tow: null,
     towLine: 0,
     low: 0,
@@ -1022,7 +1021,6 @@ export function race(saved, start = "rolling") {
   const applied = new Float64Array(176);
   const entrySpeed = new Float64Array(176);
   function scanRoad(i, r, airState, cornering, traction, lateral, extended) {
-    const responding = responders[r.team] === r;
     const v = r.v,
       margin = 0.5 * (1 - traction),
       slope = airState?.slope ?? 0;
@@ -1051,7 +1049,6 @@ export function race(saved, start = "rolling") {
       towLine = r.x,
       blocking = false,
       obstacle = null,
-      threat = null,
       wheel = Infinity,
       tow = null;
     for (let j = i - 1; j >= 0; j--) {
@@ -1064,18 +1061,7 @@ export function race(saved, start = "rolling") {
       }
       const d = q.previous - r.s;
       if (d > scanDistance) break;
-      // Only the designated responder tracks attacks past a blocking wheel.
-      if (
-        responding &&
-        d > 1.5 &&
-        q.team !== r.team &&
-        (q.attacking || (q === p && q.watts > 470))
-      )
-        threat = q;
-      if (d > 13 && (tow || blocking || !r.team)) {
-        if (!responding) break;
-        continue;
-      }
+      if (d > 13 && (tow || blocking || !r.team)) break;
       const w = Math.abs(r.x - q.x);
       // Reuse this gap and lateral separation for steering. The clearance
       // window ends at 7 m, before any early exit for drafting at 13 m.
@@ -1196,11 +1182,30 @@ export function race(saved, start = "rolling") {
     traffic.target = target;
     traffic.blocking = blocking;
     traffic.obstacle = obstacle;
-    traffic.threat = threat;
     traffic.tow = tow;
     traffic.towLine = towLine;
     return traffic;
   }
+  // Riders move front to back. Record attacks after each rider moves so
+  // responders see this step's watts and never chase a finisher. A rider
+  // beyond range stays out of range for everyone further back.
+  const attacks = new Array(byId.length);
+  let firstAttack = 0,
+    attackCount = 0;
+  function leadingAttack(r) {
+    while (
+      firstAttack < attackCount &&
+      attacks[firstAttack].previous - r.s > scanDistance
+    )
+      firstAttack++;
+    for (let i = firstAttack; i < attackCount; i++) {
+      const q = attacks[i];
+      if (q.previous - r.s <= 1.5) break;
+      if (q.team !== r.team) return q;
+    }
+    return null;
+  }
+
   function tick(dt, runOut = false, crossings) {
     if (p.finish && !runOut) return;
     // Hold the selected pace in reserve so sprinting never changes a saved setting.
@@ -1221,6 +1226,7 @@ export function race(saved, start = "rolling") {
     msgTime -= dt;
     orderField(group, firstActive);
     const fastest = organize();
+    firstAttack = attackCount = 0;
     const priorTurn = state.climbTurn;
     planClimb(state, byId, pilots);
     const turn = state.climbTurn;
@@ -1378,7 +1384,7 @@ export function race(saved, start = "rolling") {
       r.bridging = false;
       const lateral = lineLimit(r.s);
       const extended = cornering || launchTraffic;
-      let { draft, limit, target, blocking, obstacle, threat, tow, towLine } =
+      let { draft, limit, target, blocking, obstacle, tow, towLine } =
         scanRoad(i, r, airState, cornering, traction, lateral, extended);
       // Conserve effort before the Portet. A rider who launched an early
       // break keeps riding at race pace after the initial acceleration.
@@ -1392,6 +1398,7 @@ export function race(saved, start = "rolling") {
       if (r.team && g >= -0.01) {
         // Commit to the same rival for a few seconds through a brief
         // obstruction. Only the team's pilot or an isolated leader reacts.
+        let threat = responders[r.team] === r ? leadingAttack(r) : null;
         const upRoad = breakRiders[r.team];
         // Let another team close the gap if our rider is already in the
         // move. A rival riding clear of that teammate warrants a fresh chase.
@@ -2426,6 +2433,8 @@ export function race(saved, start = "rolling") {
         r.s = length;
         r.v = 0;
         crossings?.push(r);
+      } else if (r.attacking || (me && r.watts > 470)) {
+        attacks[attackCount++] = r;
       }
     }
     state.maxAdvance = maxAdvance;
