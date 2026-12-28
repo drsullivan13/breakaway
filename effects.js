@@ -233,7 +233,7 @@ export function lens(renderer, soft) {
  vec2 r=st-vec2(.5,.54);
  vec3 c=texture2D(frame,st).rgb;
  float outer=smoothstep(.2,.6,length(r))*smoothstep(.1,.34,abs(r.x));
- vec2 offset=outer*speed*clamp(flow.xy+r*flow.z,vec2(-.55),vec2(.55))*.012;
+ vec2 offset=outer*speed*clamp(flow.xy+r*flow.z,vec2(-.55),vec2(.55))*.016;
  if(length(offset)>.00015){
   c=(c*2.+texture2D(frame,st+offset).rgb+texture2D(frame,st-offset).rgb+texture2D(frame,st+offset*2.).rgb+texture2D(frame,st-offset*2.).rgb)/6.;
  }

@@ -2374,7 +2374,8 @@ export async function create(mode = "auto", initial = 0, progress) {
       pz = at(s, 1) - p.x * sin;
     const wanted = direction(s);
     const lean = Math.atan(rollBend(s, p.x, p.v, p.id) * p.v * p.v / 9.81);
-    const speed = clamp((p.v - 6) / 17, 0, 1);
+    // Stronger near-road parallax at normal climbing and bunch speeds.
+    const speed = clamp(p.v / (10 + p.v) * 1.4, 0, 1);
     bank +=
       (clamp(lean * 0.04, -0.02, 0.02) - bank) *
       (1 - Math.exp(-dt * 6));
@@ -2382,7 +2383,7 @@ export async function create(mode = "auto", initial = 0, progress) {
     close += ((race.camera === "shoulder" ? 1 : 0) - close) * smooth;
     wide += ((race.camera === "pack" ? 1 : 0) - wide) * smooth;
     fov +=
-      ((cam.aspect < 1 ? 70 : 54) + speed * 6 + wide * 4 - fov) *
+      ((cam.aspect < 1 ? 70 : 54) + speed * (cam.aspect < 1 ? 7 : 12) + wide * 4 - fov) *
       (1 - Math.exp(-dt * 4));
     if (Math.abs(cam.fov - fov) > 0.04) {
       cam.fov = fov;
@@ -2392,7 +2393,8 @@ export async function create(mode = "auto", initial = 0, progress) {
     place(s, p.x);
     const portrait = cam.aspect < 1;
     const back =
-      (portrait ? 3.86 : 3.27) - close * (portrait ? 0.89 : 0.82) + wide * 1.25;
+      (portrait ? 3.86 : 3.27) - close * (portrait ? 0.89 : 0.82) + wide * 1.25 -
+      speed * (1 - close - wide) * (portrait ? 0.3 : 0.52);
     const blocked = close > 0.01 ? shoulderClearance(p, race.group) : 0;
     pressure +=
       (blocked - pressure) * (1 - Math.exp(-dt * (blocked > pressure ? 9 : 3)));
@@ -2410,7 +2412,7 @@ export async function create(mode = "auto", initial = 0, progress) {
           Math.sin(yaw) * back + Math.cos(yaw) * offset,
           height -
             roadSlope(s) * back -
-            (0.32 - 0.09 * close) * speed +
+            (0.32 - 0.09 * close + 0.22 * (1 - close - wide)) * speed +
             0.004 * (p.drive ?? 1) * Math.sin(p.phase * 2),
           Math.cos(yaw) * back - Math.sin(yaw) * offset,
         ),

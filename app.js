@@ -270,6 +270,7 @@ function suspend() {
   line.reset();
   owners.clear();
   keys.clear();
+  if (r) r.sprinting = false;
   tapped.clear();
   quietSound();
 }
@@ -321,8 +322,8 @@ function stop() {
   else if (finished) closeResults = results($("#info"), r, report(r, clock));
   else
     $("#info").innerHTML = `
- ${crosswind ? "Keep the yellow dot inside the teal band to get at least 30% draft. Try steering first, then use Wheel to compare." : descending ? "Start tucked behind #14. Steer or brake to release the wheel." : practice ? "Use + and − to adjust effort. Save enough energy to pass before the line." : "On the standing grid, use + and − to set your effort before the countdown ends. The clock starts at GO."} Drag left or right on the road to choose a line. The yellow dot shows your bike and the white ring shows your target. On touchscreens, slide up to raise effort, down to ease off, or pull farther down to brake. With a mouse, drag down to brake. A longer pull applies more pressure. Lift to release the brake and hold your effort setting.<p>Steer <kbd>← →</kbd></p><p>Adjust effort <kbd>↑ ↓</kbd></p><p>Light brake <kbd>X</kbd></p><p>Full brake <kbd>Space</kbd></p><p>Follow or release a wheel <kbd>W</kbd></p><p>Bridge or cancel a chase <kbd>A</kbd></p><p>Aero tuck · 220 W cap <kbd>T</kbd></p><p>Drink / Eat gel <kbd>D / F</kbd></p><p>Call or release pacer <kbd>R</kbd></p><p>Request or cancel supplies <kbd>B</kbd></p><p>Team radio <kbd>G</kbd></p><p>Pause <kbd>Esc</kbd></p>
- Gears shift automatically. Tap Radio to check your gear, see group gaps and choose a teammate. Gaps are measured between groups. Press C to change camera. Side tracking follows you from the clearer side and pulls back in traffic. Hold L or the eye button to look back. Steering stays relative to your bike. Wind varies with altitude. The arrow shows where the air blows relative to you. Draft shows the reduction in air resistance. Radio estimates the extra watts you would need to ride solo at the same speed. The yellow dot is your line across the road. The teal band marks at least 30% draft behind the indicated bib at your current gap. Traffic can narrow it. Sit just behind and to the indicated side of the rider ahead. Wheel follows the shelter and prioritizes your pacer when in reach. Wheel respects your set power. If Losing wheel appears, raise effort to stay with the rider. Tap Gap opening to start a chase. Tap a red Attack or Sprint label or press A to cover the move. Closing means you are gaining on the rider. Bridge spends reserve at up to 580 W for 38 seconds, then returns to your setting. It follows the wheel if you catch it. For supplies, hold a steady line until the handoff finishes. Steer or brake to release. Drink and eat early. ↑ beside Water or Fuel means absorption is in progress. Radio shows the time remaining. Stay below 337 W to recover. On descents, the turn arrow counts down to the apex. The speed below it is the target for your current line and weather. Ease off means the braking zone is close. Braking means the brakes are engaged. The bike follows bends and brakes automatically. Tap 1× to speed up time.`;
+ ${crosswind ? "Keep the yellow dot inside the teal band to get at least 30% draft. Try steering first, then use Wheel to compare." : descending ? "Start tucked behind #14. Steer or brake to release the wheel." : practice ? "Use + and − to adjust effort. Save enough energy to pass before the line." : "On the standing grid, use + and − to set your effort before the countdown ends. The clock starts at GO."} Drag left or right on the road to choose a line. The yellow dot shows your bike and the white ring shows your target. On touchscreens, slide up to raise effort, down to ease off, or pull farther down to brake. With a mouse, drag down to brake. A longer pull applies more pressure. Lift to release the brake and hold your effort setting.<p>Steer <kbd>A D · ← →</kbd></p><p>Adjust effort <kbd>W S · ↑ ↓</kbd></p><p>Sprint <kbd>Hold Shift</kbd></p><p>Light brake <kbd>X</kbd></p><p>Full brake <kbd>Space</kbd></p><p>Follow or release a wheel <kbd>Q</kbd></p><p>Bridge or cancel a chase <kbd>E</kbd></p><p>Aero tuck · 220 W cap <kbd>T</kbd></p><p>Drink / Eat gel <kbd>H / F</kbd></p><p>Call or release pacer <kbd>R</kbd></p><p>Request or cancel supplies <kbd>B</kbd></p><p>Team radio <kbd>G</kbd></p><p>Pause <kbd>Esc</kbd></p>
+ Gears shift automatically. Tap Radio to check your gear, see group gaps and choose a teammate. Gaps are measured between groups. Press C to change camera. Side tracking follows you from the clearer side and pulls back in traffic. Hold L or the eye button to look back. Steering stays relative to your bike. Wind varies with altitude. The arrow shows where the air blows relative to you. Draft shows the reduction in air resistance. Radio estimates the extra watts you would need to ride solo at the same speed. The yellow dot is your line across the road. The teal band marks at least 30% draft behind the indicated bib at your current gap. Traffic can narrow it. Sit just behind and to the indicated side of the rider ahead. Wheel follows the shelter and prioritizes your pacer when in reach. Wheel respects your set power. If Losing wheel appears, raise effort to stay with the rider. Tap Gap opening to start a chase. Tap a red Attack or Sprint label or press E to cover the move. Closing means you are gaining on the rider. Bridge spends reserve at up to 580 W for 38 seconds, then returns to your setting. It follows the wheel if you catch it. For supplies, hold a steady line until the handoff finishes. Steer or brake to release. Drink and eat early. ↑ beside Water or Fuel means absorption is in progress. Radio shows the time remaining. Stay below 337 W to recover. On descents, the turn arrow counts down to the apex. The speed below it is the target for your current line and weather. Ease off means the braking zone is close. Braking means the brakes are engaged. The bike follows bends and brakes automatically. Tap 1× to speed up time.`;
   $("#departure").hidden = practice || (!!r && !r.p.finish);
   $("#display").hidden = !!r;
   $("#viewmode").hidden = !!r?.p.finish;
@@ -420,6 +421,12 @@ function press(source, code, expected) {
   if (code === "ArrowUp" || code === "ArrowDown")
     r.power = clamp(r.power + (code === "ArrowUp" ? 10 : -10), 0, 720);
 }
+// Map only physical keyboard events. Touch buttons retain their action IDs.
+const desktop = {
+  KeyW: "ArrowUp", KeyS: "ArrowDown", KeyA: "ArrowLeft", KeyD: "ArrowRight",
+  KeyQ: "KeyW", KeyE: "KeyA", KeyH: "KeyD",
+  ShiftLeft: "Sprint", ShiftRight: "Sprint",
+};
 window.onkeydown = (e) => {
   if (e.code === "KeyG" && (playing || radio.open)) {
     e.preventDefault();
@@ -429,7 +436,7 @@ window.onkeydown = (e) => {
     stop();
   } else if (playing) {
     e.preventDefault();
-    press(e.code, e.code);
+    press(e.code, desktop[e.code] ?? e.code);
   }
 };
 window.onkeyup = (e) => release(e.code);
@@ -505,6 +512,7 @@ function frame(now) {
   last = now;
   r.steer = +keys.has("ArrowRight") - keys.has("ArrowLeft");
   r.brake = Math.max(brakeDemand(keys), line.braking);
+  r.sprinting = keys.has("Sprint");
   r.power = clamp(
     r.power + dt * 130 * clamp(+keys.has("ArrowUp") - keys.has("ArrowDown") + line.effort, -1, 1),
     0,
@@ -577,14 +585,14 @@ function frame(now) {
       ? `<b class="thumb-brake">Brake ${Math.round(r.brake * 100)}%</b>`
       : line.effort
         ? '<b class="thumb-effort">' + (line.effort > 0 ? '↑' : '↓') + '</b>'
-        : 'Set';
+        : r.sprinting ? 'Sprint' : 'Set';
     updateHTML(
       "#speed",
       `${(p.v * 3.6).toFixed(1)} km/h　${Math.round(p.watts)} W<span class="cadence">　${Math.round(p.rpm ?? 0)} rpm</span>${gear ? `<span class="ratio" title="Automatic gearing">　${gear.front}×${gear.rear}</span>` : ""}<small>${(grade(p.s) * 100).toFixed(1)}% · ${Math.round(at(p.s))} m · Draft ${Math.round(p.draft * 100)}%</small>${r.wind ? windLine(p) : ""}`,
     );
     updateHTML(
       "#meters",
-      `Water ${Math.round(availableWater(r) * 100)}%${r.pendingWater ? "↑" : ""}　Fuel ${Math.round(availableFood(r) * 100)}%${r.pendingFood ? "↑" : ""}<br>Reserve ${Math.round(p.reserve * 100)}%　${effortCue} ${Math.round(r.power)} W${r.wind && !r.rear && r.bridgeId == null ? draftMeter(r.shelterBand, p.x) : ""}`,
+      `Water ${Math.round(availableWater(r) * 100)}%${r.pendingWater ? "↑" : ""}　Fuel ${Math.round(availableFood(r) * 100)}%${r.pendingFood ? "↑" : ""}<br>Reserve ${Math.round(p.reserve * 100)}%　${effortCue} ${Math.round(r.sprinting && !r.brake ? 720 : r.power)} W${r.wind && !r.rear && r.bridgeId == null ? draftMeter(r.shelterBand, p.x) : ""}`,
     );
     const nutrition = nutritionCue(r);
     $("#notice").textContent = r.msg || nutrition || (saveError ? "Unsaved ride · Pause for details" : "");

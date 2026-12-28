@@ -569,6 +569,7 @@ export function race(saved, start = "rolling") {
     if (
       state.bridgeId !== null &&
       [
+        "Sprint",
         "ArrowUp",
         "ArrowDown",
         "ArrowLeft",
@@ -584,6 +585,12 @@ export function race(saved, start = "rolling") {
       if (c === "KeyW") return;
     }
 
+    if (c === "Sprint") {
+      state.tuck = false;
+      state.followId = null;
+      tapRemaining = 0;
+      return;
+    }
     // A steering tap can begin and end between two display frames.
     if (c === "ArrowLeft" || c === "ArrowRight" || c === "Space") {
       // A second press on the same side is another deliberate correction.
@@ -1041,6 +1048,8 @@ export function race(saved, start = "rolling") {
   }
   function tick(dt, runOut = false) {
     if (p.finish && !runOut) return;
+    // Hold the selected pace in reserve so sprinting never changes a saved setting.
+    const requestedWatts = state.sprinting && !state.brake ? 720 : state.power;
     const traction = roadGrip(state.weather);
     const frequency = 10,
       decay = Math.exp(-dt * frequency);
@@ -1485,7 +1494,7 @@ export function race(saved, start = "rolling") {
         if (!intent) tapDirection = 0;
         target = dragging ? state.lineTarget : r.x + intent * 1.5;
         watts = Math.min(
-          state.power,
+          requestedWatts,
           state.tuck ? 220 : 720,
           playerCeiling(r.reserve),
         );
@@ -1584,7 +1593,7 @@ export function race(saved, start = "rolling") {
           (clear ? -1.35 : clamp((p.previous + 2.75 - r.s) * 0.6, -0.35, 0.75));
         if (!blocking) {
           watts = clamp(
-            ((p.watts ?? state.power) * r.mass) / p.mass +
+            ((p.watts ?? requestedWatts) * r.mass) / p.mass +
               (desired - v) * 155 +
               0.18 * v * (v * v + airDelta) * ((p.draft || 0) - draft),
             0,
@@ -1602,8 +1611,8 @@ export function race(saved, start = "rolling") {
         const pacingWheel = pace && state.followId === r.id;
         const effort =
           ((pacingWheel
-            ? Math.min(state.power, state.tuck ? 220 : 720)
-            : (p.watts ?? state.power)) *
+            ? Math.min(requestedWatts, state.tuck ? 220 : 720)
+            : (p.watts ?? requestedWatts)) *
             r.mass) /
           p.mass;
         const drag = 0.18 * v * (v * v + airDelta);
@@ -2254,14 +2263,14 @@ export function race(saved, start = "rolling") {
         !r.feed &&
         v > 2 &&
         brake < 1 &&
-        state.power > 435 &&
+        requestedWatts > 435 &&
         r.stand > 0 &&
         r.watts < 435 &&
         (r.checkTime || 0) < 0.48
       ) {
         r.checkTime = (r.checkTime || 0) + dt;
       } else {
-        if (me && (r.watts >= 435 || state.brake || state.power <= 435))
+        if (me && (r.watts >= 435 || state.brake || requestedWatts <= 435))
           r.checkTime = 0;
         ridingStance(r, g, dt);
       }

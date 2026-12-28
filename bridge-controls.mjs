@@ -65,7 +65,7 @@ try {
   await page.waitForSelector("#bridge[aria-pressed=true]");
   await page.waitForSelector('#mark[data-state="chase"]:disabled');
   await page.screenshot({ path: prefix + "chase.jpg", quality: 97 });
-  await page.keyboard.press("a");
+  await page.keyboard.press("e");
   await page.waitForSelector("#bridge[aria-pressed=false]");
   // Isolate the catch from riders overtaking the target during the test.
   await page.goto("http://localhost:3000/?solo");
