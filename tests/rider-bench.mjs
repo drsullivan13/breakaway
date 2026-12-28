@@ -74,6 +74,8 @@ for (const [i, mesh] of bikes.children.entries()) {
 }
 window.profileRiders = {
   count: visibleRiders.length,
+  numberInstances: bikes.parts.number?.count ?? 0,
+  numberedRiders: visibleRiders.filter(r => Math.abs(r.s - race.p.s) < 15).length,
   allocatedBytes,
   compositions,
   instances: matrices.length / 16,
@@ -144,6 +146,7 @@ try {
   if (result.fullCounts)
     assert.deepEqual(result.fullCounts, [riderLimit, riderLimit]);
   if (!previous) {
+    assert.equal(result.numberInstances, result.numberedRiders);
     assert(result.compositions > 0 && result.compositions < result.instances);
     assert.equal(result.repeatedKitBytes, 0);
     assert.equal(result.repeatedColorBytes, 0);

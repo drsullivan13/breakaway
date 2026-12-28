@@ -31,11 +31,22 @@ for(const [row,count] of [5,6,6,5].entries())for(let col=0;col<count;col++){
  line.shape("jersey",i,0,0,0,1,1,1);
  for(const side of [-1,1]){
   line.rod(i,new V(.176*side,.45,0),new V(.233*side,.244,-.025),1,"sleeve");
-  line.shape(side===1?"number":"numberLeft",i*8,0,0,0,1,1,1);
  }
+ line.shape("number",i*8,0,0,0,1,1,1);
  i++;
 }
 line.finish();
+// Each rider has two separate papers with a common tile on the back.
+const numbers=line.parts.number;
+const {position,uv,tile}=numbers.geometry.attributes;
+if(numbers.count!==22 || position.count!==2*9*7) throw Error("Race number geometry");
+for(let j=0;j<22;j++) if(tile.getX(j)!==j*8) throw Error("Wrong race number");
+for(let j=0;j<position.count/2;j++){
+ const other=j+position.count/2;
+ if(position.getX(j)>=0 || position.getX(other)<=0 ||
+    uv.getX(j)!==uv.getX(other) || uv.getY(j)!==uv.getY(other))
+   throw Error("Race number placement");
+}
 window.inspectKit=(weather)=>{
  climate.value=weather;
  renderer.render(scene,cam);

@@ -16,7 +16,8 @@ function plane(g, key, material, lo = 0, hi = 1) {
   g[key] = p;
   materials[key] = material;
 }
-import { teams, bib } from "./teams.js";
+import { raceNumbers } from "./render/riders/race-numbers.js";
+import { teams } from "./teams.js";
 export { teams };
 export function atlas(geometry, mat, canvas, w, h) {
   geometry.setAttribute(
@@ -257,83 +258,7 @@ function jersey(g, low) {
     materials.jersey.normalMap = relief;
     materials.jersey.normalScale.set(0.85, 0.85);
   }
-  const label = document.createElement("canvas");
-  label.width = 2048;
-  label.height = 11 * 88;
-  const ctx = label.getContext("2d");
-  ctx.textAlign = "center";
-  ctx.font = "900 72px Arial";
-  for (let id = 0; id < 176; id++) {
-    let x = (id % 16) * 128,
-      y = Math.floor(id / 16) * 88;
-    ctx.fillStyle = "#faf8ee";
-    ctx.fillRect(x, y, 128, 88);
-    ctx.fillStyle = "#cd301b";
-    ctx.fillRect(x, y, 128, 13);
-    ctx.save();
-    ctx.fillStyle = "white";
-    ctx.font = "900 10px Arial";
-    ctx.fillText("PYRÉNÉES", x + 64, y + 11);
-    ctx.restore();
-    ctx.fillStyle = "#333746";
-    for (const dx of [7, 121])
-      for (const dy of [6, 81]) {
-        ctx.beginPath();
-        ctx.arc(x + dx, y + dy, 3, 0, 2 * Math.PI);
-        ctx.fill();
-        ctx.save();
-        ctx.fillStyle = "#ffffff";
-        ctx.fillRect(x + dx - 1.5, y + dy - 1.5, 3, 1.5);
-        ctx.restore();
-      }
-    const paper = ctx.createLinearGradient(x, y, x + 65, y + 32);
-    paper.addColorStop(0, "#20202938");
-    paper.addColorStop(0.39, "#00000000");
-    paper.addColorStop(0.47, "#21243a22");
-    paper.addColorStop(0.6, "#00000000");
-    ctx.fillStyle = paper;
-    ctx.fillRect(x, y, 128, 88);
-    ctx.fillStyle = "#101421";
-    ctx.fillText(String(bib(id)), x + 64, y + 78, 114);
-  }
-  // Follow the back of the actual jersey, including its taper.
-  for (const side of [1, -1]) {
-    const geometry = new T.PlaneGeometry(1, 1, low ? 5 : 8, low ? 3 : 6);
-    const a = geometry.attributes.position;
-    for (let j = 0; j < a.count; j++) {
-      let y = 0.101 + a.getY(j) * 0.095 + side * a.getX(j) * 0.008;
-      const angle = side * 0.475 + a.getX(j) * 0.81;
-      const k = rows.findIndex(([v]) => v >= y),
-        p = rows[k - 1],
-        q = rows[k],
-        t = (y - p[0]) / (q[0] - p[0]);
-      const w = p[1] + t * (q[1] - p[1]),
-        d = p[2] + t * (q[2] - p[2]);
-      // A small ridge between the pins keeps the race paper off the
-      // pocket and adds a changing highlight as the rider rocks.
-      const lift =
-        0.0045 *
-        Math.cos(a.getX(j) * Math.PI) *
-        (0.6 + 0.4 * Math.sin(12 * a.getX(j) + 5 * a.getY(j)));
-      a.setXYZ(
-        j,
-        (w + 0.006 + lift) * Math.sin(angle),
-        y,
-        (d + 0.007 + lift) * Math.cos(angle) + 0.027 * Math.sin(y * 6),
-      );
-    }
-    geometry.computeVertexNormals();
-    const key = side === 1 ? "number" : "numberLeft";
-    g[key] = geometry;
-    materials[key] = atlas(
-      geometry,
-      new T.MeshLambertMaterial(),
-      label,
-      16,
-      11,
-    );
-  }
-  materials.numberLeft.map = materials.number.map;
+  raceNumbers(g, materials, low, rows, atlas);
 }
 export async function assets(renderer, g, road, low) {
   const loader = new KTX2Loader()

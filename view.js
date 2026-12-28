@@ -178,6 +178,7 @@ const paint = new T.MeshLambertMaterial(),
 // Three allocates the entire instance buffer on first use. Budget a pair
 // per visible rider unless a part is shared by several body or bike pieces.
 const riderCopies = {
+  number: 1, // both papers share the same jersey transform
   bar: 7, // two cranks, upper arms, handlebar drops and one neck
   ball: 6, // elbows, hands, head and glasses
   distantBall: 5, // saddle area, shoes, head and glasses
@@ -249,8 +250,7 @@ class Batch extends T.Group {
         k !== "leftGlove" &&
         k !== "rightGlove" &&
         k !== "shadow" &&
-        k !== "number" &&
-        k !== "numberLeft";
+        k !== "number";
       const shadowCount = m.geometry.userData.shadowIndices;
       if (!soft && this.riders && m.castShadow) shadowRange(m);
       else if (shadowCount) {
@@ -532,10 +532,7 @@ function rider(batch, r, race, legs, arms, exchange, detailed, cast, playerCurve
     twist,
     counter,
   );
-  if (Math.abs(s - focus) < 15) {
-    batch.addPart("numberLeft", r.id, jersey);
-    batch.addPart("number", r.id, jersey);
-  }
+  if (Math.abs(s - focus) < 15) batch.addPart("number", r.id, jersey);
   for (let side of [-1, 1]) {
     const leg = pedalStroke(
       t,
