@@ -135,11 +135,27 @@ export function bikeSound(ctx) {
     if (leftWeight) left.speed(0.48 + 0.04 * leftSpeed / leftWeight, now, 0.07);
     if (rightWeight) right.speed(0.48 + 0.04 * rightSpeed / rightWeight, now, 0.07);
   }
+  // Airflow peaks as the chest passes through mid-stroke. Reuse the
+  // wind buffer with a separate offset. Skip fast-forward to avoid
+  // turning the breathing rhythm into a high-frequency flutter.
+  let breath;
+  function breathing(p, now, rate) {
+    const effort = rate === 1 ? unit(((p.breathLoad || 0) - 0.38) / 0.62) : 0;
+    if (!effort) {
+      breath?.level(0, now, 0.04);
+      return;
+    }
+    breath ??= layer(air, "bandpass", 850, 1.35, 2.56);
+    const flow = Math.cos(p.breathPhase);
+    const inhale = flow > 0;
+    breath.tone(inhale ? 1150 : 680, now, 0.045);
+    breath.level((inhale ? 0.068 : 0.098) * effort * flow * flow, now, 0.03);
+  }
   let previous,
     next = 0,
     running = false;
   const state = {};
-  function update(r, now = ctx.currentTime, impact = 0, riders) {
+  function update(r, now = ctx.currentTime, impact = 0, riders, rate = 1) {
     if (now < next) return;
     next = now + 1 / 40;
     const p = r.p,
@@ -172,6 +188,7 @@ export function bikeSound(ctx) {
       change.start(now);
     }
     previous = shifts;
+    breathing(p, now, rate);
     if (riders) passingWheels(r, riders, now);
     wind.level(0.012 * exposedAir, now, 0.09);
     wind.tone(340 + 335 * unit(exposedAir / 22), now, 0.1);
@@ -194,6 +211,7 @@ export function bikeSound(ctx) {
     master.gain.setTargetAtTime(0, now, 0.009);
     for (const channel of [wind, tyres, spray, pads, hub, chain, left, right])
       channel.level(0, now, 0.012);
+    breath?.level(0, now, 0.012);
     running = false;
     next = 0;
   }

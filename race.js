@@ -29,6 +29,7 @@ import { climbPlanner, attackStation } from "./climb.js";
 import { spunOut, gears, wheelRadius } from "./gearing.js";
 import { relayPlanner, tailWheel } from "./relay.js";
 import {
+  advanceBreath,
   advanceCranks,
   selectGear,
   barLoadDecay,
@@ -312,6 +313,8 @@ export function race(saved, start = "rolling") {
       nextFeed: undefined,
       checkTime: undefined,
       barLoad: undefined,
+      breathPhase: i ? undefined : 0,
+      breathLoad: i ? undefined : 0,
       links: undefined,
       shifts: undefined,
     };
@@ -2554,6 +2557,7 @@ export function race(saved, start = "rolling") {
           stats.splits.push({ km: marker / 20, time: crossing });
       }
       if (me) {
+        advanceBreath(r, playerCritical, dt);
         consume(state, watts, dt, factor);
         stats.work += watts * dt;
         // Equivalent crank power against the displaced air at this

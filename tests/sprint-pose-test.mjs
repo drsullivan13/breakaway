@@ -18,6 +18,10 @@ for (let id = 0; id < 176; id++) {
     for (let j = 0; j <= 10; j++) {
       const posture = j / 10;
       const r = { id, phase, drive: 1, watts: 620, stand: 1, v: 7, posture };
+      if (!id) {
+        r.breathPhase = phase * 3;
+        r.breathLoad = 1;
+      }
       const b = balance(r, posture, 0, size, phase);
       let contacts = 0;
       for (const side of [-1, 1]) {
@@ -78,6 +82,8 @@ for (const dt of [0.125, 0.05, 1 / 60, 1 / 120]) {
         "phase",
         "rpm",
         "barLoad",
+        "breathLoad",
+        "breathPhase",
       ])
         assert.equal(resumed.p[key], q[key]);
     } else if (q.posture > 0 && q.posture < 0.5) {

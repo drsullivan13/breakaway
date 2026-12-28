@@ -279,6 +279,19 @@ export function chestRise(brace, tuck) {
   return brace * (0.052 + 0.12 * tuck * tuck);
 }
 
+// Presentation only. A sustained effort raises breathing from 15 to 56
+// breaths/min. Integrate the exponential response over the step so a
+// power change never resets the chest position or jumps the cycle.
+export function advanceBreath(r, critical, dt) {
+  const target = saturate(r.watts / (1.55 * critical));
+  const previous = r.breathLoad ?? 0;
+  const seconds = target > previous ? 4 : 12;
+  const change = (target - previous) * -Math.expm1(-dt / seconds);
+  const work = target * dt - seconds * change;
+  r.breathLoad = previous + change;
+  r.breathPhase = ((r.breathPhase ?? 0) + (tau / 60) * (15 * dt + 41 * work)) % tau;
+}
+
 // Common pose for the kit, limb anchors and helmet in bicycle coordinates.
 // The frame moves away from the loaded foot while shoulders stay over the road.
 export function balance(
@@ -364,7 +377,9 @@ export function balance(
       0.066 * plant +
       0.037 * 4 * free * (1 - free),
     shift = advance * (0.121 + 0.012 * climb) + 0.158 * free - 0.013 * brace;
-  const breath = Math.sin(time * (2.8 + 0.01 * (r.id % 17)) + r.id) * 0.006;
+  const breath = r.breathPhase == null
+    ? Math.sin(time * (2.8 + 0.01 * (r.id % 17)) + r.id) * 0.006
+    : Math.sin(r.breathPhase) * (0.004 + 0.015 * r.breathLoad);
   const pitch =
     // Flex the elbows over a seam while both gloves stay on the bars.
     -0.976 - 0.025 * impact * (1 - reach) * (1 - free) +

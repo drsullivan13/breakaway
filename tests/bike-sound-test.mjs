@@ -61,7 +61,7 @@ try {
         r.weather = settings.weather || 0;
         r.braking = settings.braking || 0;
         const mix = bikeSound(ctx);
-        mix.update(r, 0, settings.impact);
+        mix.update(r, 0, settings.impact, undefined, settings.rate);
         if (settings.restart) {
           mix.quiet(0.15);
           mix.quiet(0.17);
@@ -87,9 +87,16 @@ try {
         return { rms: Math.sqrt(energy / hz), peak, tail };
       }
       const coast = { rpm: 0, watts: 0 };
+      const recovery = { ...coast, v: 0, breathLoad: 1, breathPhase: 0 };
       const runs = {};
       for (const [name, s] of Object.entries({
         park: { ...coast, v: 0 },
+        inhale: recovery,
+        exhale: { ...recovery, breathPhase: Math.PI },
+        hold: { ...recovery, breathPhase: Math.PI / 2 },
+        fastForward: { ...recovery, rate: 4 },
+        quiet: { ...recovery, breathLoad: 0.3 },
+        effort: { breathLoad: 1, breathPhase: 0 },
         easy: { v: 4 },
         pedal: {},
         seam: { impact: 1 },
@@ -115,6 +122,11 @@ try {
       assert(val.peak < 0.95 && val.tail < 1e-5);
     }
     assert.equal(data.park.peak, 0);
+    assert.equal(data.quiet.peak, 0);
+    assert.equal(data.fastForward.peak, 0);
+    assert(data.hold.peak < 1e-8);
+    assert(data.inhale.rms > 0.002 && data.exhale.rms > 0.002);
+    assert(data.effort.rms > data.pedal.rms && data.effort.rms < data.pedal.rms * 1.4);
     assert.equal(data.stopped.peak, 0);
     assert(data.seam.rms > data.pedal.rms);
     assert(data.pedal.rms > data.easy.rms);
