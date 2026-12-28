@@ -23,9 +23,10 @@ for (const hz of [12, 24, 60, 120]) {
         if (!i) assert(yaw * sign < 0);
         if (i === hz / 2 + Math.floor(hz / 6)) assert(yaw * sign > 0);
         assert(Math.abs(pose.twist - yaw * 0.1) < 1e-8);
-        bars.turn(forkYaw(r, 0));
         for (const tuck of [0, 0.25, 0.5, 0.75, 1]) {
           const b = balance(r, tuck, 0, 1, i * dt);
+          const roll = r.bank + b.rock;
+          bars.turn(forkYaw(r, 0), Math.sin(roll), Math.cos(roll));
           for (const side of [-1, 1]) {
             const half = 0.175 * side;
             const shoulder = new Vector3(

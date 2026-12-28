@@ -124,7 +124,8 @@ for (let i = 0; i <= 210; i++) {
   }
   assert(Math.abs(p.bank + b.headRoll) < Math.abs(p.bank) * 0.45);
   assert(Math.cos(p.phase) < -0.99);
-  bars.turn(forkYaw(p, 0));
+  const roll = p.bank + b.rock;
+  bars.turn(forkYaw(p, 0), Math.sin(roll), Math.cos(roll));
   for (const side of [-1, 1]) {
     const shoulder = new Vector3(b.sx, b.sy, b.sz).addScaledVector(
       new Vector3(b.rightX, b.rightY, b.rightZ), side * 0.175,

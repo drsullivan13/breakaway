@@ -427,14 +427,16 @@ function rider(batch, r, race, legs, arms, exchange, detailed, cast, turn, poses
   base.updateMatrix();
   const closeBike = r.id === batch.closeBike;
   const reflect = batch.mirror && Math.abs(r.s - race.p.s) < 15;
-  if (!distant || cast || reflect) bars.turn(forkYaw(r, curvature));
+  const turning = !distant || cast || reflect;
+  const upright = turning ? Math.cos(bikeRoll) : 1;
+  if (turning) bars.turn(forkYaw(r, curvature), across, upright);
   // Draw the contact shadows in the fitted road plane before banking.
   const torsoX = (body.sx + sway) * 0.5 - 1.08 * across;
   batch.shape("shadow", white, torsoX, 0.03, (sz + body.z) * 0.5, 0.49, 1, 1.1);
   if (!distant) {
     batch.shape("shadow", white, -0.34 * across, 0.016, 0, 0.17, 1, 0.89);
     const tube = !r.id || closeBike ? carbonTyre : raceTyre;
-    const patch = bars.contact(across, Math.cos(bikeRoll), tube);
+    const patch = bars.contact(across, upright, tube);
     if (race.weather) batch.spray.add(r, base.matrix, patch);
     batch.addPart("shadow", white, tyreShadow(
       matrix, base.matrix, patch.x, patch.z, patch.yaw, -0.51, surface?.front,
@@ -639,6 +641,8 @@ function rider(batch, r, race, legs, arms, exchange, detailed, cast, turn, poses
           ? -tops
           : (r.posture ?? (r.tuck ? 1 : 0)) * (1 - reach) * (1 - glance),
       );
+    // Measure grip in bar space before steering or reaching for supplies.
+    const gripDrop = detailed && !tops ? clamp((0.958 - hand.y) / 0.117, 0, 1) : 0;
     if (!distant) bars.point(hand);
     if (side === 1 && (!r.id || pose)) {
       feedHand(
@@ -700,9 +704,7 @@ function rider(batch, r, race, legs, arms, exchange, detailed, cast, turn, poses
     if (detailed) {
       const holding = handSide === side ? glance : side === 1 ? reach : 0;
       const top = topGrip(side, tops) * (1 - holding);
-      const drop = tops
-        ? 0
-        : clamp((0.958 - hand.y) / 0.117, 0, 1) * (1 - holding);
+      const drop = gripDrop * (1 - holding);
       const palm = pose?.drink ? 0 : holding;
       const glovePitch = -0.32 * drop - 0.28 * top,
         gloveYaw = side * (0.2 * palm + 0.24 * top),

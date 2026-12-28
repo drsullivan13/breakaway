@@ -1,3 +1,4 @@
+import { carbonTyre, raceTyre } from "../bike-fit.js";
 import { steerBike } from "../handling.js";
 import { forkYaw, steeringRig } from "../render/bikes/steering.js";
 import { grip, balance } from "../cycling-motion.js";
@@ -24,6 +25,26 @@ for (const low of [true, false]) {
   }
 }
 const rig = steeringRig();
+// Include opposite signs during steering reversals. After the fork
+// turns, fitting the tyre to the road introduces a small pitch change.
+let worst = 0;
+const axle = new Vector3();
+for (let roll = -60; roll <= 60; roll++) {
+  const sin = Math.sin(roll / 100), cos = Math.cos(roll / 100);
+  for (let i = -36; i <= 36; i++) {
+    const yaw = i / 100;
+    rig.turn(yaw, sin, cos);
+    axle.set(1, 0, 0).applyQuaternion(rig.rotation);
+    const heading = Math.atan2(-axle.z, cos * axle.x - sin * axle.y);
+    assert(Math.abs(heading - yaw) < 1e-12);
+    for (const tube of [carbonTyre, raceTyre]) {
+      const patch = rig.contact(sin, cos, tube);
+      worst = Math.max(worst, Math.abs(patch.yaw - yaw));
+    }
+  }
+}
+console.log("Peak fitted heading error in degrees", worst * 180 / Math.PI);
+assert(worst < 0.01);
 for (const yaw of [0, 0.085, 0.15, 0.23, 0.36]) {
   let max = 0,
     where,
@@ -58,11 +79,11 @@ for (const yaw of [0, 0.085, 0.15, 0.23, 0.36]) {
         else assert(hand.distanceTo(rest) < 1e-12);
       }
     }
-    for (const lean of [0, sign * 0.48])
+    for (const lean of [0, sign * 0.48, -sign * 0.48])
       for (let id = 0; id < 176; id++) {
         const breadth = id ? 0.925 + ((id * 37) % 15) * 0.01 : 1,
           size = id ? 0.955 + ((id * 11) % 10) * 0.01 : 1;
-        for (const tuck of [0, 0.25, 0.5, 0.75, 1]) {
+        for (const tuck of [0, 0.125, 0.25, 0.375, 0.45, 0.5, 0.625, 0.75, 0.875, 1]) {
           const b = balance(
             { id, v: 8, phase: 0, drive: 0, watts: 0 },
             tuck,
@@ -72,6 +93,8 @@ for (const yaw of [0, 0.085, 0.15, 0.23, 0.36]) {
             0,
             lean,
           );
+          const roll = lean + b.rock;
+          rig.turn(angle, Math.sin(roll), Math.cos(roll));
           for (const side of [-1, 1]) {
             const half = side * 0.175 * breadth;
             const shoulder = new Vector3(

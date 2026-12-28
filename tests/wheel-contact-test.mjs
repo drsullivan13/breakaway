@@ -155,7 +155,7 @@ if (fit) {
   for (const bend of corners) {
     if (!bend.hairpin) continue;
     const turn = bend.side === "left" ? 1 : -1;
-    bars.turn(turn * 0.15);
+    bars.turn(turn * 0.15, Math.sin(turn * 0.45), Math.cos(0.45));
     const patch = bars.contact(Math.sin(turn * 0.45), Math.cos(0.45), carbonTyre);
     for (let s = bend.start; s < bend.end; s += 0.5) {
       const d = direction(s), row = 2 * Math.floor(s / 2), n = Math.floor(s / 160);

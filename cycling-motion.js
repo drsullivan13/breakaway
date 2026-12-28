@@ -392,7 +392,9 @@ export function balance(
     rise +
     0.114 * (r.tops || 0) * (1 - reach) +
     0.23 * plant -
-    tuckAngle * tuck +
+    // Lower the shoulders as the first hand reaches the drops during
+    // a change of direction. Both settled positions stay unchanged.
+    tuckAngle * tuck - (0.06 + 0.22 * Math.abs(bend)) * tuck * (1 - tuck) * (1 - reach) +
     stand * (0.045 * climb - 0.055) +
     drive * (0.007 + 0.017 * stand) * pulse +
     breath;

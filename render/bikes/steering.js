@@ -18,11 +18,13 @@ export function steeringRig() {
   const rotation = new Quaternion(),
     offset = new Vector3(),
     partial = new Quaternion();
-  function turn(yaw) {
-    // Correct for the inclination so the horizontal heading follows yaw.
+  function turn(yaw, sinRoll = 0, cosRoll = 1) {
+    // Project the steered axle onto the road after frame roll. Solve
+    // tan(yaw) = -axle.z / axle.x for rotation about the headset.
+    const sinYaw = Math.sin(yaw);
     rotation.setFromAxisAngle(
       axis,
-      Math.atan2(Math.sin(yaw), axis.y * Math.cos(yaw)),
+      Math.atan2(sinYaw * cosRoll, axis.y * Math.cos(yaw) + axis.z * sinRoll * sinYaw),
     );
     offset.copy(hub).applyQuaternion(rotation).negate().add(hub);
   }
