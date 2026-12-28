@@ -17,7 +17,7 @@ import { gardenTrees, loadGardens, gardenWindow } from "./gardens.js";
 import { loadCrests, refineCrests } from "./crests.js";
 import { wheelRadius } from "./gearing.js";
 import { spokeLayer } from "./render/bikes/wheel-spokes.js";
-import { chaseClearance, trackingCamera, riderHeading, chaseHeading, chaseAim } from "./tracking-camera.js";
+import { chaseRearLimit, chaseClearance, trackingCamera, riderHeading, chaseHeading, chaseAim } from "./tracking-camera.js";
 import { sampleRoadPose, alignRoadPose, sectionFrames } from "./road-pose.js";
 import { finishRoad, joinTrack, roadEnd } from "./finish-road.js";
 import { bikeSelection } from "./render/bikes/rival-bike.js";
@@ -2410,7 +2410,7 @@ export async function create(mode = "auto", initial = 0, progress) {
       const gap = sense * (r.s - s);
       if (r === exchange?.helper) continue;
       if (
-        gap >= (rear ? -0.25 : trackSide ? -10 : -1.35) &&
+        gap >= (rear ? -0.25 : trackSide ? -10 : -chaseRearLimit) &&
         gap < (rear ? 155 : 170) &&
         r.s >= (rear ? -29 : 0) &&
         (!r.finish || r === p) &&
@@ -2435,7 +2435,7 @@ export async function create(mode = "auto", initial = 0, progress) {
         riderBounds.center.y += 0.8;
         lightHits[r.id] = lightVolume?.intersectsSphere(riderBounds) ? 1 : 0;
         if (
-          (gap > 16 || (trackSide && gap < -1.35)) &&
+          (gap > 16 || (trackSide && gap < -chaseRearLimit)) &&
           !lightHits[r.id] &&
           !viewVolume.intersectsSphere(riderBounds)
         )

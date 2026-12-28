@@ -95,10 +95,10 @@ console.log("Lateral tracking blur and radial chase reset passed");
 
 // An aligned wheel or a close pass raises the chase view equally on
 // both sides. It should stay low on an open road and ignore finishers.
-const { chaseClearance } = await import("../tracking-camera.js");
-const p = { x: 0, s: 14610, previous: 14609.6 };
+const { chaseClearance, chaseRearLimit } = await import("../tracking-camera.js");
+const p = { x: 0, v: 16, s: 14610, previous: 14609.6 };
 const scene = { p };
-const wheel = (gap, x) => ({ s: p.s + gap, x, previous: p.s + gap - 0.4 });
+const wheel = (gap, x) => ({ s: p.s + gap, v: p.v, x, previous: p.s + gap - 0.4 });
 for (const side of [-1, 1]) {
   const q = wheel(-1, side * 0.66);
   const follow = chaseClearance();
@@ -109,6 +109,34 @@ for (const side of [-1, 1]) {
   for (const rider of [wheel(-4, 0), wheel(7, 0), wheel(0, side * 1.45),
     { ...wheel(2.25, 0), finish: 15 }])
     assert.equal(follow(scene, [p, rider], 0.05, 1), 0);
+}
+
+// Holding a wheel just out of sight must leave the lens at road height.
+for (const gap of [-2.2, -chaseRearLimit - 0.01]) {
+  for (const closing of [-2, 0]) {
+    const follower = { ...wheel(gap, 0), v: p.v + closing };
+    assert.equal(chaseClearance()(scene, [p, follower], 0.1, 1), 0);
+  }
+}
+
+// A pass on either side should already be lifting the lens when the
+// approaching rider first becomes visible, including at low frame rates.
+for (const hz of [8, 24, 60, 120]) {
+  for (const closing of [2, 4, 6]) {
+    for (const side of [-0.66, 0.66]) {
+      const camera = chaseClearance();
+      let height = 0;
+      for (let step = -hz; step <= 0; step++) {
+        const rider = wheel(-chaseRearLimit + closing * step / hz, side);
+        rider.v += closing;
+        const next = camera(scene, [p, rider], 1 / hz, 1);
+        if (step / hz <= -0.4) assert(next < 1e-12);
+        assert(next >= height && next <= 1);
+        height = next;
+      }
+      assert(height > 0.55);
+    }
+  }
 }
 
 // Test the analytic spring at the same elapsed times, including a

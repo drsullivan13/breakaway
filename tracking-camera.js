@@ -22,6 +22,16 @@ const smooth = (x) => {
   const u = clamp(x, 0, 1);
   return u * u * (3 - 2 * u);
 };
+// Shared with the forward view's rear clipping boundary.
+export const chaseRearLimit = 1.35;
+
+function rearApproach(gap, closing) {
+  // Allow the spring to rise before a faster rider enters the frame.
+  // A wheel holding station outside the frame needs no clearance.
+  const lead = closing > 0 ? Math.min(4 - chaseRearLimit, closing * 0.4) : 0;
+  return smooth((gap + chaseRearLimit + lead) / (chaseRearLimit - 1 + 0.35 * lead));
+}
+
 // Look over the nearest wheel or the shoulders of an approaching rider.
 // Work from the same bounded slice as the HUD, including overtakes during
 // the last simulation step. Keep the lens centred when both sides are busy.
@@ -47,7 +57,10 @@ export function chaseClearance() {
       if (gap <= -4 || gap >= 7) continue;
       const side = Math.abs(q.x - p.x);
       if (side >= 1.45) continue;
-      const near = gap < 0 ? smooth((gap + 4) / 2.1) : smooth((7 - gap) / 3.5);
+      const near = gap < 0
+        ? rearApproach(gap, q.v - p.v)
+        : smooth((7 - gap) / 3.5);
+      if (!near) continue;
       const across = smooth((1.45 - side) / 0.76);
       target = Math.max(target, near * across);
       if (target === 1) break;
