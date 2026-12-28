@@ -12,6 +12,7 @@ const result = await build({
       `
 import { jersey } from "./assets.js";
 jersey(geo,false);
+armKit(geo,materials,false);
 sleeves(geo,false);
 for(const item of [materials.jersey,materials.sleeve])fabricFinish(item,climate);
 const renderer=new T.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});

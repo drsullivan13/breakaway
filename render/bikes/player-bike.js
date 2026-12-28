@@ -1,3 +1,4 @@
+import { mergeAttributes } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { cages } from "../riders/rider-motion.js";
 import { saddleRise } from "../../bike-fit.js";
 import { rivalBike, teamFinish } from "./rival-bike.js";
@@ -11,7 +12,7 @@ import {
   ringX,
 } from "./drivetrain.js";
 import * as T from "three";
-import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { assembleBikeParts, bikeParts } from "./assembly.js";
 
 // All dimensions in metres, forward along -Z, rider's right along +X.
 // Independent assemblies keep small parts out of the per-frame update.
@@ -25,11 +26,10 @@ export function buildBike(g, m, low) {
     light = 0xf3f3ef,
     metal = 0x959aa2,
     team = 0xffcc05;
-  const frontParts = [];
-  let rotating = false;
-  const parts = [],
-    radial = low ? 6 : 12,
+  const radial = low ? 6 : 12,
     round = low ? 24 : 48;
+  const batch = bikeParts(radial);
+  const { parts, frontParts, paint, tube: rod } = batch;
   const coat = low
     ? new T.MeshPhongMaterial({ vertexColors: true, shininess: 50 })
     : new T.MeshPhysicalMaterial({
@@ -44,40 +44,11 @@ export function buildBike(g, m, low) {
     shininess: 21,
     specular: 0x38383a,
   });
-  function paint(mesh, color) {
-    const a = new Float32Array(3 * mesh.attributes.position.count),
-      col = new T.Color(color);
-    for (let i = 0; i < a.length; i += 3) col.toArray(a, i);
-    mesh.setAttribute("color", new T.BufferAttribute(a, 3));
-    mesh.userData.teamPaint = color === team;
-    (rotating ? frontParts : parts).push(mesh);
-  }
-  function finish(k, mat = matte, partsForMesh = parts) {
-    const parts = partsForMesh;
-    g[k] = mergeGeometries(parts);
-    if (k === "carbonFork" || k === "carbonFrame" || k === "carbonWheel") {
-      const mask = new Uint8Array(g[k].attributes.position.count);
-      let offset = 0;
-      for (const part of parts) {
-        const end = offset + part.attributes.position.count;
-        if (part.userData.teamPaint) mask.fill(1, offset, end);
-        offset = end;
-      }
-      g[k].setAttribute("teamPaint", new T.BufferAttribute(mask, 1));
-    }
+  function finish(k, mat = matte, pieces = parts) {
+    const painted =
+      k === "carbonFork" || k === "carbonFrame" || k === "carbonWheel";
+    g[k] = assembleBikeParts(pieces, painted ? team : null);
     m[k] = mat;
-    for (let p of parts) p.dispose();
-    parts.length = 0;
-  }
-  function rod(a, b, r, c, end = r, n = radial, closed = false) {
-    const start = new V(...a),
-      v = new V(...b).sub(start),
-      mid = start.clone().addScaledVector(v, 0.5);
-    const mesh = new T.CylinderGeometry(end, r, v.length(), n, 1, !closed);
-    mesh.applyQuaternion(
-      new T.Quaternion().setFromUnitVectors(new V(0, 1, 0), v.normalize()),
-    );
-    paint(mesh.translate(...mid.toArray()), c);
   }
   function turn(x, r, w, c, n = round) {
     rod([x - w / 2, 0, 0], [x + w / 2, 0, 0], r, c, r, n, true);
@@ -107,11 +78,11 @@ export function buildBike(g, m, low) {
   rod(BB, fork, 0.039, team, 0.031);
   rod(fork, head, 0.03, dark, 0.024);
   rod(seat, head, 0.019, dark, 0.025);
-  rotating = true;
+  batch.rotating = true;
   rod(head, [0, 0.91, -0.382], 0.018, carbon);
   rod([0, 0.91, -0.382], [0, 0.93, -0.528], 0.021, carbon, 0.016);
   rod([-0.185, 0.93, -0.528], [0.185, 0.93, -0.528], 0.015, carbon);
-  rotating = false;
+  batch.rotating = false;
   rod(
     [-0.065, 0.32, 0.03],
     [0.065, 0.32, 0.03],
@@ -127,9 +98,9 @@ export function buildBike(g, m, low) {
       x = side * 0.207;
     rod(rear, [side * 0.019, 0.728, 0.132], 0.009, team, 0.014);
     rod(rear, [side * 0.039, 0.32, 0.03], 0.01, dark, 0.019);
-    rotating = true;
+    batch.rotating = true;
     rod(hub, [side * 0.02, 0.712, -0.442], 0.012, team, 0.021);
-    rotating = false;
+    batch.rotating = false;
     rod([side * 0.019, 0.728, 0.132], seat, 0.014, team, 0.017);
     rod(
       [side * 0.055, 0.344, 0.51],
@@ -140,7 +111,7 @@ export function buildBike(g, m, low) {
       radial,
       true,
     );
-    rotating = true;
+    batch.rotating = true;
     curve(
       [
         [side * 0.164, 0.93, -0.528],
@@ -178,7 +149,7 @@ export function buildBike(g, m, low) {
         0.002,
         ink,
       );
-      rotating = false;
+      batch.rotating = false;
       rod(
         [side * 0.023, 0.93 + saddleRise, 0.264],
         [side * 0.022, 0.944 + saddleRise, 0.106],
@@ -186,7 +157,7 @@ export function buildBike(g, m, low) {
         metal,
       );
     }
-    rotating = false;
+    batch.rotating = false;
   }
   oval(0, 0.95 + saddleRise, 0.208, 0.082, 0.021, 0.112, dark, -0.035);
   oval(0, 0.945 + saddleRise, 0.113, 0.034, 0.017, 0.089, ink);
@@ -235,7 +206,7 @@ export function buildBike(g, m, low) {
     [-0.51, 0.18, -0.04],
     [0.51, -0.79, -0.066],
   ]) {
-    rotating = z < 0;
+    batch.rotating = z < 0;
     const y = 0.344 + 0.072 * Math.cos(angle);
     const depth = z + 0.072 * Math.sin(angle);
     const x = (mount - 0.034) / 2;
@@ -253,7 +224,7 @@ export function buildBike(g, m, low) {
         metal,
       );
   }
-  rotating = false;
+  batch.rotating = false;
   const first = parts.reduce((sum, g) => sum + g.attributes.position.count, 0);
   function cage(wheels) {
     const driveLine = wheels[2].x ?? 0.057;
@@ -326,11 +297,12 @@ export function buildBike(g, m, low) {
   );
   const variants = layouts.map((set) => {
     cage(set);
-    const data = mergeGeometries(parts);
+    // Shifts change only these two attributes of the derailleur.
+    const result = attrs.map(
+      (key) => mergeAttributes(parts.map((part) => part.attributes[key])).array,
+    );
     for (const part of parts) part.dispose();
     parts.length = 0;
-    const result = attrs.map((key) => data.attributes[key].array);
-    data.dispose();
     return result;
   });
   let current;

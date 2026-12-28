@@ -1,11 +1,10 @@
 import { saddleRise } from "../../bike-fit.js";
 import * as T from "three";
 import { teamFinish } from "./rival-bike.js";
-import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { assembleBikeParts, bikeParts } from "./assembly.js";
 
 // One indexed mesh per assembly, shared by every bike in the field.
 export function equipment(geo, materials, low) {
-  const up = new T.Vector3(0, 1, 0);
   const team = 0xffffff;
   const graphite = 0x20242b,
     alloy = 0x888e94,
@@ -15,54 +14,11 @@ export function equipment(geo, materials, low) {
     shininess: 39,
     specular: 0x4e535c,
   });
-  const parts = [],
-    frontParts = [];
-  let rotating = false;
-  function paint(mesh, c) {
-    const a = new Float32Array(3 * mesh.attributes.position.count);
-    const col = new T.Color(c);
-    for (let i = 0; i < a.length; i += 3) col.toArray(a, i);
-    mesh.setAttribute("color", new T.BufferAttribute(a, 3));
-    mesh.userData.teamPaint = c === team;
-    (rotating ? frontParts : parts).push(mesh);
-  }
-  function tube(a, b, r, c, r2 = r, segments = low ? 4 : 6) {
-    const from = new T.Vector3(...a),
-      to = new T.Vector3(...b);
-    const mesh = new T.CylinderGeometry(
-      r2,
-      r,
-      from.distanceTo(to),
-      segments,
-      1,
-      true,
-    );
-    const mid = from.clone().lerp(to, 0.5);
-    mesh.applyQuaternion(
-      new T.Quaternion().setFromUnitVectors(up, to.sub(from).normalize()),
-    );
-    mesh.translate(...mid.toArray());
-    paint(mesh, c);
-  }
+  const batch = bikeParts(low ? 4 : 6);
+  const { parts, frontParts, paint, tube } = batch;
   function finish(key, finishMaterial, pieces = parts) {
-    const parts = pieces;
-    geo[key] = mergeGeometries(parts);
-    materials[key] = metal;
-    if (finishMaterial) {
-      // The same paint mask as the close carbon frame keeps the rear
-      // stays, seat tube, fork and down tube in team colours at every LOD.
-      const mask = new Uint8Array(geo[key].attributes.position.count);
-      let offset = 0;
-      for (const part of parts) {
-        const end = offset + part.attributes.position.count;
-        if (part.userData.teamPaint) mask.fill(1, offset, end);
-        offset = end;
-      }
-      geo[key].setAttribute("teamPaint", new T.BufferAttribute(mask, 1));
-      materials[key] = teamFinish(finishMaterial);
-    }
-    for (const part of parts) part.dispose();
-    parts.length = 0;
+    geo[key] = assembleBikeParts(pieces, finishMaterial ? team : null);
+    materials[key] = finishMaterial ? teamFinish(finishMaterial) : metal;
   }
   const crank = [0, 0.32, 0.03],
     seat = [0, 0.79, 0.15],
@@ -73,7 +29,7 @@ export function equipment(geo, materials, low) {
       front = [side * 0.046, 0.344, -0.51];
     tube(rear, seat, 0.009, team, 0.015);
     tube(rear, crank, 0.012, graphite, 0.023);
-    rotating = true;
+    batch.rotating = true;
     tube(front, head, 0.011, team, 0.024);
     tube(stem, [side * 0.208, 0.945, -0.533], 0.017, rubber);
     if (!low) {
@@ -89,14 +45,14 @@ export function equipment(geo, materials, low) {
       tube([x, 0.911, -0.599], [x, 0.962, -0.62], 0.022, graphite, 0.014, 5);
       tube([x, 0.923, -0.617], [x, 0.825, -0.641], 0.008, alloy, 0.004, 4);
     }
-    rotating = false;
+    batch.rotating = false;
   }
   tube(crank, seat, 0.033, team, 0.024);
   tube(seat, [0, 0.93 + saddleRise, 0.19], 0.018, graphite);
   tube(seat, head, 0.02, graphite, 0.026);
-  rotating = true;
+  batch.rotating = true;
   tube(head, stem, 0.018, graphite);
-  rotating = false;
+  batch.rotating = false;
   finish("raceFork", metal, frontParts);
   // The bottle is instanced separately so it can leave the cage.
   paint(
@@ -166,8 +122,11 @@ export function equipment(geo, materials, low) {
   tube([-0.05, 0, 0], [0.05, 0, 0], 0.017, alloy);
   finish("raceWheel");
   geo.raceWheel.userData.shadowIndices = tyreIndices;
-  geo.distantWheel = new T.TorusGeometry(0.316, 0.028, 3, 12).rotateY(
-    Math.PI / 2,
-  );
-  geo.distantBall = new T.SphereGeometry(1, 6, 4);
+  geo.distantWheel = new T.TorusGeometry(
+    low ? 0.317 : 0.316,
+    0.028,
+    3,
+    low ? 9 : 12,
+  ).rotateY(Math.PI / 2);
+  geo.distantBall = new T.SphereGeometry(1, low ? 5 : 6, low ? 3 : 4);
 }

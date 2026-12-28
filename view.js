@@ -1,3 +1,4 @@
+import { armKit } from "./render/riders/arm-kit.js";
 import { clearMeadow } from "./road-clearance.js";
 import { regularGrid, mountainGrid } from "./terrain-grid.js";
 import { terrainRange } from "./terrain-range.js";
@@ -169,47 +170,9 @@ function roadFrame(s) {
   return base.matrix;
 }
 const geo = {
-  ball: new T.SphereGeometry(1, 10, 7),
-  bar: new T.CylinderGeometry(1, 1, 1, 7),
   box: new T.BoxGeometry(),
-  wheel: new T.TorusGeometry(0.317, 0.026, 5, 24).rotateY(PI / 2),
-  pine: new T.ConeGeometry(1, 1, 9),
-
   shadow: new T.PlaneGeometry(2, 2).rotateX(-PI / 2),
 };
-// Profiles run from the proximal joint to the distal joint, in local metres.
-for (const [key, profile] of Object.entries({
-  sleeve: [
-    [-0.26, 0.011],
-    [-0.2, 0.045],
-    [-0.12, 0.059],
-    [0, 0.068],
-    [0.19, 0.071],
-    [0.32, 0.067],
-    [0.55, 0.062],
-    [0.82, 0.059],
-    [0.93, 0.056],
-    [0.97, 0.057],
-    [1, 0.056],
-    [1, 0.036],
-  ],
-  cuff: [
-    [0, 0.087],
-    [1, 0.0825],
-  ],
-  arm: [
-    [0, 0.044],
-    [0.2, 0.048],
-    [0.58, 0.04],
-    [0.92, 0.029],
-    [1, 0.026],
-  ],
-})) {
-  geo[key] = new T.LatheGeometry(
-    profile.map(([y, r]) => new T.Vector2(r, y - 0.5)),
-    12,
-  );
-}
 const paint = new T.MeshLambertMaterial(),
   shade = contact();
 // Three allocates the entire instance buffer on first use. Budget a pair
@@ -1981,11 +1944,8 @@ export async function create(mode = "auto", initial = 0, progress) {
   sun.position.set(...sunVector);
   scene.add(sun);
 
-  if (soft) {
-    geo.ball = new T.SphereGeometry(1, 6, 3);
-    geo.bar = new T.CylinderGeometry(1, 1, 1, 5, 1, true);
-    geo.wheel = new T.TorusGeometry(0.317, 0.027, 4, 15).rotateY(PI / 2);
-  }
+  geo.ball = new T.SphereGeometry(1, soft ? 6 : 10, soft ? 3 : 7);
+  geo.bar = new T.CylinderGeometry(1, 1, 1, soft ? 5 : 7, 1, soft);
   if (!soft) {
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = T.PCFShadowMap;
@@ -2045,28 +2005,8 @@ export async function create(mode = "auto", initial = 0, progress) {
     asphalt.map.anisotropy = software ? 1 : 2;
     dryRoad = ribbon(asphalt.map, true, false, shadeWindow.map);
     dryGrass = ribbon(grass.map, false, rock.map);
-    for (const key of ["arm", "cuff", "sleeve"]) {
-      const old = geo[key];
-      if (old?.parameters.points) {
-        const profile = old.parameters.points;
-        const sampled =
-          profile.length > 4
-            ? profile.filter((_, i) => i % 2 === 0 || i === profile.length - 1)
-            : profile;
-        geo[key] = new T.LatheGeometry(sampled, key === "sleeve" ? 10 : 6);
-      }
-    }
   }
-  // Soften the wrist transition into the glove and the inner elbow.
-  const armPos = geo.arm.attributes.position;
-  const tones = new Float32Array(armPos.count * 3);
-  for (let i = 0; i < armPos.count; i++) {
-    const h = armPos.getY(i) + 0.5;
-    const value = 0.66 + 0.4 * Math.sin(Math.PI * (0.12 + 0.88 * h));
-    tones.fill(value, i * 3, i * 3 + 3);
-  }
-  geo.arm.setAttribute("color", new T.BufferAttribute(tones, 3));
-  materials.arm = new T.MeshLambertMaterial({ vertexColors: true });
+  armKit(geo, materials, soft);
   sleeves(geo, soft);
   raceKit(geo, materials, soft, clouds, climate);
   gelPacket(geo, materials);
@@ -2099,10 +2039,6 @@ export async function create(mode = "auto", initial = 0, progress) {
   // cheaper atlas shader it captured before the material was wrapped.
   for (const piece of [materials.jersey, materials.sleeve, materials.bibPanel])
     fabricFinish(piece, climate);
-  if (soft) {
-    geo.distantBall = new T.SphereGeometry(1, 5, 3);
-    geo.distantWheel = new T.TorusGeometry(0.317, 0.028, 3, 9).rotateY(PI / 2);
-  }
   for (const m of [materials.fans, materials.supporters, materials.railfans])
     if (m) m.userData.cheerDepth = crowdMaterial(m);
   materials.grove = materials.leaf0.clone();

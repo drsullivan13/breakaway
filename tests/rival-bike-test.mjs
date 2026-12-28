@@ -1,19 +1,45 @@
 import assert from "node:assert/strict";
+import { equipment } from "../render/bikes/equipment.js";
 import { buildBike } from "../render/bikes/player-bike.js";
 import { bikeSelection } from "../render/bikes/rival-bike.js";
 import { pedalStroke } from "../render/riders/rider-leg.js";
 import { advanceCranks } from "../cycling-motion.js";
 import { gears } from "../gearing.js";
-import { Vector3 } from "three";
+import { BufferGeometry, Vector3 } from "three";
 
 for (const low of [false, true]) {
   const g = {},
     m = {};
-  buildBike(g, m, low);
+  // No temporary color buffers for individual tubes or gear variants.
+  const colored = [];
+  const set = BufferGeometry.prototype.setAttribute;
+  BufferGeometry.prototype.setAttribute = function (name, attr) {
+    if (name === "color") colored.push(this);
+    return set.call(this, name, attr);
+  };
+  try {
+    buildBike(g, m, low);
+    equipment(g, m, low);
+  } finally {
+    BufferGeometry.prototype.setAttribute = set;
+  }
+  const painted = Object.values(g).filter((mesh) => mesh.attributes.color);
+  assert.equal(colored.length, painted.length);
+  for (const mesh of painted) {
+    assert(colored.includes(mesh));
+    assert.equal(mesh.attributes.color.count, mesh.attributes.position.count);
+  }
   const frame = g.rivalFrame,
     player = g.carbonFrame;
   const count = player.attributes.position.count;
-  for (const piece of [frame, g.carbonWheel]) {
+  for (const piece of [
+    frame,
+    player,
+    g.carbonWheel,
+    g.raceFork,
+    g.frameset,
+    g.bunchFrame,
+  ]) {
     const { teamPaint, position } = piece.attributes;
     assert.equal(teamPaint.count, position.count);
     assert(teamPaint.array.includes(1) && teamPaint.array.includes(0));
