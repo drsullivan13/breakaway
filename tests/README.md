@@ -25,6 +25,8 @@ With the server running, use `node tests/perf.mjs` to measure the opening grid i
 
 ## Comparing changes to race.js
 
+The forward scan computes steering clearance within 7 m while checking braking and drafting. Riders apply the stored limits after selecting tactics and checking for passing wheels behind. The check after steering uses actual wheel movement, so it still needs fresh positions. For a sorted field of n riders with at most k neighbours in range, this traffic scan takes O(nk) time per tick and O(1) extra space for the shared result. A tightly packed field can still require O(n²) comparisons.
+
 When only race.js changed, save the previous version outside the project and run both orders with the same server and assets.
 
 ```sh

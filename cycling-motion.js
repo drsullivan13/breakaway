@@ -22,12 +22,23 @@ function barEffort(r) {
   return saturate((torque - 30) / 50);
 }
 
-function followEffort(r, target, dt) {
-  const previous = r.barLoad ?? target;
-  r.barLoad = target + (previous - target) * Math.exp(-dt / 0.15);
+export function barLoadDecay(dt) {
+  return Math.exp(-dt / 0.15);
 }
 
-export function advanceCranks(r, dt, grade, curvature, travelSpeed = r.v) {
+function followEffort(r, target, decay) {
+  const previous = r.barLoad ?? target;
+  r.barLoad = target + (previous - target) * decay;
+}
+
+export function advanceCranks(
+  r,
+  dt,
+  grade,
+  curvature,
+  travelSpeed = r.v,
+  decay = barLoadDecay(dt),
+) {
   const active = r.watts > 1 && r.v > 0.15;
   const climb = saturate((grade - 0.025) * 12);
   const drive = r.drive ?? (active ? 1 : 0);
@@ -51,13 +62,13 @@ export function advanceCranks(r, dt, grade, curvature, travelSpeed = r.v) {
     const omega = travelSpeed / (wheelRadius * gear.ratio);
     r.phase += dt * omega;
     r.rpm = (omega * 60) / tau;
-    followEffort(r, barEffort(r), dt);
+    followEffort(r, barEffort(r), decay);
     trackDrive(r, start, gear);
     r.coastSide = 0;
     return;
   }
   r.rpm = 0;
-  followEffort(r, 0, dt);
+  followEffort(r, 0, decay);
   if (r.v <= 1) return;
   // Hysteresis keeps a rider from swapping feet on small steering corrections.
   const acceleration = curvature * r.v * r.v;
@@ -170,7 +181,9 @@ export function balance(
   const effort = r.barLoad ?? barEffort(r);
   const leverage = 0.62 + 0.38 * effort;
   const baseWave = Math.sin(t - 0.14);
-  const wave = stand ? Math.sin(t - 0.14 - 0.12 * stand * baseWave * baseWave) : baseWave;
+  const wave = stand
+    ? Math.sin(t - 0.14 - 0.12 * stand * baseWave * baseWave)
+    : baseWave;
   const stroke = wave * (1 + 0.18 * stand * effort * (1 - wave * wave)),
     pulse = -driveWave(t, 0, stand);
   const climb = saturate((10 - r.v) * 0.2);

@@ -22,6 +22,7 @@ import { spunOut, gears, wheelRadius } from "./gearing.js";
 import { relayPlanner, tailWheel } from "./relay.js";
 import {
   advanceCranks,
+  barLoadDecay,
   driveWave,
   brakePosture,
   ridingStance,
@@ -141,10 +142,15 @@ function reserveForecast(p) {
   return { watts, seconds: 60, fraction };
 }
 
-// Preserve a neighbouring line if the gap will close in the next
-// 850 ms. Wheels already on our line use longitudinal braking instead.
-function converging(gap, side, closing) {
-  return side >= 0.64 && gap <= 2.15 + Math.max(0, closing) * 0.85;
+// Allow a longer merge on corners and during the standing start.
+// Reserve adjacent lines that will close within 850 ms.
+function needsClearance(gap, side, closing, extended, passing = false) {
+  if (extended && side < 0.66 && gap > 2.05) return false;
+  return (
+    gap < (extended ? 3.25 : 2.05) ||
+    passing ||
+    (side >= 0.64 && gap <= 2.15 + Math.max(0, closing) * 0.85)
+  );
 }
 export function race(saved, start = "rolling") {
   const group = Array.from({ length: 176 }, (_, i) => {
@@ -217,6 +223,10 @@ export function race(saved, start = "rolling") {
       stores: i ? fieldStores(i) : undefined,
       feed: undefined,
       nextFeed: undefined,
+      checkTime: undefined,
+      barLoad: undefined,
+      links: undefined,
+      shifts: undefined,
     };
   });
   const timing = new Float64Array(1301);
@@ -858,7 +868,7 @@ export function race(saved, start = "rolling") {
   }
   const leaders = [],
     pilots = [],
-    responders = [],
+    responders = [null],
     breakRiders = [],
     scores = new Float32Array(22);
   for (const rider of group)
@@ -926,17 +936,42 @@ export function race(saved, start = "rolling") {
     threat: null,
     tow: null,
     towLine: 0,
+    low: 0,
+    high: 0,
+    mergeLimit: Infinity,
+    edge: Infinity,
+    squeeze: false,
   };
+  // Both neighbours ahead and passing wheels behind constrain steering.
+  function reserveLane(x, other) {
+    if (other < x) {
+      traffic.low = Math.max(traffic.low, other + 0.66);
+      if (x < 0 && -other > traffic.edge) traffic.squeeze = true;
+    } else {
+      traffic.high = Math.min(traffic.high, other - 0.66);
+      if (other > x && x > 0 && other > traffic.edge) traffic.squeeze = true;
+    }
+  }
   // Riders are stepped front to back. The wheel ahead has already
   // started braking this tick. Anticipate its speed over the next
   // fraction of a second so braking does not amplify down the line.
   const braking = new Float64Array(176);
   const applied = new Float64Array(176);
   const entrySpeed = new Float64Array(176);
-  function scanRoad(i, r, airState, cornering, traction, lateral) {
+  function scanRoad(i, r, airState, cornering, traction, lateral, extended) {
+    const responding = responders[r.team] === r;
     const v = r.v,
       margin = 0.5 * (1 - traction),
       slope = airState?.slope ?? 0;
+    const ahead =
+      Math.abs(r.x) > 1
+        ? Math.min(shoulder(r.s + v * 1.5), shoulder(r.s + v * 3)) - 0.61
+        : lateral;
+    traffic.low = -lateral;
+    traffic.high = lateral;
+    traffic.edge = ahead < lateral ? ahead : Infinity;
+    traffic.squeeze = false;
+    traffic.mergeLimit = Infinity;
     let emergency = 0,
       draft = 0,
       total = 0,
@@ -958,23 +993,39 @@ export function race(saved, start = "rolling") {
         if (q.previous === length) break;
         continue;
       }
-      let d = q.previous - r.s;
+      const d = q.previous - r.s;
       if (d > 32) break;
-      // A wheel just ahead can obstruct the racing line without hiding a
-      // rival's attack further up the road from the designated responder.
-      if (d > 13 && (tow || blocking || !r.team)) {
-        if (responders[r.team] !== r) break;
-        if (q.team !== r.team && (q.attacking || (q === p && q.watts > 470)))
-          threat = q;
-        continue;
-      }
-      let w = Math.abs(r.x - q.x);
+      // Only the designated responder tracks attacks past a blocking wheel.
       if (
+        responding &&
+        d > 1.5 &&
         q.team !== r.team &&
-        (q.attacking || (q === p && q.watts > 470)) &&
-        d > 1.5
+        (q.attacking || (q === p && q.watts > 470))
       )
         threat = q;
+      if (d > 13 && (tow || blocking || !r.team)) {
+        if (!responding) break;
+        continue;
+      }
+      const w = Math.abs(r.x - q.x);
+      // Reuse this gap and lateral separation for steering. The clearance
+      // window ends at 7 m, before any early exit for drafting at 13 m.
+      if (d < 7 && needsClearance(d, w, v - q.v, extended)) {
+        reserveLane(r.x, q.x);
+        // Stagger adjacent wheels before a narrowing verge forces a merge.
+        if (
+          ahead < lateral &&
+          Math.max(Math.abs(q.x), Math.abs(r.x)) > ahead &&
+          Math.min(Math.abs(q.x), Math.abs(r.x)) + 0.69 > ahead &&
+          q.x * r.x > 0 &&
+          w >= 0.64
+        ) {
+          traffic.mergeLimit = Math.min(
+            traffic.mergeLimit,
+            Math.max(0, q.v + (d - 2.25) * 0.72),
+          );
+        }
+      }
       // Keep physical clearance in wheel coordinates, independently
       // of the downwind shelter and the rider's desired line.
       const line = q.x + (slope ? wake(d, slope) : 0);
@@ -1067,6 +1118,8 @@ export function race(saved, start = "rolling") {
     const frequency = 10,
       decay = Math.exp(-dt * frequency);
     state.time += dt;
+    const launchTraffic = state.grid && state.time < 30;
+    const effortDecay = barLoadDecay(dt);
     if (p.feed) {
       p.feed.elapsed += dt;
       if (p.feed.elapsed >= p.feed.duration) {
@@ -1234,8 +1287,9 @@ export function race(saved, start = "rolling") {
       r.chasing = false;
       r.bridging = false;
       const lateral = lineLimit(r.s);
+      const extended = cornering || launchTraffic;
       let { draft, limit, target, blocking, obstacle, threat, tow, towLine } =
-        scanRoad(i, r, airState, cornering, traction, lateral);
+        scanRoad(i, r, airState, cornering, traction, lateral, extended);
       // Conserve effort before the Portet. A rider who launched an early
       // break keeps riding at race pace after the initial acceleration.
       const easing = r.s < 15000 ? 4.27 : r.s < 48500 ? 4.39 : 5;
@@ -1938,44 +1992,8 @@ export function race(saved, start = "rolling") {
         const clearance = 1.55;
         target = side * Math.max(side * target, side * p.x + clearance);
       }
-      // Start easing in before touching a neighbour. A small deadband keeps a
-      // line of followers from amplifying tiny lateral corrections.
-      let low = -lateral,
-        high = lateral;
-      // Leave space for an outside neighbour when the shoulder narrows.
-      // Start moving in before the edge pushes them against our bars.
-      const ahead =
-        Math.abs(r.x) > 1
-          ? Math.min(shoulder(r.s + v * 1.5), shoulder(r.s + v * 3)) - 0.61
-          : lateral;
-      const launchTraffic = state.grid && state.time < 30;
-      const merging = cornering || launchTraffic ? 3.25 : 2.05;
-      for (let j = i - 1; j >= 0; j--) {
-        const q = group[j];
-        const gap = q.previous - r.s;
-        if (gap >= 7) break;
-        if (q.finish) continue;
-        const side = Math.abs(q.x - r.x);
-        if (gap >= merging && !converging(gap, side, v - q.v)) continue;
-        if ((cornering || launchTraffic) && side < 0.66 && gap > 2.05) continue;
-        // If the road is about to lose a lane, stagger the two
-        // wheels before the verge pushes them into the same line.
-        if (
-          ahead < lateral &&
-          Math.max(Math.abs(q.x), Math.abs(r.x)) > ahead &&
-          Math.min(Math.abs(q.x), Math.abs(r.x)) + 0.69 > ahead &&
-          q.x * r.x > 0 &&
-          side >= 0.64
-        ) {
-          limit = Math.min(limit, Math.max(0, q.v + (gap - 2.25) * 0.72));
-        }
-        if (ahead < lateral && Math.abs(q.x) > ahead) {
-          if (q.x > r.x && r.x > 0) target = Math.min(target, ahead - 0.7);
-          if (q.x < r.x && r.x < 0) target = Math.max(target, 0.7 - ahead);
-        }
-        if (q.x < r.x) low = Math.max(low, q.x + 0.66);
-        else high = Math.min(high, q.x - 0.66);
-      }
+      // Apply clearance after tactics have selected a line and speed.
+      limit = Math.min(limit, traffic.mergeLimit);
       for (let j = i + 1; j < group.length; j++) {
         const q = group[j];
         // Keep the passing lane open when another rider has already
@@ -1985,8 +2003,7 @@ export function race(saved, start = "rolling") {
         const side = Math.abs(q.x - r.x);
         const passing =
           gap < 3.25 && q.passId === r.id && q.v > v && side >= 0.64;
-        if (gap >= merging && !passing && !converging(gap, side, q.v - v))
-          continue;
+        if (!needsClearance(gap, side, q.v - v, extended, passing)) continue;
         // A faster wheel comes into peripheral vision. Use the same short
         // neighbour scan as lateral clearance, including manual player passes.
         if (
@@ -2002,21 +2019,16 @@ export function race(saved, start = "rolling") {
           r.glanceAt = state.time;
           r.glanceYaw = Math.sign(r.x - q.x) * 0.86;
         }
-        if (
-          (cornering || launchTraffic) &&
-          Math.abs(q.x - r.x) < 0.66 &&
-          Math.abs(q.previous - r.s) > 2.05
-        )
-          continue;
-        if (ahead < lateral && Math.abs(q.x) > ahead) {
-          if (q.x > r.x && r.x > 0) target = Math.min(target, ahead - 0.7);
-          if (q.x < r.x && r.x < 0) target = Math.max(target, 0.7 - ahead);
-        }
-        if (q.x < r.x) low = Math.max(low, q.x + 0.66);
-        else high = Math.min(high, q.x - 0.66);
+        reserveLane(r.x, q.x);
       }
-      low = Math.min(r.x, low);
-      high = Math.max(r.x, high);
+      if (traffic.squeeze) {
+        target =
+          r.x > 0
+            ? Math.min(target, traffic.edge - 0.7)
+            : Math.max(target, 0.7 - traffic.edge);
+      }
+      const low = Math.min(r.x, traffic.low);
+      const high = Math.max(r.x, traffic.high);
       // A stationary bike cannot slide sideways into the next grid slot.
       if (state.grid && state.time < 12 && v < 2.2) target = r.x;
       const delta = clamp(target, low, high) - r.x;
@@ -2189,10 +2201,7 @@ export function race(saved, start = "rolling") {
       // A wheel moving onto our path may be on a wider arc. Compare
       // actual station advances after steering, including both arc lengths.
       let travelSpeed = (v + r.v) * 0.5;
-      if (
-        (cornering || launchTraffic || blocking || traffic.emergency) &&
-        dt > 0
-      ) {
+      if ((extended || blocking || traffic.emergency) && dt > 0) {
         for (let j = i - 1; j >= 0 && group[j].previous - r.s < 4; j--) {
           const q = group[j];
           if (!q.finish && Math.abs(x - q.x) < 0.65) {
@@ -2305,7 +2314,7 @@ export function race(saved, start = "rolling") {
           if (Math.abs(preview) * r.v * r.v > 1.55) pedalBend = preview;
         }
       }
-      advanceCranks(r, dt, g, pedalBend, travelSpeed);
+      advanceCranks(r, dt, g, pedalBend, travelSpeed, effortDecay);
       if (me) {
         if (r.rpm > 0) {
           stats.revolutions += (dt * r.rpm) / 60;
@@ -2328,7 +2337,12 @@ export function race(saved, start = "rolling") {
     p.watts = 310;
     p.draft = 0;
   }
-  return Object.assign(state, { action, tick, checkpoint, riderById: (id) => byId[id] });
+  return Object.assign(state, {
+    action,
+    tick,
+    checkpoint,
+    riderById: (id) => byId[id],
+  });
 }
 
 // Stage metres are calibrated to the official distance. The actual horizontal

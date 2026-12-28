@@ -4,6 +4,7 @@ global.fetch = fetchAsset;
 const { race, shoulder } = await import("../race.js");
 for (const hz of [8, 20, 60]) {
   const r = race(null, "grid");
+  const riderFields = Object.keys(r.p);
   assert.equal(r.rank, 10);
   assert.equal(r.p.s, 0);
   assert.equal(r.group[0].id, 16);
@@ -45,6 +46,8 @@ for (const hz of [8, 20, 60]) {
       }
     }
   }
+  // Starting, shifting and attacking must preserve the same field layout.
+  for (const rider of r.group) assert.deepEqual(Object.keys(rider), riderFields);
   console.log({ hz, min, side, at, first, max, tail: r.group.at(-1).s });
   assert(min >= 2.04 && side >= 0.65);
   assert(first > 0 && first < 170);
