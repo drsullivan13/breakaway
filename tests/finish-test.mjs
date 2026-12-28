@@ -10,16 +10,20 @@ try {
   page.on("worker", (w) => {
     if (w.url().endsWith("finish-worker.js")) workers++;
   });
-  if (process.env.FALLBACK)
-    await page.addInitScript(() => {
-      window.Worker = class extends Worker {
-        constructor(url, options) {
-          if (String(url).endsWith("finish-worker.js"))
-            throw Error("Unavailable");
-          super(url, options);
-        }
-      };
-    });
+  await page.addInitScript((fallback) => {
+    window.finishBatches = [];
+    window.Worker = class extends Worker {
+      constructor(url, options) {
+        const finish = String(url).endsWith("finish-worker.js");
+        if (finish && fallback) throw Error("Unavailable");
+        super(url, options);
+        if (finish)
+          this.addEventListener("message", ({ data }) => {
+            window.finishBatches.push([data?.start, data?.finishers.length]);
+          });
+      }
+    };
+  }, !!process.env.FALLBACK);
   page.on("pageerror", (e) => errors.push(e.message));
   page.on("console", (m) => {
     if (m.type() === "error") errors.push(m.text().slice(0, 500));
@@ -47,6 +51,17 @@ try {
     localStorage.setItem("breakaway-stage17-v1", r.checkpoint());
   });
   await page.reload();
+  // The main race is ready. Finishing must work with the stage files offline.
+  const repeats = [];
+  await page
+    .context()
+    .route(
+      /\/(route\.pack|physics\.wasm|road\.bin|verge\.bin|places\.json)$/,
+      (route) => {
+        repeats.push(route.request().url());
+        return route.abort();
+      },
+    );
   await page.click("#continue");
   await page.waitForSelector("dialog[open]");
   assert.match(await page.innerText("dialog"), /Stage complete/);
@@ -54,6 +69,18 @@ try {
   assert.equal(await page.locator("dialog[open]").count(), 1);
   await page.waitForSelector(".export:enabled");
   assert.equal(workers, process.env.FALLBACK ? 0 : 1);
+  assert.deepEqual(repeats, []);
+  if (!process.env.FALLBACK) {
+    const batches = await page.evaluate(() => window.finishBatches);
+    let count = 18;
+    for (const [start, added] of batches) {
+      assert.equal(start, count);
+      assert(added > 0);
+      count += added;
+    }
+    assert.equal(count, 176);
+    console.log("New finishers", count - 18, "in", batches.length, "batches");
+  }
   assert.equal(await page.locator("#info tbody tr").count(), 176);
   assert.equal(
     await page.locator("#info tr[aria-current] td").first().innerText(),

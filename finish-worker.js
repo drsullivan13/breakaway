@@ -1,11 +1,15 @@
 import { runOut } from "./classification.js";
+import { prepareFinish } from "./stage-route.js";
 
 self.onmessage = async ({ data }) => {
-  // Install the listener before race.js awaits route and physics downloads.
   try {
+    prepareFinish(data.stage);
     const { race } = await import("./race.js");
-    runOut(race(JSON.parse(data)), (rows) => self.postMessage(rows));
+    runOut(race(JSON.parse(data.saved)), data.count, (batch) =>
+      self.postMessage(batch),
+    );
   } catch {
     self.postMessage(null);
   }
 };
+self.onmessageerror = () => self.postMessage(null);

@@ -1,11 +1,12 @@
 import { teams } from "./teams.js";
 import {
+  appendFinishers,
   classify,
   finishTime,
   classificationCSV,
   runOut,
 } from "./classification.js";
-import { race } from "./race.js";
+import { race, finishStage } from "./race.js";
 
 function row(q) {
   const [name, main, trim] = teams[q.team];
@@ -15,7 +16,7 @@ function row(q) {
 
 export function results(host, r, report) {
   const total = r.group.length;
-  let rows = classify(r.group);
+  const rows = classify(r.group);
   const me = rows.find((q) => q.id === 0);
   host.innerHTML = `<div class="result-summary">
  <div><span>Place</span>${me.rank}<small> / ${total}</small></div>
@@ -40,9 +41,8 @@ export function results(host, r, report) {
     printed = 0,
     worker,
     cancel;
-  function update(latest) {
-    if (latest.length < printed) return;
-    rows = latest;
+  function update(batch) {
+    if (batch) appendFinishers(rows, batch);
     const complete = rows.length === total;
     if (view !== 2)
       list.insertAdjacentHTML(
@@ -73,7 +73,7 @@ export function results(host, r, report) {
           "aria-label",
           ["Stage standings", "Team standings", "Your ride data"][i],
         );
-        update(rows);
+        update();
         scroll.scrollTop = 0;
       }),
   );
@@ -99,12 +99,14 @@ export function results(host, r, report) {
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 10000);
   };
-  update(rows);
+  update();
   if (rows.length < total) {
     const saved = r.checkpoint();
+    const count = rows.length;
     const fallback = () => {
+      if (cancel) return;
       worker?.terminate();
-      cancel = runOut(race(JSON.parse(saved)), update, 5);
+      cancel = runOut(race(JSON.parse(saved)), count, update, 5);
     };
     try {
       worker = new Worker(new URL("./finish-worker.js", import.meta.url), {
@@ -115,7 +117,9 @@ export function results(host, r, report) {
         e.preventDefault();
         fallback();
       };
-      worker.postMessage(saved);
+      worker.onmessageerror = fallback;
+      // Clone the tables so the main thread can start another stage immediately.
+      worker.postMessage({ saved, count, stage: finishStage });
     } catch {
       fallback();
     }

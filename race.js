@@ -1,6 +1,6 @@
 import { orderField } from "./field-order.js";
 import { roadProfiles, tracks, spacing } from "./road-profiles.js";
-import { loadRoute } from "./stage-route.js";
+import { loadStage } from "./stage-route.js";
 import {
   rideLine,
   rollToward,
@@ -34,13 +34,8 @@ import {
 } from "./cycling-motion.js";
 export const length = 65000,
   clamp = (x, l, h) => Math.max(l, Math.min(h, x));
-const [route, physics] = await Promise.all([
-  loadRoute(),
-  fetch("physics.wasm")
-    .then((r) => r.arrayBuffer())
-    .then((bytes) => WebAssembly.instantiate(bytes)),
-]);
-export const { road, verge, places } = route;
+const stage = await loadStage();
+export const { road, verge, places } = stage;
 const {
   velocityOnRoad: velocity,
   rollingResistance,
@@ -58,7 +53,7 @@ const {
   wake,
   bendSpeedSquared,
   finishPower,
-} = physics.instance.exports;
+} = stage.instance.exports;
 export { rollingResistance };
 export const section = (s) => clamp(Math.round(s / 5), 0, 13000) * 6;
 // Keep a playable margin on single-lane roads and a closed sprint corridor.
@@ -74,7 +69,8 @@ function widthAt(s) {
   );
   return clamp(width + 0.27, 3.7 - 1.22 * clamp(dist / 65, 0, 1), 4.18);
 }
-const widths = Float32Array.from({ length: 13001 }, (_, i) => widthAt(i * 5));
+const widths =
+  stage.widths ?? Float32Array.from({ length: 13001 }, (_, i) => widthAt(i * 5));
 export function shoulder(s) {
   const t = clamp(s / 5, 0, 12999.9999),
     i = Math.floor(t);
@@ -101,8 +97,8 @@ export const angle = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 export function roundabout(s) {
   return s >= 15948 && s <= 16066;
 }
-const { pitches, bends, windHead, windSide, tightTurn, bendProfiles } =
-  roadProfiles({
+const profiles =
+  stage.profiles ?? roadProfiles({
     length,
     at,
     direction,
@@ -111,6 +107,8 @@ const { pitches, bends, windHead, windSide, tightTurn, bendProfiles } =
     roundabout,
     bendSpeedSquared,
   });
+const { pitches, bends, windHead, windSide, tightTurn, bendProfiles } = profiles;
+export const finishStage = { road, widths, profiles, module: stage.module };
 export const roadGrip = (weather) =>
   weather === 2 ? 0.6 : weather === 1 ? 0.83 : 1;
 const playerCritical = 337;
@@ -1141,7 +1139,7 @@ export function race(saved, start = "rolling") {
     traffic.towLine = towLine;
     return traffic;
   }
-  function tick(dt, runOut = false) {
+  function tick(dt, runOut = false, crossings) {
     if (p.finish && !runOut) return;
     // Hold the selected pace in reserve so sprinting never changes a saved setting.
     const requestedWatts = state.sprinting && !state.brake ? 720 : state.power;
@@ -2355,6 +2353,7 @@ export function race(saved, start = "rolling") {
         r.finish = state.time - (r.s - length) / Math.max(progress, 0.001);
         r.s = length;
         r.v = 0;
+        crossings?.push(r);
       }
     }
   }

@@ -44,3 +44,25 @@ export async function loadRoute() {
   ]);
   return route(road, verge, places);
 }
+
+// A finish worker has its own module scope. Seed it before importing race.js
+// so it can use the main race's read-only tables and compiled Blood module.
+let prepared;
+export function prepareFinish(stage) {
+  prepared = stage;
+}
+
+export async function loadStage() {
+  if (prepared) {
+    const stage = prepared;
+    prepared = undefined;
+    return { ...stage, instance: await WebAssembly.instantiate(stage.module) };
+  }
+  const [route, physics] = await Promise.all([
+    loadRoute(),
+    fetch("physics.wasm")
+      .then((r) => r.arrayBuffer())
+      .then((bytes) => WebAssembly.instantiate(bytes)),
+  ]);
+  return { ...route, ...physics };
+}

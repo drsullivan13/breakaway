@@ -1,18 +1,30 @@
 import { teams, bib } from "./teams.js";
 
-// Use the unrounded crossing time for place. An exact tie shares rank.
-export function classify(group) {
-  const riders = group
-    .filter((q) => Number.isFinite(q.finish) && q.finish > 0)
+function byFinish(riders) {
+  return riders
     .map(({ id, team, finish }) => ({ id, team, finish, bib: bib(id) }))
     .sort((a, b) => a.finish - b.finish || a.bib - b.bib);
-  let rank = 0;
-  for (const [i, q] of riders.entries()) {
-    if (!i || q.finish !== riders[i - 1].finish) rank = i + 1;
-    q.rank = rank;
-    q.gap = q.finish - riders[0].finish;
+}
+
+// A fallback may replay crossings already received from a failed worker.
+// Use the batch's offset to skip exactly those rows, even with tied times.
+export function appendFinishers(rows, { start, finishers }) {
+  for (let i = rows.length - start; i < finishers.length; i++) {
+    const q = finishers[i];
+    const previous = rows.at(-1);
+    q.rank = previous?.finish === q.finish ? previous.rank : rows.length + 1;
+    q.gap = q.finish - (rows[0]?.finish ?? q.finish);
+    rows.push(q);
   }
-  return riders;
+}
+
+export function classify(group) {
+  const rows = [];
+  const finished = group.filter(
+    (q) => Number.isFinite(q.finish) && q.finish > 0,
+  );
+  appendFinishers(rows, { start: 0, finishers: byFinish(finished) });
+  return rows;
 }
 
 export function finishTime(seconds, gap = false) {
@@ -53,26 +65,24 @@ export function classificationCSV(rows) {
 
 // Run the same race in small batches. The last race frame and the player's
 // effort summary remain untouched while the field finishes.
-export function runOut(r, update, budget = 45) {
-  let cancelled = false,
-    previous = 0;
+export function runOut(r, count, publish, budget = 45) {
+  const crossings = [];
+  let timer;
   function batch() {
-    if (cancelled) return;
     const end = performance.now() + budget;
-    let complete;
     do {
-      r.tick(0.1, true);
-      complete = r.group.every((q) => q.finish);
-    } while (!complete && performance.now() < end);
-    const count = r.group.reduce((n, q) => n + Number(!!q.finish), 0);
-    if (count !== previous) {
-      previous = count;
-      update(classify(r.group));
+      r.tick(0.1, true, crossings);
+    } while (
+      count + crossings.length < r.group.length &&
+      performance.now() < end
+    );
+    if (crossings.length) {
+      publish({ start: count, finishers: byFinish(crossings) });
+      count += crossings.length;
+      crossings.length = 0;
     }
-    if (!complete) setTimeout(batch, 0);
+    if (count < r.group.length) timer = setTimeout(batch, 0);
   }
-  setTimeout(batch, 0);
-  return () => {
-    cancelled = true;
-  };
+  if (count < r.group.length) timer = setTimeout(batch, 0);
+  return () => clearTimeout(timer);
 }
