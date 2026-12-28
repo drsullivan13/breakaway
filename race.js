@@ -903,14 +903,24 @@ export function race(saved, start = "rolling") {
     scores = new Float32Array(22);
   for (const rider of group)
     if (rider.id % 8 === 0) leaders[rider.team] = rider;
+  // A crossing becomes final after the next sort resolves sub-step
+  // finish times. Keep the whole field for results and rider lookups.
+  let firstActive = 0;
   // Pick one nearby teammate for each protected rider. A spent rider peels off.
   function organize() {
     pilots.fill(null);
     breakRiders.fill(null);
     scores.fill(-Infinity);
+    while (firstActive < group.length) {
+      const q = group[firstActive];
+      if (!q.finish || q.s !== length || q.v !== 0) break;
+      q.previous = length;
+      if (q === p) state.rank = firstActive + 1;
+      firstActive++;
+    }
     let fastest = 0;
     // Snapshot positions and rank in the same pass as team selection.
-    for (let i = 0; i < group.length; i++) {
+    for (let i = firstActive; i < group.length; i++) {
       const q = group[i];
       q.previous = q.s;
       fastest = Math.max(fastest, q.v);
@@ -1189,7 +1199,7 @@ export function race(saved, start = "rolling") {
       }
     }
     msgTime -= dt;
-    orderField(group);
+    orderField(group, firstActive);
     const fastest = organize();
     const priorTurn = state.climbTurn;
     planClimb(state, byId, pilots);
@@ -1254,7 +1264,7 @@ export function race(saved, start = "rolling") {
               Math.round(Math.abs(helper.s - p.s)) +
               " m"
             : "";
-    for (let i = 0; i < group.length; i++) {
+    for (let i = firstActive; i < group.length; i++) {
       let r = group[i];
       if (r.finish) continue;
       let g = grade(r.s),
@@ -1912,7 +1922,7 @@ export function race(saved, start = "rolling") {
             openRight = right <= lateral;
           for (
             let j = i - 1;
-            j >= 0 && group[j].previous < obstacle.previous + 1.95;
+            j >= firstActive && group[j].previous < obstacle.previous + 1.95;
             j--
           ) {
             const q = group[j];
@@ -2264,7 +2274,11 @@ export function race(saved, start = "rolling") {
       // actual station advances after steering, including both arc lengths.
       let travelSpeed = (v + r.v) * 0.5;
       if ((extended || blocking || traffic.emergency) && dt > 0) {
-        for (let j = i - 1; j >= 0 && group[j].previous - r.s < 4; j--) {
+        for (
+          let j = i - 1;
+          j >= firstActive && group[j].previous - r.s < 4;
+          j--
+        ) {
           const q = group[j];
           if (!q.finish && Math.abs(x - q.x) < 0.65) {
             const free = Math.max(0, ((q.s - r.s - 2.05) * scale) / dt);

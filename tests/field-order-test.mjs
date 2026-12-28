@@ -43,6 +43,15 @@ for (let i = 0; i < 176; i++) {
   check(field);
 }
 
+// Even a shuffled tail requiring the fallback sort must leave the
+// classified riders untouched. A null prefix makes any comparison fail.
+for (const size of [0, 1, 3, 40]) {
+  const active = field.slice(0, size).reverse();
+  const group = [null, ...active];
+  orderField(group, 1);
+  assert.deepEqual(group, [null, ...active.sort(compare)]);
+}
+
 global.fetch = fetchAsset;
 const { race } = await import("../race.js");
 for (const init of [descentPractice, windPractice, sprintPractice]) {
@@ -70,3 +79,29 @@ for (const start of ["rolling", "grid"]) {
 }
 assert(fallbacks < ticks / 10);
 console.log({ ticks, fallbacks });
+
+// The player and another rider cross in reverse road order in one tick.
+// Finalize that order once, then keep racing without rewriting finishers.
+const tail = race();
+tail.time = 9000;
+for (const q of tail.group)
+  Object.assign(q, { s: 64995 - q.id * 3, x: 0, v: 5 });
+Object.assign(tail.p, { s: 64999.9, v: 2, x: -1 });
+Object.assign(tail.group[8], { s: 64999.8, v: 8, x: 1 });
+tail.tick(0.1);
+assert(tail.p.finish && tail.riderById(8).finish < tail.p.finish);
+tail.tick(0.1, true);
+assert.equal(tail.rank, 2);
+assert.equal(tail.group[1], tail.p);
+for (const q of tail.group.slice(0, 2)) {
+  assert.equal(q.previous, 65000);
+  Object.freeze(q);
+}
+const resumed = race(JSON.parse(tail.checkpoint()));
+for (let i = 0; i < 100; i++) {
+  tail.tick(0.1, true);
+  resumed.tick(0.1, true);
+}
+assert.equal(tail.checkpoint(), resumed.checkpoint());
+assert(tail.group.filter((q) => q.finish).length > 2);
+console.log("Final places, immutable finishers and resumed field order passed");
