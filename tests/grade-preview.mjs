@@ -81,6 +81,27 @@ try {
       );
     }
   }
+  // A failed module also enables Start for a reload. Verify the real action
+  // and the drill-specific SVG before any expensive WebGL setup.
+  for (const [drill, button, elevation] of [
+    ["descent", "Ride descent", /loss\s*18\s*m/],
+    ["wind", "Ride crosswind", /gain\s*17\s*m/],
+    ["finish", "Ride final 300 m", /gain\s*26\s*m/],
+  ]) {
+    await page.goto("http://localhost:3000/?practice=" + drill);
+    await page.waitForSelector("#start:enabled");
+    assert.equal((await page.textContent("#start")).trim(), button);
+    assert.match(await page.textContent(".stats div:nth-child(2)"), elevation);
+    assert.equal(await page.locator("#profile circle").count(), 4);
+    assert.equal(
+      await page.locator("#profile polyline").evaluate((e) => e.points.length),
+      61,
+    );
+    assert.equal(
+      await page.locator("#profile text").last().textContent(),
+      "Finish",
+    );
+  }
   assert.deepEqual(errors, []);
 } finally {
   await browser.close();

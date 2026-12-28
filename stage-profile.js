@@ -8,23 +8,51 @@ export const landmarks = [
   [length, "Col du Portet", true],
 ];
 
+const summits = new Map(landmarks.filter(([, , summit]) => summit));
+export const summitName = (metres) => summits.get(metres);
+
 export function stageOverview() {
-  const x = (s) => (600 * s) / length;
-  const y = (s) => 113 - (at(s) - 600) * 0.047;
   let points = "";
-  for (let s = 0; s <= length; s += 200) points += " " + x(s) + "," + y(s);
   let labels =
     '<text x="0" y="138" font-size="13" text-anchor="start" fill="#ccd1d9">0 km</text>';
-  for (const [s, name, summit] of landmarks) {
-    if (!summit) continue;
-    const anchor = s === length ? "end" : "middle";
-    const cx = x(s),
-      cy = y(s);
-    labels += `<path stroke="#fff9" stroke-dasharray="3 4" d="M${cx} ${cy}V114"/>
-      <circle cx="${cx}" cy="${cy}" r="4" fill="white"/>
-      <text x="${cx}" y="${cy - 13}" text-anchor="${anchor}" fill="white" font-size="14">${name}</text>
-      <text x="${cx}" y="138" font-size="13" text-anchor="${anchor}" fill="#ccd1d9">${s / 1000} km</text>`;
+  for (let s = 0; s <= length; s += 200) {
+    const x = (600 * s) / length;
+    const y = 113 - (at(s) - 600) * 0.047;
+    points += " " + x + "," + y;
+    const name = summitName(s);
+    if (name) labels += marker(x, y, s / 1000 + " km", name);
   }
+  return overview(points, labels);
+}
+
+export function practiceOverview(start) {
+  const first = at(start);
+  const gain = at(start + 300) - first;
+  const origin = gain < 0 ? 12 : 108;
+  let points = "",
+    labels = "";
+  for (let d = 0; d <= 300; d += 5) {
+    const rise = d === 0 ? 0 : d === 300 ? gain : at(start + d) - first;
+    const x = d * 2,
+      y = origin - (96 * rise) / (Math.abs(gain) || 1);
+    points += " " + x + "," + y;
+    if (d % 100 === 0)
+      labels += marker(x, y, d === 300 ? "Finish" : 300 - d + " m");
+  }
+  return { gain, svg: overview(points, labels) };
+}
+
+function marker(x, y, label, name) {
+  const anchor = x === 0 ? "start" : x === 600 ? "end" : "middle";
+  const summit = name
+    ? `<text x="${x}" y="${y - 13}" text-anchor="${anchor}" fill="white" font-size="14">${name}</text>`
+    : "";
+  return `<path stroke="#fff9" stroke-dasharray="3 4" d="M${x} ${y}V114"/>
+      <circle cx="${x}" cy="${y}" r="4" fill="white"/>${summit}
+      <text x="${x}" y="138" font-size="${name ? 13 : 16}" text-anchor="${anchor}" fill="white">${label}</text>`;
+}
+
+function overview(points, labels) {
   return `<svg viewBox="0 0 600 146">
     <defs><linearGradient id="fill" x2="0" y2="1"><stop stop-color="#ffdc12" stop-opacity=".58"/><stop offset="1" stop-color="#ffdc12" stop-opacity=".04"/></linearGradient></defs>
     <path d="M0 114H600" stroke="#87909b" opacity=".6"/>

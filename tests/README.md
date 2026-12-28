@@ -13,6 +13,8 @@ Run commands from the project root after `npm ci`. Node 22 or newer is recommend
 | `node tests/finish-test.mjs` | Verify worker results, CSV, team filtering and restart with route and physics downloads blocked after loading. Set `FALLBACK=1` to test without the worker. |
 | `node tests/route-pack-test.mjs` | Compare decoded road and verge bytes and places with their originals, exercise missing, corrupt and truncated files and browsers without gzip stream support |
 | `node tests/startup-test.mjs` | Measure the menu and race downloads in Chromium and check that the packed route loads once. Set `DESKTOP=1` for a desktop viewport |
+| `node tests/grade-preview.mjs` | Check the stage HUD across screen sizes and verify the action, elevation and chart for all three practice menus. Requires the local server. |
+| `node tests/practice-controls.mjs` | Ride through sprint practice and verify the existing stage save survives pause, finish, retry and exit. Add `--descent` or `--wind` for the other drills and `--desktop` for the desktop layout. Requires the local server. |
 | `node tests/snow-tracks-test.mjs` | Check snow deposition, overlap, turns and row reuse with the full field |
 | `node tests/snow-upload-test.mjs` | Compare WebGL snow mask readbacks with the CPU data and count upload calls and bytes. Requires the local server. |
 | `node tests/scene-matrices.mjs` | Compare each race object’s world transform against a full Three.js scene update through camera, weather and course changes. Requires the local server. |

@@ -1,5 +1,5 @@
 import { at } from "./race.js";
-import { landmarks, legProfile } from "./stage-profile.js";
+import { landmarks, legProfile, summitName } from "./stage-profile.js";
 const fmt = (t) =>
   Math.floor(t / 60) + ":" + String(Math.floor(t % 60)).padStart(2, "0");
 const dist = (m) =>
@@ -98,7 +98,7 @@ export function report(r, clock) {
     for (const split of a.splits) {
       const leader = r.timing[split.km * 20];
       html += row(
-        points.find(([m]) => m === split.km * 1000)[1],
+        summitName(split.km * 1000) ?? split.km + " km",
         clock(split.time) + "  ·  +" + fmt(Math.max(0, split.time - leader)),
       );
     }

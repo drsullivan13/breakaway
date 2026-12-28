@@ -5,7 +5,8 @@ import { frameHistory, raceClock } from "./race-clock.js";
 import { raceControls, raceInputs } from "./race-controls.js";
 import { windPractice, windResult } from "./wind-practice.js";
 import { raceReadouts } from "./race-readouts.js";
-import { sprintPractice, practiceMenu } from "./finish-practice.js";
+import { sprintPractice } from "./finish-practice.js";
+import { practiceMenu } from "./practice-menu.js";
 import { descentPractice, descentResult } from "./descent-practice.js";
 const drill = new URLSearchParams(location.search).get("practice");
 const descending = drill === "descent",
@@ -24,7 +25,8 @@ const updateNavigation = navigatorFor(document.getElementById("navigation"));
 import { stageOverview } from "./stage-profile.js";
 import { race, clamp } from "./race.js";
 const $ = (s) => document.querySelector(s);
-$("#profile").innerHTML = stageOverview();
+if (practice) practiceMenu($, drill);
+else $("#profile").innerHTML = stageOverview();
 let r,
   draw,
   last,
@@ -487,7 +489,6 @@ function run() {
 for (const control of document.querySelectorAll("nav button"))
   control.disabled = false;
 const start = $("#start");
-if (practice) practiceMenu($, at, descending, crosswind);
 start.disabled = false;
 start.onclick = () => begin(null);
 async function begin(snapshot) {
