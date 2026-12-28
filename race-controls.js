@@ -49,7 +49,7 @@ export function raceInputs() {
     const sprint = has("Sprint");
     if (step > 0) {
       // Mark a quick drag as analog for this step only. Otherwise the
-      // simulation would extend it into a 160 ms digital steering tap.
+      // assisted line controller would extend it to a 160 ms digital tap.
       const flick = !digital && r.pointerSteer == null && pulse?.steer;
       if (flick) r.pointerSteer = flick;
       r.steer = digital ? steer : (r.pointerSteer ?? (+rightTap - leftTap));

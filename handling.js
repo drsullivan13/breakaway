@@ -154,42 +154,41 @@ export function vergeContact(state, x, limit, intent, speed, edgeSpeed) {
   } else state.vergeImpulse = impulse;
 }
 
+const steeringStep = 1 / 120;
+const steeringDecay = Math.exp(-10 * steeringStep);
+
 // Positive steer points right. In road coordinates a straight-running bike
 // picks up outward velocity as the road turns underneath it. Only the bars
 // generate a cornering force. At the verge the rider must turn back in.
 export function steerBike(r, steer, held, low, high, grip, curve, wind, brake, dt, contact, roadLimit = Infinity) {
   const speed = r.v;
-  const tyre = 7.8 * grip * grip;
-  const braking = Math.min(tyre, 0.8 * brake);
-  // The tyre carries the difference between the desired turn and wind load.
-  const direction = Math.sign(steer);
-  const available = Math.sqrt(tyre * tyre - braking * braking);
-  const room = Math.max(0, available + direction * wind);
-  // A held key should sustain a lean through a hairpin. Ease the
-  // steering as the bike moves across the lane in the requested direction.
-  const force = Math.min(room, 4.5 * grip * grip, speed * 1.3);
-  let impulse = 0;
-  // Scale damping once per tick. A partial drag must not eventually
-  // drive the bike across the road faster than full steering.
-  const magnitude = Math.abs(steer);
-  const damping = 2.5 * direction * Math.sqrt(magnitude);
-  const drive = force * magnitude;
-  const limit = room * magnitude;
-  // A reserved lane limits how far the rider can lean towards a neighbour.
-  // Leave the verge alone so missing a bend still takes the bike off line.
+  let impulse = 0, drive = 0, damping = 0, limit = 0;
+  const direction = held > 0 ? Math.sign(steer) : 0;
   const boundary = direction > 0 ? high : -low;
-  const constrained = direction !== 0 && boundary < roadLimit;
+  const constrained = boundary < roadLimit;
+  if (direction) {
+    const tyre = 7.8 * grip * grip;
+    const braking = Math.min(tyre, 0.8 * brake);
+    const available = Math.sqrt(tyre * tyre - braking * braking);
+    const room = Math.max(0, available + direction * wind);
+    const magnitude = Math.abs(steer);
+    // Ease steering as the bike moves across the lane. Scale damping
+    // so a partial drag cannot eventually overtake a full key press.
+    damping = 2.5 * direction * Math.sqrt(magnitude);
+    drive = Math.min(room, 4.5 * grip * grip, speed * 1.3) * magnitude;
+    limit = room * magnitude;
+  }
   const max = speed * 0.38;
   let steerLoad = r.steerLoad ?? 0;
   contact.edgeSpeed = contact.edgeLoss = 0;
   let across = r.crossSpeed;
   let x = r.x;
   for (let t = 0; t < dt;) {
-    const active = t < held;
-    const h = Math.min(1 / 120, dt - t, active ? held - t : Infinity);
+    const active = direction && t < held;
+    const h = Math.min(steeringStep, dt - t, t < held ? held - t : Infinity);
     const outward = curve * Math.max(0, speed * speed - across * across);
     let command = 0;
-    if (active && steer) {
+    if (active) {
       let request = Math.min(limit, drive - damping * across);
       if (constrained) {
         // Project the shoulder over the 0.2 s roll response. Preserve
@@ -216,12 +215,21 @@ export function steerBike(r, steer, held, low, high, grip, curve, wind, brake, d
       if (x <= low) across = Math.max(0, across);
       if (x >= high) across = Math.min(0, across);
     }
-    // The fork responds before the rider has finished rolling over.
-    // Reuse the roll decay for a 1/30 s time constant at the bars.
-    const decay = Math.exp(-10 * h);
-    steerLoad = (steerLoad + command) * decay * decay * decay - command;
-    rollToward(r, -Math.atan(command / 9.81), h, 10, decay);
+    if (active) {
+      // The fork responds three times faster than body roll.
+      const decay = h === steeringStep ? steeringDecay : Math.exp(-10 * h);
+      steerLoad = (steerLoad + command) * decay * decay * decay - command;
+      rollToward(r, -Math.atan(command / 9.81), h, 10, decay);
+    }
     t += h;
+  }
+  // The released bars and body have a constant zero target. Solve once
+  // for the whole interval, keeping tyre and edge contact at 120 Hz.
+  const released = direction ? dt - held : dt;
+  if (released > 0 && (steerLoad || r.bank || r.bankRate)) {
+    const decay = Math.exp(-10 * released);
+    steerLoad *= decay * decay * decay;
+    rollToward(r, 0, released, 10, decay);
   }
   r.steerLoad = Math.abs(steerLoad) < 1e-6 ? 0 : steerLoad;
   r.crossSpeed = across;

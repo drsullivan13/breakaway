@@ -1,3 +1,4 @@
+import { raceInputs } from "../race-controls.js";
 import { steerBike } from "../handling.js";
 import { fetchAsset } from "./assets.mjs";
 import assert from "node:assert/strict";
@@ -194,3 +195,30 @@ for (const hz of [8, 24, 60, 120]) {
   }
 }
 console.log("Side-by-side power, steering clearance and corner load passed");
+
+// A key released before the next frame still reaches the first physics
+// step. In direct control the remaining steps must match a lifted thumb.
+for (const hz of [12, 30, 48, 60, 120, 144]) {
+  for (const side of [-1, 1]) {
+    for (const frames of [0, 1, 3]) {
+      const button = solo(12, 14610), drag = solo(12, 14610);
+      button.direct = drag.direct = true;
+      const keys = raceInputs(), touch = raceInputs();
+      const source = side > 0 ? "KeyD" : "KeyA";
+      const code = side > 0 ? "ArrowRight" : "ArrowLeft";
+      keys.press(source, code);
+      button.action(code);
+      for (let i = 0; i < hz / 2; i++) {
+        if (i === frames) keys.release(source);
+        drag.pointerSteer = i < frames ? side : null;
+        const pulse = !frames && !i ? { steer: side } : null;
+        touch.firstStep(drag, 1 / hz, 0, pulse);
+        keys.firstStep(button, 1 / hz, 0);
+        for (const k of ["x", "v", "crossSpeed", "steerLoad", "bank", "bankRate"])
+          assert.equal(button.p[k], drag.p[k], k + " at " + hz + " Hz");
+        if (!i) assert(side * button.p.crossSpeed > 0);
+      }
+    }
+  }
+}
+console.log("Direct key release and thumb lift match, including between-frame taps");

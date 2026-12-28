@@ -1672,9 +1672,10 @@ export function race(saved, start = "rolling") {
       let factor = 1;
       let held = dt, intent = 0;
       if (me) {
-        // Give even a one-frame tap enough time to start a line change on
-        // high-refresh displays. Count simulated time so speed-up stays bounded.
-        if (state.pointerSteer !== null) {
+        // Direct control preserves heading after release. A minimum pulse
+        // would keep turning the bike after the key or thumb has lifted.
+        // Only the assisted line controller needs time to move and settle.
+        if (state.direct || state.pointerSteer !== null) {
           tapRemaining = tapDirection = 0;
         } else if (state.steer && state.steer !== tapDirection) {
           tapDirection = state.steer;
