@@ -1,8 +1,8 @@
 import { mergeAttributes } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { cages } from "../riders/rider-motion.js";
-import { saddleRise } from "../../bike-fit.js";
+import { saddleRise, carbonTyre } from "../../bike-fit.js";
 import { rivalBike, teamFinish } from "./rival-bike.js";
-import { sprockets } from "../../gearing.js";
+import { sprockets, wheelRadius } from "../../gearing.js";
 import {
   buildChain,
   driveLine,
@@ -331,7 +331,7 @@ export function buildBike(g, m, low) {
   finish("bidon");
   // Wheel local origin is its axle. Deep rims have an open centre.
   paint(
-    new T.TorusGeometry(0.329, 0.015, low ? 5 : 8, round).rotateY(pi / 2),
+    new T.TorusGeometry(wheelRadius - carbonTyre, carbonTyre, low ? 5 : 8, round).rotateY(pi / 2),
     ink,
   );
   const rim = new T.LatheGeometry(

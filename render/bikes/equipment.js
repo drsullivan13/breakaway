@@ -1,4 +1,5 @@
-import { saddleRise } from "../../bike-fit.js";
+import { wheelRadius } from "../../gearing.js";
+import { saddleRise, raceTyre } from "../../bike-fit.js";
 import * as T from "three";
 import { teamFinish } from "./rival-bike.js";
 import { assembleBikeParts, bikeParts } from "./assembly.js";
@@ -91,7 +92,7 @@ export function equipment(geo, materials, low) {
   // Wheel axis is local X. Rim stripe and spokes rotate together.
   const segments = low ? 16 : 28;
   paint(
-    new T.TorusGeometry(0.327, 0.017, low ? 4 : 6, segments).rotateY(
+    new T.TorusGeometry(wheelRadius - raceTyre, raceTyre, low ? 4 : 6, segments).rotateY(
       Math.PI / 2,
     ),
     rubber,

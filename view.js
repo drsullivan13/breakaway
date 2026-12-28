@@ -1,3 +1,4 @@
+import { carbonTyre, raceTyre } from "./bike-fit.js";
 import { smoothEdges } from "./road-edge.js";
 import { cutMountains } from "./mountain-cut.js";
 import { cameraOffset } from "./camera-road.js";
@@ -421,13 +422,24 @@ function rider(batch, r, race, legs, arms, exchange, detailed, cast, playerCurve
   const distant = Math.abs(s - focus) > (soft ? 5 : 23);
   base.updateMatrix();
   if (race.weather) batch.spray.add(r, base.matrix, poses[slot + 3]);
-  // Project torso and frame separately. The tyres stay on the contact line.
+  const closeBike = r.id === batch.closeBike;
+  const reflect = batch.mirror && Math.abs(r.s - race.p.s) < 15;
+  if (!distant || cast || reflect) bars.turn(forkYaw(r, curvature));
+  // Draw the contact shadows in the fitted road plane before banking.
   const torsoX = (body.sx + sway) * 0.5 - 1.08 * across;
   batch.shape("shadow", white, torsoX, 0.03, (sz + body.z) * 0.5, 0.49, 1, 1.1);
   if (!distant) {
     batch.shape("shadow", white, -0.34 * across, 0.016, 0, 0.17, 1, 0.89);
-    for (const z of [-0.51, 0.51])
-      batch.shape("shadow", white, 0, 0.005, z, 0.084, 1, 0.235);
+    const tube = !r.id || closeBike ? carbonTyre : raceTyre;
+    const patch = bars.contact(across, Math.cos(bikeRoll), tube);
+    batch.shape("shadow", white, patch.x, 0.005, patch.z, 0.084, 1, 0.235, 0, patch.yaw);
+    batch.shape("shadow", white, patch.rearX, 0.005, patch.rearZ, 0.084, 1, 0.235);
+    // Translate along the road normal. Keep the unbanked matrix for the foot.
+    const m = base.matrix.elements;
+    base.position.x += m[4] * patch.lift;
+    base.position.y += m[5] * patch.lift;
+    base.position.z += m[6] * patch.lift;
+    base.rotation.set(base.rotation.x + patch.pitch, base.rotation.y, bikeRoll);
   }
   if (body.free > 0 && !distant) {
     const width = 0.098 * body.free * body.free;
@@ -442,11 +454,11 @@ function rider(batch, r, race, legs, arms, exchange, detailed, cast, playerCurve
       1.55 * width,
     );
   }
-  base.rotation.z = bikeRoll;
+  if (distant) base.rotation.z = bikeRoll;
   base.updateMatrix();
   const { shape, rod, ball } = batch;
   if (!r.id) packedGels(r, race.gels, shape, body);
-  if (batch.mirror && Math.abs(r.s - race.p.s) < 15) {
+  if (reflect) {
     batch.mirror.select(
       base.rotation.z,
       c,
@@ -456,10 +468,8 @@ function rider(batch, r, race, legs, arms, exchange, detailed, cast, playerCurve
     );
     cast = batch.mirror;
   }
-  if (cast || !distant) bars.turn(forkYaw(r, curvature));
   if (cast) cast.bike(base.matrix, bars, body);
 
-  const closeBike = r.id === batch.closeBike;
   if (!distant) {
     shape(
       !r.id || closeBike ? "carbonFork" : "raceFork",
