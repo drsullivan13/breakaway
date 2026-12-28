@@ -40,13 +40,13 @@ export function raceInputs() {
 
   // A press and release between frames gets one step, even at 30×.
   // A zero step during countdown consumes taps without moving the field.
-  function firstStep(r, step, lever, pulse) {
+  function firstStep(r, step, lever, pulse, thumbSprint = false) {
     const left = has("ArrowLeft"),
       right = has("ArrowRight");
     const digital = left || right;
     const steer = digital ? +right - left : (r.pointerSteer ?? 0);
     const brake = Math.max(lever, has("Space") ? 1 : has("KeyX") ? 0.25 : 0);
-    const sprint = has("Sprint");
+    const sprint = thumbSprint || has("Sprint");
     if (step > 0) {
       // Mark a quick drag as analog for this step only. Otherwise the
       // assisted line controller would extend it to a 160 ms digital tap.
@@ -54,7 +54,7 @@ export function raceInputs() {
       if (flick) r.pointerSteer = flick;
       r.steer = digital ? steer : (r.pointerSteer ?? (+rightTap - leftTap));
       r.brake = Math.max(brake, brakeTap, pulse?.brake ?? 0);
-      r.sprinting = sprint || sprintTap;
+      r.sprinting = sprint || sprintTap || !!pulse?.sprint;
       r.tick(step);
       if (flick) r.pointerSteer = null;
     }

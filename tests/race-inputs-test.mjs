@@ -49,6 +49,22 @@ assert.deepEqual(rider.sample, [-0.4, 0.5, false]);
 assert.equal(rider.pointerSteer, null);
 assert.deepEqual(frame(), [0, 0, false]);
 
+// A short upward flick gets one step. Keyboard and touch can each
+// release their own sprint without interrupting the other source.
+input.firstStep(rider, 0.02, 0, { sprint: true });
+assert.deepEqual(rider.sample, [0, 0, true]);
+assert.equal(rider.sprinting, false);
+input.press("ShiftLeft", "Sprint");
+input.firstStep(rider, 0.02, 0, null, true);
+input.release("ShiftLeft");
+input.firstStep(rider, 0.02, 0, null, true);
+assert.equal(rider.sprinting, true);
+input.press("ShiftRight", "Sprint");
+assert.deepEqual(frame(), [0, 0, true]);
+assert.deepEqual(frame(), [0, 0, true]);
+input.release("ShiftRight");
+assert.deepEqual(frame(), [0, 0, false]);
+
 // Countdown consumes taps. Pause also forgets active holds.
 input.press("ShiftLeft", "Sprint");
 input.release("ShiftLeft");

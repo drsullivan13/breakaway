@@ -195,12 +195,27 @@ try {
     await page.evaluate(() => localStorage.getItem("breakaway-touch")),
     "thumb",
   );
+  const preSprint = await watts();
   await touch("Start", point(200, 204));
   await touch("Move", point(243, 133));
   await step();
   assert(await show());
   assert.equal(await page.locator(".thumb-effort").innerText(), "↑");
+  await touch("Move", point(242, 68));
+  await step();
+  const meters = page.locator("#meters");
+  assert.match(await meters.innerText(), /Sprint 720 W/);
+  assert(await show());
+  await touch("Move", point(170, 94));
+  await step();
+  assert.match(await meters.innerText(), /Sprint 720 W/);
+  await touch("Move", point(200, 125));
+  await step();
+  assert.equal(await watts(), preSprint);
   await touch("End");
+  await step();
+  assert.equal(await watts(), preSprint);
+  console.log("One-thumb sprint, steering reversal and pace recovery passed");
   await page.keyboard.press("Escape");
   await page.selectOption("#touch-layout", "both");
   await resume();

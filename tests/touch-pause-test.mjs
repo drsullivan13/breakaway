@@ -62,6 +62,30 @@ try {
     // should adjust power, even when held over several physics steps.
     const watts = () => page.evaluate(() => window.sim.power);
     const initial = await watts();
+    // Cross the normal effort band over multiple frames. A deliberate
+    // sprint should preserve the pace from before that same push.
+    const sprint = () => page.evaluate(() => window.sim.sprinting);
+    for (const end of ["End", "Cancel"]) {
+      await page.evaluate(() => { window.sim.tuck = true; });
+      await touch("Start", 150);
+      await touch("Move", 215, 426);
+      await page.waitForFunction(() => window.sim.pointerSteer === 1);
+      await sample();
+      assert((await watts()) > initial);
+      assert.equal(await sprint(), false);
+      await touch("Move", 85, 378);
+      await page.waitForFunction(() => window.sim.pointerSteer === -1);
+      assert.deepEqual(await sample(), [-1, 0, null]);
+      assert.equal(await sprint(), true);
+      assert.equal(await page.evaluate(() => window.sim.tuck), false);
+      assert.equal(await watts(), initial);
+      await touch(end);
+      await page.waitForFunction(() => window.sim.pointerSteer === null);
+      assert.deepEqual(await sample(), [0, 0, null]);
+      assert.equal(await sprint(), false);
+      assert.equal(await watts(), initial);
+      assert.equal(await menu.count(), 0);
+    }
     await touch("Start", 150);
     for (const side of [-1, 1]) {
       await touch("Move", 150 + side * 65, 510 + side * 26);

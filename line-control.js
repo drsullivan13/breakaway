@@ -8,6 +8,9 @@ export function lineControl(hud, guide, current) {
     effort = 0,
     braking = 0,
     releasingBrake = false,
+    sprinting = false,
+    releasingSprint = false,
+    pace,
     startX,
     startY,
     travel,
@@ -16,13 +19,14 @@ export function lineControl(hud, guide, current) {
     race;
   // Only a completed gesture can leave a pulse. Keep one slot, so a
   // stalled frame never replays a queue of outdated steering commands.
-  const pulse = { steer: 0, brake: 0, effort: 0 };
-  let pending = false, lastSteer = 0, lastBrake = 0, lastEffort = 0;
+  const pulse = { steer: 0, brake: 0, effort: 0, sprint: false };
+  let pending = false, lastSteer = 0, lastBrake = 0, lastEffort = 0, lastSprint = false;
   function sample() {
     if (race) {
       lastSteer = race.pointerSteer ?? 0;
       lastBrake = braking;
       lastEffort = effort;
+      lastSprint = sprinting;
     }
     if (!pending) return null;
     pending = false;
@@ -38,7 +42,7 @@ export function lineControl(hud, guide, current) {
     id = null;
     effort = 0;
     braking = 0;
-    releasingBrake = false;
+    releasingBrake = releasingSprint = sprinting = lastSprint = false;
     if (race) race.pointerSteer = null;
     race = null;
     guide.hidden = true;
@@ -156,9 +160,20 @@ export function lineControl(hud, guide, current) {
       // Sliding back from the lever crosses the entire effort zone.
       // Hold watts until the thumb returns to centre or pushes forward.
       releasingBrake = !!pressure || (releasingBrake && dy > 16);
-      const next = releasingBrake
+      // A long push acts like Shift. Restore the pace from the start
+      // of the push, including any frames spent crossing the effort zone.
+      // Leave 24 px of slack so steering doesn't toggle the sprint.
+      const sprint = dy <= (sprinting ? -104 : -128);
+      if (sprint && !sprinting) {
+        if (effort > 0) race.power = pace;
+        race.action("Sprint");
+      }
+      sprinting = sprint;
+      releasingSprint = sprint || (releasingSprint && dy < -16);
+      const next = releasingBrake || releasingSprint
         ? 0
         : -Math.sign(dy) * clamp((vertical - neutral) / (84 - neutral), 0, 1);
+      if (next > 0 && effort <= 0) pace = race.power;
       if (next && Math.sign(next) !== Math.sign(effort))
         race.action(next > 0 ? "ArrowUp" : "ArrowDown");
       effort = next;
@@ -184,9 +199,10 @@ export function lineControl(hud, guide, current) {
     const steer = race.pointerSteer ?? 0;
     pulse.steer = steer * lastSteer > 0 ? 0 : steer;
     pulse.brake = lastBrake ? 0 : braking;
+    pulse.sprint = sprinting && !lastSprint;
     pulse.effort = effort * lastEffort > 0 ? 0 : effort;
     reset();
-    pending = !!(pulse.steer || pulse.brake || pulse.effort);
+    pending = !!(pulse.steer || pulse.brake || pulse.effort || pulse.sprint);
   });
   for (const name of ["pointercancel", "lostpointercapture"])
     hud.addEventListener(name, (e) => {
@@ -199,6 +215,9 @@ export function lineControl(hud, guide, current) {
     update,
     get effort() {
       return effort;
+    },
+    get sprinting() {
+      return sprinting;
     },
     get braking() {
       return braking;
