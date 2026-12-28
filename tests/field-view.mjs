@@ -1,3 +1,4 @@
+import { trackTerrainPhotos, waitForTerrain } from "./terrain-photos.mjs";
 import fs from "node:fs";
 import { launchBrowser } from "./browser.mjs";
 import assert from "node:assert/strict";
@@ -27,40 +28,8 @@ try {
       let random = 149;
       Math.random = () =>
         (random = (Math.imul(random, 1664525) + 1013904223) >>> 0) / 4294967296;
-      let fetch = window.fetch;
-      const decode = window.createImageBitmap;
-      const tiles = new WeakSet();
-      window.loading = 0;
-      window.decoded = 0;
-      window.fetch = async (...args) => {
-        if (!/^(?:compact\/)?(valley|ridges)\//.test(String(args[0])))
-          return fetch(...args);
-        loading++;
-        try {
-          const res = await fetch(...args);
-          const blob = res.blob.bind(res);
-          res.blob = async () => {
-            const data = await blob();
-            tiles.add(data);
-            return data;
-          };
-          return res;
-        } catch (e) {
-          loading--;
-          throw e;
-        }
-      };
-      window.createImageBitmap = async (...args) => {
-        const terrain = tiles.has(args[0]);
-        try {
-          const b = await decode(...args);
-          if (terrain) decoded++;
-          return b;
-        } finally {
-          if (terrain) loading--;
-        }
-      };
     });
+    await page.addInitScript(trackTerrainPhotos);
     await page.goto("http://localhost:3000");
     await page.evaluate(async (mode) => {
       const { create } = await import("../engine.js"),
@@ -130,7 +99,7 @@ try {
       const args = [s, rear, n];
       await page.evaluate((a) => window.capture(...a), args);
       await page.waitForLoadState("networkidle");
-      await page.waitForFunction(() => loading === 0 && decoded > 0);
+      await waitForTerrain(page);
       const { jpg, ...stats } = await page.evaluate(
         (a) => window.capture(...a),
         args,
