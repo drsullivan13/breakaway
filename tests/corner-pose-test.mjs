@@ -2,7 +2,26 @@ import { fetchAsset } from "./assets.mjs";
 import assert from "node:assert/strict";
 import { Vector3 } from "three";
 import { balance, grip } from "../cycling-motion.js";
+import { bendElbow } from "../render/riders/rider-motion.js";
 import { pedalStroke } from "../render/riders/rider-leg.js";
+
+let maxInside = 0, maxOutside = 0;
+function checkArms(shoulder, hand, side, load) {
+  const rest = new Vector3(), bent = new Vector3();
+  const wrist = hand.clone();
+  bendElbow(shoulder, hand, side, rest);
+  bendElbow(shoulder, hand, side, bent, 0, 0, 0, load);
+  assert(hand.equals(wrist));
+  assert(Math.abs(bent.distanceTo(shoulder) - 0.304) < 1e-8);
+  assert(Math.abs(bent.distanceTo(hand) - 0.315) < 1e-8);
+  const shift = (rest.x - bent.x) * Math.sign(load);
+  assert(shift > 0);
+  if (side * load < 0) maxInside = Math.max(maxInside, shift);
+  else maxOutside = Math.max(maxOutside, shift);
+  bendElbow(shoulder, hand, side, rest, 0, 1);
+  bendElbow(shoulder, hand, side, bent, 0, 1, 0, load);
+  assert(rest.equals(bent));
+}
 
 let maxReach = 0,
   maxOpen = 0;
@@ -25,6 +44,7 @@ for (let id = 0; id < 176; id++) {
           b.sz + half * b.rightZ,
         );
         const hand = grip(new Vector3(), side, tuck);
+        checkArms(anchor, hand, side, b.footLoad);
         maxReach = Math.max(maxReach, anchor.distanceTo(hand));
         const plain = pedalStroke(r.phase, side, 0, 0);
         const leg = pedalStroke(r.phase, side, 0, 0, 0, b.kneeOpen);
@@ -39,7 +59,9 @@ for (let id = 0; id < 176; id++) {
     }
   }
 }
-console.log({ maxReach, maxOpen });
+console.log({ maxReach, maxOpen, maxInside, maxOutside });
+assert(maxInside > 0.025 && maxInside < 0.045);
+assert(maxOutside > 0.01 && maxOutside < maxInside);
 assert(maxReach < 0.619);
 
 // On the Peyragudes descent check that the player lifts the inside foot before
@@ -107,6 +129,8 @@ for (let i = 0; i <= 210; i++) {
     const shoulder = new Vector3(b.sx, b.sy, b.sz).addScaledVector(
       new Vector3(b.rightX, b.rightY, b.rightZ), side * 0.175,
     );
-    assert(shoulder.distanceTo(bars.point(grip(new Vector3(), side, 0))) < 0.619);
+    const hand = bars.point(grip(new Vector3(), side, 0));
+    assert(shoulder.distanceTo(hand) < 0.619);
+    checkArms(shoulder, hand, side, b.footLoad);
   }
 }

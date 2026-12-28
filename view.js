@@ -668,6 +668,7 @@ function rider(batch, r, race, legs, arms, exchange, detailed, cast, playerCurve
       handSide === side ? glance : 0,
       flick,
       side === 1 ? reach : 0,
+      body.footLoad,
     );
     if (cast) {
       cast.limb(shoulder, elbow, 0.052);
