@@ -26,7 +26,7 @@ assert.equal(groups[own].allies, 1);
 const panel = radioPanel(initial);
 assert.match(panel, /Solo #1/);
 assert.match(panel, /13 m ahead/);
-assert.match(panel, /30 m back/);
+assert.match(panel, /31 m back/);
 assert.equal(initial.checkpoint(), before);
 initial.group[16].finish = 12;
 assert.match(radioPanel(initial), /1 finished/);

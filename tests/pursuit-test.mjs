@@ -96,3 +96,42 @@ for (const hz of [8, 30, 60, 120]) {
   assert.equal(r.stats.catches, 0);
 }
 console.log("Attack, gap trend, target change and wheel confirmation passed");
+
+// A constant physical gap crosses cells of different surveyed lengths.
+// Do not signal a breakaway just because the station spacing contracts.
+{
+  const { stationAfter } = await import("../race.js");
+  const { r } = setup();
+  const track = pursuitTracker();
+  const q = r.group[9];
+  const pacer = r.group[1];
+  const team = { helper: pacer, ready: true };
+  r.p.s = 25665;
+  q.s = r.p.s + 8;
+  assert.equal(track(r, q, r.group, team).state, "attack");
+  assert.equal(track(r, q).gap, 5);
+  r.followId = q.id;
+  const guide = r.draftGuide({ along: 6, slope: 0 });
+  assert.equal(guide.gap.toFixed(1), "4.9");
+  r.followId = null;
+  pacer.s = r.p.s + 4;
+  assert.deepEqual(track(r, null, r.group, team), {
+    id: 1, bib: 2, state: "pace", label: "Your pacer", gap: 2,
+  });
+  r.bridgeId = q.id;
+  const chase = pursuitTracker();
+  for (let i = 0; i < 120; i++) {
+    r.time += 0.1;
+    r.p.s = 25635 + i * 0.5;
+    q.s = stationAfter(r.p.s, 8);
+    const cue = chase(r, q, r.group, team);
+    assert.equal(cue.gap, 8);
+    assert.equal(cue.label, "Chasing");
+  }
+  r.p.s = -12;
+  q.s = -4;
+  assert.equal(r.gapMetres(q), 8);
+  r.p.s = 65002;
+  q.s = 65005;
+  assert.equal(r.gapMetres(q), 3);
+}

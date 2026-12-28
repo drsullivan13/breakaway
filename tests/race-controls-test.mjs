@@ -21,6 +21,7 @@ try {
     const refresh = raceControls(buttons, notice);
     const r = {
       p: { s: 12 },
+      gapMetres(q) { return (q.s - this.p.s) * 0.75; },
       followId: 16,
       bridgeId: null,
       tuck: false,
@@ -68,7 +69,7 @@ try {
   assert.deepEqual(result, {
     idle: 0,
     gapUpdates: ["bridge"],
-    active: ["Cancel #10 · 26 m", "true", "#1", "Drink 1", "true", true],
+    active: ["Cancel #10 · 20 m", "true", "#1", "Drink 1", "true", true],
     hidden: true,
   });
   const readouts = await page.evaluate(async () => {
@@ -189,7 +190,7 @@ try {
   });
   assert(readouts.uptake);
   assert.match(readouts.label, /^#9 /);
-  assert.match(readouts.gap, /^#9 Close gap 8.0 m$/);
+  assert.match(readouts.gap, /^#9 Close gap 8\.1 m$/);
   assert.deepEqual(readouts.powerWrites, ["characterData"]);
   assert.equal(readouts.idle, 0);
   assert.equal(readouts.clocks, 1);

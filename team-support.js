@@ -116,5 +116,5 @@ export function raceNotice(r, team, nutrition = "") {
     : mission.side > 0
       ? "Supply on right"
       : "Supply on left";
-  return label + " · " + Math.round(gap) + " m";
+  return label + " · " + Math.round(Math.abs(r.gapMetres(helper))) + " m";
 }

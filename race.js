@@ -295,7 +295,22 @@ export function race(saved, start = "rolling") {
     supply = 4,
     mission = null,
     msgTime = 0;
+  // Readouts share two centreline samples. Key by station so paused
+  // rides, overtakes and jumps cannot reuse a stale distance.
+  let lastFrom, lastTo, fromMetres, toMetres;
+  function gapMetres(rider, origin = p) {
+    if (origin.s !== lastFrom) {
+      lastFrom = origin.s;
+      fromMetres = courseMetres(lastFrom);
+    }
+    if (rider.s !== lastTo) {
+      lastTo = rider.s;
+      toMetres = courseMetres(lastTo);
+    }
+    return toMetres - fromMetres;
+  }
   const state = {
+    gapMetres,
     group,
     maxAdvance: null,
     p,
@@ -585,6 +600,9 @@ export function race(saved, start = "rolling") {
       guide.centre = q.x + (air.slope ? wake(guide.gap, air.slope) : 0);
     }
     const width = shelterWidth(guide.gap);
+    // The displayed distance follows the road. Keep the band aligned
+    // with the simulation's station-based wake and clearance rules.
+    guide.gap = gapMetres(q);
     const left = Math.max(-limit, guide.centre - width);
     const right = Math.min(limit, guide.centre + width);
     if (width < 0) guide.status = "Close gap";
@@ -2619,6 +2637,10 @@ function pedalTurn(r, traction) {
 
 export function roadDistance(s) {
   return s >= length ? roadDistances.at(-1) : sample(roadDistances, s);
+}
+// The staging grid and finish runout extend at unit scale.
+export function courseMetres(s) {
+  return s < 0 ? s : roadDistance(s) + Math.max(0, s - length);
 }
 export function stationAfter(s, metres) {
   const target = roadDistance(s) + metres;

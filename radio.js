@@ -51,7 +51,7 @@ function groupRows(r) {
         ? g.allies + (g.allies === 1 ? " teammate" : " teammates")
         : "No teammates"
       : distance(
-          ahead ? g.tail.s - current.front.s : current.tail.s - g.front.s,
+          ahead ? r.gapMetres(g.tail, current.front) : r.gapMetres(current.tail, g.front),
         ) + (ahead ? " ahead" : " back");
     rows +=
       '<div class="split' +
@@ -72,7 +72,7 @@ function groupRows(r) {
       ? first.count === 1
         ? "In the lead"
         : "Lead group"
-      : distance(first.front.s - r.p.s) + " to leader";
+      : distance(r.gapMetres(first.front)) + " to leader";
   return (
     '<section class="splits"><h3>On the road <span>' +
     summary +
@@ -119,7 +119,7 @@ export function radioPanel(r) {
     .map((q) => {
       const n = bib(q.id),
         active = q === helper;
-      const d = q.s - r.p.s;
+      const d = r.gapMetres(q);
       const location = q.finish
         ? "Finished"
         : Math.abs(d) < 0.5

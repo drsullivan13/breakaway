@@ -135,9 +135,8 @@ import * as T from "three";
 import {
   at,
   roadXZ,
-  roadDistance,
+  courseMetres,
   finishStage,
-  length as stageLength,
   roundabout,
   roadSlope,
   rollBend,
@@ -1497,7 +1496,7 @@ function* segment(n) {
       const edge = edgeAt(s);
       // Survey stations stretch on the bends. Keep the scan and dashes
       // in travelled metres across chunk boundaries and the finish runout.
-      const metres = side ? 0 : s < 0 ? s : roadDistance(s) + Math.max(0, s - stageLength);
+      const metres = side ? 0 : courseMetres(s);
       const roadV = metres / 5;
       const marking = side ? 0 : markingAt(markings, metres);
       const spread = side && 0.47 + 0.53 * clamp((s - 770) / 120, 0, 1);

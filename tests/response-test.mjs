@@ -2,7 +2,7 @@ import { fetchAsset } from "./assets.mjs";
 import assert from "node:assert/strict";
 import { pursuitTracker } from "../pursuit.js";
 global.fetch = fetchAsset;
-const { race } = await import("../race.js");
+const { race, roadDistance } = await import("../race.js");
 function setup(gap, saved) {
   const r = race(saved),
     p = r.p,
@@ -41,7 +41,7 @@ for (const hz of [10, 20, 60, 120])
         const cue = track(r, null);
         assert.equal(cue.label, helper ? "Pacer chasing" : "Leader chasing");
         assert.equal(cue.bib, responder.id + 1);
-        assert.equal(cue.gap, Math.round(p.s - responder.s));
+        assert.equal(cue.gap, Math.round(roadDistance(p.s) - roadDistance(responder.s)));
         r.rear = false;
         copy = setup(gap, JSON.parse(r.checkpoint()));
       }

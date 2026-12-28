@@ -147,7 +147,7 @@ export function raceControls(buttons, noticeElement) {
     if (!target) return;
     const chasing = r.bridgeId !== null;
     const action = chasing ? "Cancel" : target.attacking ? "Cover" : "Bridge";
-    const gap = Math.max(0, Math.round(target.s - r.p.s));
+    const gap = Math.max(0, Math.round(r.gapMetres(target)));
     if (changed || action !== previousAction) {
       bridge.setAttribute(
         "aria-label",

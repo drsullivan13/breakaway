@@ -13,7 +13,7 @@ function gapWarning() {
           ? wheel
           : r.riderById(r.followId);
     }
-    const gap = q?.s - r.p.s;
+    const separation = q?.s - r.p.s;
     if (
       !q ||
       q.finish ||
@@ -21,12 +21,13 @@ function gapWarning() {
       r.rear ||
       r.bridgeId != null ||
       target?.attacking ||
-      gap < 1.45 ||
-      gap > 26
+      separation < 1.45 ||
+      separation > 26
     ) {
       wheel = null;
       return null;
     }
+    const gap = r.gapMetres(q);
     const dt = r.time - lastTime;
     if (wheel !== q || owner !== r.p || dt < 0) {
       owner = r.p;
@@ -68,7 +69,7 @@ export function pursuitTracker() {
   const rear = {};
   const nearby = {};
   const warning = gapWarning();
-  return function track(r, target, riders = r.group) {
+  return function track(r, target, riders = r.group, team) {
     const gapCue = warning(r, target);
     if (r.rear) {
       if (r.p.finish) return null;
@@ -94,7 +95,7 @@ export function pursuitTracker() {
       if (!rival) return null;
       rear.id = rival.id;
       rear.bib = bib(rival.id);
-      rear.gap = Math.round(gap);
+      rear.gap = Math.round(-r.gapMetres(rival));
       rear.state = "response";
       rear.label = rival.pulling ? "Pacer chasing" : "Leader chasing";
       return rear;
@@ -120,7 +121,7 @@ export function pursuitTracker() {
         if (distance > 1.5 && distance < 10 && !pacer.finish) {
           cue.id = pacer.id;
           cue.bib = bib(pacer.id);
-          cue.gap = Math.round(distance);
+          cue.gap = Math.round(r.gapMetres(pacer));
           cue.state = "pace";
           cue.label =
             !exit.side || exit.waiting
@@ -138,15 +139,27 @@ export function pursuitTracker() {
         if (distance > 2 && distance < 32 && !pacer.finish) {
           cue.id = pacer.id;
           cue.bib = bib(pacer.id);
-          cue.gap = Math.round(distance);
+          cue.gap = Math.round(r.gapMetres(pacer));
           cue.state = "pace";
           cue.label = turn.exit === null ? "Pacing" : "Peeling off";
           return cue;
         }
       }
+      // Point out the exact wheel offered by Pace. The marker is
+      // informational so dragging across it still steers the bike.
+      if (!gapCue && team?.ready && !r.p.finish && !active &&
+          r.followId === null && !team.helper.finish) {
+        const pacer = team.helper;
+        cue.id = pacer.id;
+        cue.bib = bib(pacer.id);
+        cue.gap = Math.round(r.gapMetres(pacer));
+        cue.state = "pace";
+        cue.label = "Your pacer";
+        return cue;
+      }
       return gapCue;
     }
-    const gap = q.s - r.p.s;
+    const gap = r.gapMetres(q);
     const dt = r.time - lastTime;
     if (previous !== q || dt < 0) {
       velocity = q.v - r.p.v;
@@ -230,14 +243,14 @@ export function pursuitMarker(mark) {
     const roleChanged = cue.label !== lastLabel;
     if (stateChanged) mark.dataset.state = lastState = cue.state;
     if (changed) mark.dataset.target = lastId = cue.id;
-    if (changed || stateChanged || (roleChanged && cue.state === "response")) {
+    if (changed || stateChanged || (roleChanged && (cue.state === "response" || cue.state === "pace"))) {
       mark.setAttribute(
         "aria-label",
         cue.state === "attack"
           ? "Cover attack by rider " + cue.bib
           : cue.state === "bridge"
             ? "Bridge gap to rider " + cue.bib
-            : cue.state === "response" || cue.state === "slipping"
+            : cue.state === "response" || cue.state === "slipping" || cue.state === "pace"
               ? cue.label + ", rider " + cue.bib
               : "Rider " + cue.bib,
       );

@@ -492,8 +492,8 @@ function frame(now) {
   }
   const riders = frameRiders(r, riderBuffer);
   const target = r.bridgeTarget(riders);
-  const cue = trackPursuit(r, target, riders);
   const team = r.support();
+  const cue = trackPursuit(r, target, riders, team);
   const point = draw(r, dt, true, cue?.id ?? null, team, riders);
   displayPursuit(cue, point, innerWidth, innerHeight);
   const actionKey = target
