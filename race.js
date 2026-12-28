@@ -67,8 +67,9 @@ const maxDrift = wake(scanDistance, maxWakeSlope);
 const flankReach = 2.2;
 export const section = (s) => clamp(Math.round(s / 5), 0, 13000) * 6;
 // Keep a playable margin on single-lane roads and a closed sprint corridor.
+const lastWidthIndex = 12999.9999;
 function widthAt(s) {
-  const i = clamp(s / 5, 0, 12999.9999),
+  const i = clamp(s / 5, 0, lastWidthIndex),
     k = Math.floor(i) * 6 + 4;
   const width = (verge[k] + (verge[k + 6] - verge[k]) * (i % 1)) * 0.05;
   const dist = Math.min(
@@ -81,12 +82,21 @@ function widthAt(s) {
 }
 const widths =
   stage.widths ?? Float32Array.from({ length: 13001 }, (_, i) => widthAt(i * 5));
-export function shoulder(s) {
-  const t = clamp(s / 5, 0, 12999.9999),
-    i = Math.floor(t);
-  return widths[i] + (widths[i + 1] - widths[i]) * (t - i);
+// The verge survey stops slightly earlier than the route in the last cell.
+function shoulderAt(f, i) {
+  return interpolate(widths, i, Math.min(f, lastWidthIndex) - i);
 }
-const lineLimit = (s) => Math.min(2.68, shoulder(s) - 0.61);
+export function shoulder(s) {
+  const f = surveyIndex(s);
+  return shoulderAt(f, Math.floor(f));
+}
+function lineLimitAt(f, i) {
+  return Math.min(2.68, shoulderAt(f, i) - 0.61);
+}
+function lineLimit(s) {
+  const f = surveyIndex(s);
+  return lineLimitAt(f, Math.floor(f));
+}
 // Cost is in metres of extra chase. Score the shelter at following
 // distance, so an open wheel further ahead can beat one against the verge.
 function edgeCost(q, offset, limit) {
@@ -1278,18 +1288,23 @@ export function race(saved, start = "rolling") {
     for (let i = firstActive; i < group.length; i++) {
       let r = group[i];
       if (r.finish) continue;
+      // Resolve the current five-metre cell once for the turn flag,
+      // altitude, wind and verge. Grade samples two other positions.
+      const f = surveyIndex(r.s),
+        cell = Math.floor(f),
+        fraction = f - cell;
       let g = grade(r.s),
         v = r.v,
         me = r === p,
-        station = clamp(Math.round(r.s / 5), 0, 13000),
+        station = Math.round(f),
         cornering = (g < -0.025 && tightTurn[station]) || roundabout(r.s);
       const rolling = state.weather
         ? rollingResistance(state.weather, r.x)
         : 0.004;
-      const altitude = at(r.s);
+      const altitude = interpolate(road, cell * 3 + 2, fraction, 3);
       const density = 1.225 * Math.exp(-altitude / 9000);
       const airState = state.wind
-        ? airflow(r.s, v, state.wind, windSample, r.crossSpeed)
+        ? airflowAt(cell, fraction, v, state.wind, windSample, r.crossSpeed)
         : null;
       const slope = airState?.slope ?? 0;
       const airDelta = airState?.delta ?? 0;
@@ -1367,7 +1382,7 @@ export function race(saved, start = "rolling") {
       r.attacking = attacking;
       r.chasing = false;
       r.bridging = false;
-      const lateral = lineLimit(r.s);
+      const lateral = lineLimitAt(f, cell);
       const extended = cornering || launchTraffic;
       let { draft, limit, target, blocking, obstacle, tow, towLine } =
         scanRoad(i, r, airState, cornering, traction, lateral, extended);
@@ -2540,8 +2555,10 @@ function descentLine(r, grip) {
 
 export function airflow(s, v, wind, out = {}, lateral = 0) {
   const f = surveyIndex(s),
-    i = Math.floor(f),
-    t = f - i;
+    i = Math.floor(f);
+  return airflowAt(i, f - i, v, wind, out, lateral);
+}
+function airflowAt(i, t, v, wind, out, lateral) {
   const head = interpolate(windHead, i, t) * wind,
     side = interpolate(windSide, i, t) * wind;
   const along = v + head;
