@@ -4,7 +4,7 @@ import { inputCapacity } from "./input-timing.js";
 import { trafficEdges } from "./draft-meter.js";
 import { clamp, shoulder } from "./race.js";
 
-export function lineControl(hud, guide, current, timing, thumbBrake) {
+export function lineControl(hud, guide, current, timing, thumbBrake, thumbEffort) {
   let id = null,
     touch,
     effort = 0,
@@ -39,6 +39,7 @@ export function lineControl(hud, guide, current, timing, thumbBrake) {
     band = guide.querySelector("em");
   function reset(time) {
     if (braking) thumbBrake?.(0, time);
+    if (effort) thumbEffort?.(0, time);
     pending = false;
     lastSteer = lastBrake = lastEffort = 0;
     const pointer = id;
@@ -184,6 +185,9 @@ export function lineControl(hud, guide, current, timing, thumbBrake) {
       if (next > 0 && effort <= 0) pace = race.power;
       if (next && Math.sign(next) !== Math.sign(effort))
         race.action(next > 0 ? "ArrowUp" : "ArrowDown");
+      // A sprint restores the pre-push pace. Discard any pending
+      // effort from crossing that zone since the last display frame.
+      if (next !== effort) thumbEffort?.(next, sprint && effort > 0 ? undefined : event.timeStamp);
       effort = next;
     }
     if (race.pointerSteer === null) {

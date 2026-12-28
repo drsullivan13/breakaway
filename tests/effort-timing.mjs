@@ -1,0 +1,77 @@
+import assert from "node:assert/strict";
+import { launchBrowser, manualRaceFrames } from "./browser.mjs";
+
+const browser = await launchBrowser({ webgl: false });
+try {
+  const page = await browser.newPage({
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+  });
+  await page.addInitScript(manualRaceFrames);
+  await page.route("**/engine.js", (route) =>
+    route.fulfill({
+      contentType: "text/javascript",
+      body: "export async function create(){return r => {window.sim = r; return null}}",
+    }),
+  );
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.goto("http://localhost:3000/?practice=descent");
+  await page.tap("#start");
+  await page.waitForSelector("#hud");
+  const runs = await page.evaluate(() => {
+    let now = performance.now();
+    for (let i = 0; i <= 16; i++) window.ride((now += 250));
+    const hud = document.querySelector("#hud");
+    hud.setPointerCapture = () => {};
+    const results = [];
+    for (const hz of [8, 30, 60, 120, 144]) {
+      for (const code of ["KeyW", "KeyS", "push", "ease"]) {
+        const start = now;
+        window.sim.power = 310;
+        const key = code.startsWith("Key");
+        const events = key
+          ? [
+              [23, "keydown"],
+              [83, "keyup"],
+            ]
+          : [
+              [10, "pointerdown"],
+              [23, "pointermove"],
+              [83, "pointerup"],
+            ];
+        for (let frame = 1; frame <= Math.ceil(hz / 8); frame++) {
+          now = start + (frame * 1000) / hz;
+          while (events.length && start + events[0][0] <= now) {
+            const [offset, type] = events.shift();
+            const e = key
+              ? new KeyboardEvent(type, { code })
+              : new PointerEvent(type, {
+                  pointerId: 7,
+                  pointerType: "touch",
+                  button: 0,
+                  clientX: 140,
+                  clientY:
+                    type === "pointerdown" ? 400 : code === "push" ? 316 : 484,
+                });
+            Object.defineProperty(e, "timeStamp", { value: start + offset });
+            (key ? window : hud).dispatchEvent(e);
+          }
+          window.ride(now);
+        }
+        results.push({ hz, code, delta: window.sim.power - 310 });
+      }
+    }
+    return results;
+  });
+  console.table(runs);
+  assert.deepEqual(errors, []);
+  for (const { code, delta } of runs) {
+    const sign = code === "KeyW" || code === "push" ? 1 : -1;
+    const expected = sign * (360 * 0.06 + (code.startsWith("Key") ? 10 : 0));
+    assert(Math.abs(delta - expected) < 1e-6);
+  }
+} finally {
+  await browser.close();
+}

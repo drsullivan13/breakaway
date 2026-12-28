@@ -35,7 +35,7 @@ let r,
 const keys = raceInputs();
 const line = lineControl($("#hud"), $("#line-guide"), () =>
   playing && !keys.has("ArrowLeft") && !keys.has("ArrowRight") ? r : null,
-  keys.timing, keys.thumbBrake,
+  keys.timing, keys.thumbBrake, keys.thumbEffort,
 );
 const view = import("./engine.js");
 // Report a preload failure when Start or Continue is selected.
@@ -472,12 +472,7 @@ function frame(now) {
   firstFrame = false;
   last = now;
   const pulse = line.sample();
-  r.power = clamp(
-    r.power + 10 * (pulse?.effort ?? 0) +
-      dt * 360 * clamp(+keys.has("ArrowUp") - keys.has("ArrowDown") + line.effort, -1, 1),
-    0,
-    720,
-  );
+  r.power = keys.adjustPower(r.power, now, dt, pulse?.effort);
   const steps = physicsSteps(simulated, rate);
   const step = simulated / steps;
   keys.firstStep(r, step, line.braking, pulse, line.sprinting, now, rate === 1 ? simulated : 0);

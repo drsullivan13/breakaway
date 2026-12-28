@@ -104,3 +104,29 @@ assert.equal(burst.value, 0);
 timed.timing.change(-1, 102);
 timed.clear();
 assert.equal(timed.timing.frame(0, 110, 0.01), null);
+
+// Combine simultaneous pressure before integrating. A thumb and W
+// together must not raise effort faster than a single full press.
+const pace = raceInputs();
+const close = (a, b) => assert(Math.abs(a - b) < 1e-8, a + " vs " + b);
+pace.thumbEffort(0.5, 10);
+pace.press("W", "ArrowUp", 30);
+pace.thumbEffort(-0.5, 50);
+pace.release("W", 70);
+pace.thumbEffort(0, 90);
+close(pace.adjustPower(310, 100, 0.1), 310 + 360 * 0.03);
+for (const sign of [-1, 1]) {
+  pace.thumbEffort(sign, 110);
+  pace.thumbEffort(-sign, 150);
+  pace.thumbEffort(0, 190);
+  const limit = sign > 0 ? 720 : 0;
+  close(pace.adjustPower(limit, 200, 0.1), limit - sign * 360 * 0.04);
+}
+pace.thumbEffort(1, 225);
+pace.thumbEffort(0); // Sprint takes over, restoring the selected pace.
+assert.equal(pace.adjustPower(310, 300, 0.1), 310);
+pace.thumbEffort(1, 310);
+pace.clear();
+assert.equal(pace.adjustPower(310, 400, 0.1), 310);
+assert.equal(pace.adjustPower(310, 500, 0.1, -0.5), 305);
+console.log("Effort timing, mixed controls, limits, sprint and pause passed.");

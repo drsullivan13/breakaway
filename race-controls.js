@@ -5,7 +5,8 @@ import { bib } from "./teams.js";
 // press fires it, and the last release ends the hold.
 export function raceInputs() {
   const timing = inputTiming(), brakeTiming = inputTiming();
-  let thumb = 0;
+  const effortTiming = inputTiming();
+  let thumb = 0, push = 0;
   const sources = new Map();
   const holds = new Map();
   const has = (code) => holds.has(code);
@@ -25,7 +26,35 @@ export function raceInputs() {
     else brakeTiming.reset();
   }
 
+  function effort() {
+    return Math.max(-1, Math.min(1, +has("ArrowUp") - has("ArrowDown") + push));
+  }
+
+  function thumbEffort(value, time) {
+    push = value;
+    if (Number.isFinite(time)) effortTiming.change(effort(), time);
+    else effortTiming.reset();
+  }
+
+  // Effort changes at 360 W per real second, even in fast-forward.
+  // Clamp after each reversal so time spent against a limit cannot
+  // cancel the first correction away from that limit.
+  function adjustPower(power, now, dt, flick = 0) {
+    const held = effort();
+    const timeline = effortTiming.frame(held, now, dt);
+    if (!timeline)
+      return Math.max(0, Math.min(720, power + 10 * flick + dt * 360 * held));
+    for (let t = 0; t < dt;) {
+      const h = Math.min(dt - t, timeline.sample(t));
+      power = Math.max(0, Math.min(720, power + h * 360 * timeline.value));
+      t += h;
+    }
+    return power;
+  }
+
   function record(code, time) {
+    if (code === "ArrowUp" || code === "ArrowDown")
+      effortTiming.change(effort(), time);
     if (code === "ArrowLeft" || code === "ArrowRight")
       timing.change(+has("ArrowRight") - has("ArrowLeft"), time);
     if (code === "Space" || code === "KeyX")
@@ -97,10 +126,11 @@ export function raceInputs() {
     holds.clear();
     timing.reset();
     brakeTiming.reset();
-    thumb = 0;
+    effortTiming.reset();
+    thumb = push = 0;
     clearTaps();
   }
-  return { has, press, release, clear, firstStep, timing, thumbBrake };
+  return { has, press, release, clear, firstStep, timing, thumbBrake, thumbEffort, adjustPower };
 }
 
 // Only these controls have variable labels. Keep their last inputs so an
