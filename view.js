@@ -1,3 +1,4 @@
+import { bendSigns, chevrons } from "./bend-signs.js";
 import { markingProfile, markingAt, pavementVertex } from "./road-markings.js";
 import { carbonTyre, raceTyre } from "./bike-fit.js";
 import { edgeShift, urban } from "./road-layout.js";
@@ -1933,6 +1934,12 @@ function* segment(n) {
     }
     place(10.8);
     shape("box", white, 0, 0.014, 0, 6.76, 0.006, 0.18);
+  }
+  for (const sign of bendSigns.get(start) ?? []) {
+    base.position.set(sign.x, sign.y, sign.z);
+    base.rotation.set(0, sign.yaw, 0);
+    base.updateMatrix();
+    chevrons(shape, sign.arrow);
   }
   if (start === 16000) resort(batch, base, asphalt, dryGrass ?? grass, soft);
   yield batch;

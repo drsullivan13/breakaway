@@ -1,3 +1,4 @@
+import { chevrons } from "./bend-signs.js";
 import * as T from "three";
 import { ribbon } from "./pace-materials.js";
 
@@ -122,24 +123,6 @@ export function resort(batch, base, asphalt, grass, soft) {
     base.position.set(cx, altitude, cz);
     base.rotation.set(0, yaw, 0);
     base.updateMatrix();
-    for (const u of [-0.88, 0.88])
-      shape("bar", 0x767c7f, u, 0.65, 0, 0.045, 1.28, 0.045);
-    shape("box", 0xe5e6de, 0, 1.42, 0, 3.34, 0.87, 0.09);
-    shape("box", 0x114d99, 0, 1.42, 0.053, 3.26, 0.78, 0.036);
-    for (let i = -2; i <= 2; i++)
-      for (const sign of [-1, 1])
-        shape(
-          "box",
-          0xf6f4e9,
-          i * 0.63,
-          1.42 + sign * 0.151,
-          0.083,
-          0.434,
-          0.137,
-          0.026,
-          0,
-          0,
-          -sign * 0.84,
-        );
+    chevrons(shape, 1, true);
   }
 }
