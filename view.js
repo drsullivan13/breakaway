@@ -73,6 +73,7 @@ import { bunchKit } from "./bunch.js";
 import { treeAt, terrainHeight, sunVector } from "./woodland.js";
 import { canopyWindow, loadCanopy, lightAsphalt } from "./canopy.js";
 import { createRidges, ridgeShader } from "./ridge.js";
+import { sectionVisibility } from "./section-visibility.js";
 import { resolutionBudget, roadAhead } from "./frame-budget.js";
 import { ribbon, skyMaterial } from "./pace-materials.js";
 import { granite, understory, rails } from "./roadside.js";
@@ -1988,6 +1989,7 @@ function* segment(n) {
   batch.road = batch.children.find((m) => m.material === asphalt);
   batch.renderOrder = -2;
   batch.finish();
+  batch.updateVisibility = sectionVisibility(batch, start, materials, soft);
   return batch;
 }
 export async function create(mode = "auto", initial = 0, progress) {
@@ -2216,7 +2218,7 @@ export async function create(mode = "auto", initial = 0, progress) {
   }
   const stones = soft ? null : new Batch(650);
   if (stones) scene.add(stones);
-  let stoneSection = -1;
+  let currentSection = -1;
   const track = trackingCamera();
   const chasePoint = new V();
   // Resizing the drawing buffer clears the canvas. Keep the last frame
@@ -2275,21 +2277,24 @@ export async function create(mode = "auto", initial = 0, progress) {
       ridges.update(roadX, dt);
       ridges.valley.update(roadX, roadZ, dt);
     }
-    for (let [k, g] of chunks)
-      if (k < n - 1 || k > n + 2) {
-        scene.remove(g);
-        chunks.delete(k);
-        release(g);
-      }
-    for (let k = Math.max(n - 1, 0); k <= Math.min(n + 2, 406); k++)
-      if (!chunks.has(k)) {
-        let g = ahead.take(k);
-        scene.add(g);
-        chunks.set(k, g);
-      }
-    ahead.prepare(n + 3 <= 406 ? n + 3 : -1);
-    if (stones && stoneSection !== n) {
-      stoneSection = n;
+    const sectionChanged = currentSection !== n;
+    if (sectionChanged) {
+      currentSection = n;
+      for (let [k, g] of chunks)
+        if (k < n - 1 || k > n + 2) {
+          scene.remove(g);
+          chunks.delete(k);
+          release(g);
+        }
+      for (let k = Math.max(n - 1, 0); k <= Math.min(n + 2, 406); k++)
+        if (!chunks.has(k)) {
+          let g = ahead.take(k);
+          scene.add(g);
+          chunks.set(k, g);
+        }
+      ahead.prepare(n + 3 <= 406 ? n + 3 : -1);
+    }
+    if (stones && sectionChanged) {
       stones.reset();
       base.position.set(0, 0, 0);
       base.rotation.set(0, 0, 0);
@@ -2301,25 +2306,6 @@ export async function create(mode = "auto", initial = 0, progress) {
     }
     rail?.updateCrowd(s);
     rails.updateRange(s);
-    for (const g of chunks.values()) g.updatePlants?.(s, rear);
-    for (let [k, g] of chunks)
-      for (let m of g.children)
-        if (m.isInstancedMesh) {
-          m.visible =
-            k * 160 - s < (soft ? 95 : 210) && s - k * 160 < (rear ? 320 : 170);
-          m.castShadow = k * 160 - s < 29;
-        } else if (m.updateCrowd) {
-          m.updateCrowd(s);
-        } else if (m.material === materials.paving) {
-          m.visible =
-            k * 160 - s < (soft ? 88 : 155) && s - k * 160 < (rear ? 320 : 176);
-        } else if (
-          m.material === materials.wall ||
-          m.material === materials.slate
-        ) {
-          m.visible = k * 160 - s < (soft ? 175 : 320);
-          m.castShadow = k * 160 - s < 52 && s - k * 160 < 212;
-        }
     // Follow the line actually being ridden, including thumb drags and
     // wheel changes. Holding a key against a barrier leaves the gaze ahead.
     const glance = clamp(-(p.crossSpeed || 0) * 0.062, -0.1, 0.1);
@@ -2436,10 +2422,13 @@ export async function create(mode = "auto", initial = 0, progress) {
       sun.shadow.updateMatrices(sun);
       lightVolume = sun.shadow.getFrustum();
     }
-    for (const g of chunks.values())
-      for (const m of g.children)
-        if (m.visible && m.selectRocks)
-          m.selectRocks(viewVolume, m.castShadow ? lightVolume : null);
+    const weather = race.weather || 0;
+    const backdrop = photos(weather ? 901 : s, cam, rear || !!trackSide);
+    for (const g of chunks.values()) {
+      g.updateVisibility(s, rear, backdrop, viewVolume, lightVolume);
+      if (soft && (sectionChanged || weather !== previousWeather))
+        g.road.material = weather ? asphalt : dryRoad;
+    }
     if (stones?.visible)
       stones.parts.scree.selectRocks(viewVolume, lightVolume);
     const exchange = handoff(race, team);
@@ -2533,7 +2522,6 @@ export async function create(mode = "auto", initial = 0, progress) {
     bikes.spokes.finish();
     legs.finish();
     arms.finish();
-    const weather = race.weather || 0;
     if (weather !== previousWeather) {
       previousWeather = climate.value = weather;
       sun.color.set(weather ? 0xe8f5ff : 0xffe3bd);
@@ -2543,21 +2531,7 @@ export async function create(mode = "auto", initial = 0, progress) {
       asphalt.specular.set(weather ? 0x989da0 : 0x34302e);
       asphalt.shininess = weather ? 52 : 11;
     }
-    if (soft)
-      for (const g of chunks.values()) {
-        const strip = g.road;
-        strip.material = weather ? asphalt : dryRoad;
-      }
     mist(race, bikes.tracks);
-    const backdrop = photos(weather ? 901 : s, cam, rear || !!trackSide);
-    // A building already in the photograph must not be drawn a second time.
-    if (s < 960)
-      for (const [k, g] of chunks)
-        if (k < 6)
-          for (const m of g.children) {
-            if (m.material === materials.wall || m.material === materials.slate)
-              m.visible = m.visible && !backdrop;
-          }
     // The blended panoramas need the landscape as their underlay.
     landscape.renderOrder = !rear && !weather && s < 900 ? -7 : 0;
     sky.position.copy(cam.position);
