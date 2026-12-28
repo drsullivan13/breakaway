@@ -55,6 +55,10 @@ const {
   finishPower,
 } = stage.instance.exports;
 export { rollingResistance };
+// Sample the Blood model once at the furthest wheel and steepest wake.
+const scanDistance = 32;
+const maxWakeSlope = 0.36;
+const maxDrift = wake(scanDistance, maxWakeSlope);
 export const section = (s) => clamp(Math.round(s / 5), 0, 13000) * 6;
 // Keep a playable margin on single-lane roads and a closed sprint corridor.
 function widthAt(s) {
@@ -1000,6 +1004,8 @@ export function race(saved, start = "rolling") {
     // All candidate wheels share the same crosswind at following distance.
     // Delay the Wasm call until there is a wheel worth scoring.
     let offset;
+    let sampledGap = slope ? 1 : Infinity,
+      drift = 0;
     let emergency = 0,
       draft = 0,
       total = 0,
@@ -1022,7 +1028,7 @@ export function race(saved, start = "rolling") {
         continue;
       }
       const d = q.previous - r.s;
-      if (d > 32) break;
+      if (d > scanDistance) break;
       // Only the designated responder tracks attacks past a blocking wheel.
       if (
         responding &&
@@ -1060,8 +1066,13 @@ export function race(saved, start = "rolling") {
       // a possible tow needs the drift, never the bunch shelter sum.
       const candidate =
         !blocking && d > 2.25 && w < Math.min(3.7, 0.8 + d * 0.25);
-      const line =
-        q.x + (slope && d > 1 && (d < 13 || candidate) ? wake(d, slope) : 0);
+      // Gaps increase through this scan. Tied wheels share the same drift,
+      // and after saturation every more distant wheel has that drift too.
+      if (d > sampledGap && (d < 13 || candidate)) {
+        drift = wake(d, slope);
+        sampledGap = Math.abs(drift) === maxDrift ? Infinity : d;
+      }
+      const line = q.x + drift;
       const miss = slope ? Math.abs(r.x - line) : w;
       // Reuse the traffic scan. Count depth along the wind direction
       // and weight neighbouring files most strongly about a metre away.
@@ -2502,6 +2513,7 @@ export function airflow(s, v, wind, out = {}, lateral = 0) {
   out.delta = axial * out.speed - v * v;
   // Cap the drift at low speed or large yaw angles. There is no wake
   // behind the wheel when the tailwind overtakes the bicycle.
-  out.slope = along > 0 ? clamp(side / Math.max(6, along), -0.36, 0.36) : 0;
+  out.slope =
+    along > 0 ? clamp(side / Math.max(6, along), -maxWakeSlope, maxWakeSlope) : 0;
   return out;
 }

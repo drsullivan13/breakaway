@@ -38,14 +38,33 @@ WebAssembly.instantiate = async (bytes) => {
 const { race, airflow } = await import("../race.js").finally(() => {
   WebAssembly.instantiate = instantiate;
 });
-for (const wind of [-1, 0, 1]) {
+for (const wind of [-1, 0, 1, 0.1]) {
   const r = windLine(race, wind, 14400, 8);
   scores = 0;
   assert(r.draftGuide(airflow(r.p.s, r.p.v, wind)));
   assert.equal(scores, wind ? 1 : 0);
-  scores = 0;
+  calls = scores = 0;
   r.tick(0.05);
   assert.equal(scores, wind ? 8 : 0);
+  // With strong crosswinds the second wheel reaches the drift limit.
+  // In light wind all four wheels inside the 13 m window are distinct.
+  const depth = wind === 0 ? 0 : wind === 0.1 ? 4 : 2;
+  let samples = 0;
+  for (let i = 1; i <= 8; i++) samples += Math.min(i, depth);
+  assert.equal(calls - scores, samples);
+}
+// Two riders shoulder to shoulder share a drift sample, but each still
+// contributes shelter at its own lateral distance from the player.
+for (const wind of [-0.1, 0.1]) {
+  const r = windLine(race, wind, 14400, 2);
+  const [left, right] = r.group;
+  left.s = right.s;
+  left.x = -0.45;
+  right.x = 0.45;
+  calls = scores = profiles = 0;
+  r.tick(0.05);
+  assert.equal(calls - scores, 1);
+  assert.equal(profiles, 2);
 }
 // Both HUD elements display the same wheel. A meter reading should cover
 // both, even when the rider is too close to the verge to use the wake.
