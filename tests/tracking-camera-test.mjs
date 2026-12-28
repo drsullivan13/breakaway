@@ -92,3 +92,62 @@ for (const side of [-1, 1]) {
 trackingFlow(flow, null);
 assert.deepEqual(flow.toArray(), [0, 0, 1]);
 console.log("Lateral tracking blur and radial chase reset passed");
+
+// An aligned wheel or a close pass raises the chase view equally on
+// both sides. It should stay low on an open road and ignore finishers.
+const { chaseClearance } = await import("../tracking-camera.js");
+const p = { x: 0, s: 14610, previous: 14609.6 };
+const scene = { p };
+const wheel = (gap, x) => ({ s: p.s + gap, x, previous: p.s + gap - 0.4 });
+for (const side of [-1, 1]) {
+  const q = wheel(-1, side * 0.66);
+  const follow = chaseClearance();
+  assert.equal(follow(scene, [p, q], 0.01, 1), 1);
+  assert.equal(follow(scene, [p, q], 0.01, 0.5), 0.5);
+  assert.equal(follow(scene, [p, q], 0.01, 0), 0);
+  assert.equal(follow(scene, [p], 0.01, 1), 0);
+  for (const rider of [wheel(-4, 0), wheel(7, 0), wheel(0, side * 1.45),
+    { ...wheel(2.25, 0), finish: 15 }])
+    assert.equal(follow(scene, [p, rider], 0.05, 1), 0);
+}
+
+// Test the analytic spring at the same elapsed times, including a
+// half-second opening in the line that should not drop the camera fully.
+for (const hz of [8, 24, 60, 120]) {
+  const follow = chaseClearance(), dt = 1 / hz;
+  const group = [wheel(2.4, 0), p];
+  follow(scene, [p], dt, 1);
+  let height = 0;
+  for (let i = 1; i <= 4 * hz; i++) {
+    const next = follow(scene, group, dt, 1);
+    assert(next >= height && next <= 1);
+    if (i === hz / 2) assert(Math.abs(next - (1 - 5 * Math.exp(-4))) < 1e-9);
+    height = next;
+  }
+  for (let i = 1; i <= 5 * hz; i++) {
+    const next = follow(scene, [p], dt, 1);
+    assert(next <= height && next >= 0);
+    if (i === hz / 2) assert(Math.abs(next - 2.5 * Math.exp(-1.5)) < 1e-9);
+    height = next;
+  }
+  assert.equal(height, 0);
+}
+
+// Use sorted prior stations to skip a distant peloton. Include a rider
+// whose advance brought them across the back boundary in the last step.
+const group = Array.from({ length: 175 }, (_, i) => wheel(800 - i * 10, 2));
+const passing = { ...wheel(-1, 0.66), previous: p.s - 5 };
+group.splice(81, 0, passing);
+let reads = 0;
+const counted = new Proxy(group, {
+  get(array, prop) {
+    if (prop !== "length") reads++;
+    return array[prop];
+  },
+});
+const follow = chaseClearance();
+assert.equal(follow({ p, maxAdvance: 4 }, counted, 0.1, 0), 0);
+assert.equal(reads, 0);
+assert.equal(follow({ p, maxAdvance: 4 }, counted, 0.1, 1), 1);
+assert(reads < 16);
+console.log("Chase lift, camera return, frame rates and field window passed", { reads });

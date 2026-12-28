@@ -12,7 +12,7 @@ import { gardenTrees, loadGardens, gardenWindow } from "./gardens.js";
 import { loadCrests, refineCrests } from "./crests.js";
 import { wheelRadius } from "./gearing.js";
 import { spokeLayer } from "./render/bikes/wheel-spokes.js";
-import { trackingCamera, riderHeading, chaseHeading, chaseAim } from "./tracking-camera.js";
+import { chaseClearance, trackingCamera, riderHeading, chaseHeading, chaseAim } from "./tracking-camera.js";
 import { sampleRoadPose, alignRoadPose, sectionFrames } from "./road-pose.js";
 import { finishRoad, joinTrack, roadEnd } from "./finish-road.js";
 import { bikeSelection } from "./render/bikes/rival-bike.js";
@@ -2136,10 +2136,11 @@ export async function create(mode = "auto", initial = 0, progress) {
     );
   }
   const initialFov = cam.fov;
-  let track, yaw, bank, close, pressure, wide, checkSide, fov;
+  let track, clearance, yaw, bank, close, pressure, wide, checkSide, fov;
   function resetRide() {
     bikes.surface.reset();
     track = trackingCamera();
+    clearance = chaseClearance();
     yaw = null;
     bank = close = pressure = wide = checkTurn = steerLean = 0;
     checkSide = 1;
@@ -2267,22 +2268,25 @@ export async function create(mode = "auto", initial = 0, progress) {
       (1 - 0.78 * pressure) *
       Math.min(portrait ? 0.61 : 1.28, Math.max(0, shoulder(s) - p.x - 0.55));
     const look = Math.atan2(offset, back) * (portrait ? 0.8 : 0.55);
-    const height = 1.93 - close * (0.49 - 0.24 * pressure) + wide * 0.86;
+    const height = 1.93 - close * (0.49 - 0.24 * pressure) + wide * 0.86 -
+      rush * (portrait ? 0.29 : 0.42) -
+      (0.32 - 0.09 * close + 0.22 * (1 - close - wide)) * speed;
+    const lift = clearance(race, riders, dt, chase) * (2.54 - height);
+    // Aim slightly farther up the road when raised, keeping the rear
+    // tyre in frame without moving the camera to either side of the rider.
+    const pitch = lift ? Math.atan2(lift, back + 0.6) : 0;
     cam.position
       .copy(base.position)
       .add(
         tmp.set(
           yawSin * back + yawCos * offset,
-          height -
-            rush * (portrait ? 0.29 : 0.42) -
-            slope * back -
-            (0.32 - 0.09 * close + 0.22 * (1 - close - wide)) * speed +
+          height + lift - slope * back +
             0.004 * (p.drive ?? 1) * Math.sin(p.phase * 2),
           yawCos * back - yawSin * offset,
         ),
       );
     cam.rotation.set(
-      Math.atan(slope) -
+      Math.atan(slope) - pitch -
         (cam.aspect < 1 ? 0.284 : 0.156) +
         0.069 * speed + rush * (portrait ? 0.024 : 0.045) -
         wide * 0.089 -

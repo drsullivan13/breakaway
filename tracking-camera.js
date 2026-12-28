@@ -1,3 +1,4 @@
+import { riderWindow } from "./field-order.js";
 import { at, direction, shoulder, clamp, angle } from "./race.js";
 import { Vector3 } from "three";
 
@@ -21,6 +22,53 @@ const smooth = (x) => {
   const u = clamp(x, 0, 1);
   return u * u * (3 - 2 * u);
 };
+// Look over the nearest wheel or the shoulders of an approaching rider.
+// Work from the same bounded slice as the HUD, including overtakes during
+// the last simulation step. Keep the lens centred when both sides are busy.
+export function chaseClearance() {
+  const range = {};
+  let amount, rate = 0;
+  return function clearance(race, riders, dt, chase) {
+    if (chase < 0.001) {
+      // Rear and tracking views can be held through an entire overtake.
+      // Reacquire the current gap on return instead of a stale height.
+      amount = undefined;
+      rate = 0;
+      return 0;
+    }
+    const p = race.p;
+    riderWindow(race, riders, -4, 7, range);
+    let target = 0;
+    for (let i = range.first; i < riders.length; i++) {
+      const q = riders[i];
+      if (q.previous < range.back) break;
+      if (q === p || q.finish) continue;
+      const gap = q.s - p.s;
+      if (gap <= -4 || gap >= 7) continue;
+      const side = Math.abs(q.x - p.x);
+      if (side >= 1.45) continue;
+      const near = gap < 0 ? smooth((gap + 4) / 2.1) : smooth((7 - gap) / 3.5);
+      const across = smooth((1.45 - side) / 0.76);
+      target = Math.max(target, near * across);
+      if (target === 1) break;
+    }
+    if (amount === undefined ||
+        (Math.abs(amount - target) < 0.0001 && Math.abs(rate) < 0.001)) {
+      rate = 0;
+      amount = target;
+      return amount * chase;
+    }
+    // Critically damp the rise and settle more slowly through brief gaps.
+    const frequency = target > amount ? 8 : 3;
+    const decay = Math.exp(-frequency * dt);
+    const delta = amount - target;
+    const impulse = rate + frequency * delta;
+    amount = clamp(target + (delta + dt * impulse) * decay, 0, 1);
+    rate = (rate - frequency * dt * impulse) * decay;
+    return amount * chase;
+  };
+}
+
 function obstruction(gap, across) {
   if (across < -0.65 || across > 4) return 0;
   return (
