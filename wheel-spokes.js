@@ -1,4 +1,5 @@
 import * as T from "three";
+import { uploadSpan } from "./instance-updates.js";
 import { wheelRadius } from "./gearing.js";
 
 // One unit is the angular distance between neighbouring spokes. Once
@@ -14,13 +15,18 @@ export function spokeTravel(speed, interval, count) {
 // Use the same wheel transform as the rim, including steering and roll.
 // A ring avoids the singularity at the axle. A single pass draws both
 // sides of all near wheels, with the opaque frame and tyres in depth.
-export function spokeLayer(low) {
+// Race bikes submit the steered front wheel followed by the rear wheel.
+// Standalone wheel previews can supply an independent speed per instance.
+export function spokeLayer(low, wheelsPerBike = 1) {
+  const capacity = 128;
   const geometry = new T.RingGeometry(0.05, 1, low ? 16 : 32).rotateY(
     Math.PI / 2,
   );
   const params = new T.InstancedBufferAttribute(
-    new Float32Array(128 * 3),
+    new Float32Array((capacity / wheelsPerBike) * 3),
     3,
+    false,
+    wheelsPerBike,
   ).setUsage(T.DynamicDrawUsage);
   geometry.setAttribute("spokeParams", params);
   const material = new T.ShaderMaterial({
@@ -58,11 +64,11 @@ export function spokeLayer(low) {
         float radius=max(length(wheel),.013);
         float frequency=spacing.x/6.28318530718;
         vec2 tangent=vec2(-wheel.y,wheel.x)/radius;
-        float pixel=length(vec2(dot(tangent,dFdx(wheel)),dot(tangent,dFdy(wheel))));
+        vec2 dx=dFdx(wheel),dy=dFdy(wheel);
+        float pixel=length(vec2(dot(tangent,dx),dot(tangent,dy)));
         float travel=spacing.y;
         // Account for the projected area of a round spoke when the
         // wheel is viewed obliquely. Limit the gain for edge-on views.
-        vec2 dx=dFdx(wheel),dy=dFdy(wheel);
         float area=abs(dx.x*dy.y-dx.y*dy.x);
         float gain=clamp(pixel*inversesqrt(max(area,1.e-10)),1.,1.85);
         float width=min(.72,.00225*frequency*gain/radius);
@@ -86,7 +92,7 @@ export function spokeLayer(low) {
         #include <colorspace_fragment>
       }`,
   });
-  const mesh = new T.InstancedMesh(geometry, material, 128);
+  const mesh = new T.InstancedMesh(geometry, material, capacity);
   mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
   mesh.frustumCulled = false;
   mesh.count = 0;
@@ -99,23 +105,22 @@ export function spokeLayer(low) {
     previous = time;
   }
   function add(matrix, speed, carbon) {
-    const count = carbon ? 24 : 20;
-    params.setXYZ(
-      mesh.count,
-      carbon ? 0.289 : low ? 0.317 : 0.282,
-      count,
-      spokeTravel(speed, interval, count),
-    );
+    if (mesh.count % wheelsPerBike === 0) {
+      const slot = mesh.count / wheelsPerBike;
+      const count = carbon ? 24 : 20;
+      const travel = Math.fround(spokeTravel(speed, interval, count));
+      // Within one layer each spoke count identifies a single rim radius.
+      if (params.getY(slot) !== count || params.getZ(slot) !== travel) {
+        params.setXYZ(slot, carbon ? 0.289 : low ? 0.317 : 0.282, count, travel);
+        uploadSpan(params, slot, slot + 1);
+      }
+    }
     mesh.setMatrixAt(mesh.count++, matrix);
   }
   function finish() {
     mesh.visible = mesh.count > 0;
     if (!mesh.visible) return;
-    for (const attr of [mesh.instanceMatrix, params]) {
-      attr.clearUpdateRanges();
-      attr.addUpdateRange(0, mesh.count * attr.itemSize);
-      attr.needsUpdate = true;
-    }
+    uploadSpan(mesh.instanceMatrix, 0, mesh.count);
   }
   return { mesh, reset, add, finish };
 }

@@ -9,6 +9,7 @@ import { barrier } from "./barrier.js";
 import { gelPacket, packedGels } from "./gel-packet.js";
 import { gardenTrees, loadGardens, gardenWindow } from "./gardens.js";
 import { loadCrests, refineCrests } from "./crests.js";
+import { wheelRadius } from "./gearing.js";
 import { spokeLayer } from "./wheel-spokes.js";
 import { trackingCamera, chaseHeading, chaseAim } from "./tracking-camera.js";
 import { sampleRoadPose, alignRoadPose, sectionFrames } from "./road-pose.js";
@@ -133,6 +134,7 @@ const base = new T.Object3D(),
   partPosition = new V(),
   partScale = new V(),
   partRotation = new T.Quaternion(),
+  wheelRoll = new T.Quaternion(),
   partEuler = new T.Euler(),
   partMatrix = new T.Matrix4(),
   matrix = new T.Matrix4(),
@@ -262,8 +264,6 @@ class Batch extends T.Group {
     }
     if (!prepared) partMatrix.compose(partPosition, partRotation, partScale);
     m.setMatrixAt(m.count, matrix.multiplyMatrices(base.matrix, partMatrix));
-    if (k === "carbonWheel" || k === "raceWheel")
-      this.spokes.add(matrix, this.speed, k === "carbonWheel");
     const { trim, bib, tile } = m.geometry.attributes;
     if (trim) setTrim(trim, m.count, this.helmetTrim);
     if (bib) setKitIndex(bib, m.count, this.riderId);
@@ -272,6 +272,19 @@ class Batch extends T.Group {
     if (this.riders) setRiderColor(m, m.count++, tint);
     else m.setColorAt(m.count++, color.set(tint));
     if (this.inSun && m.sunCount !== undefined) m.sunCount = m.count;
+    return matrix;
+  }
+  wheels(r, carbon, tint) {
+    const key = carbon ? "carbonWheel" : "raceWheel";
+    const half = -0.5 * (r.wheelAngle ?? r.s / wheelRadius);
+    wheelRoll.set(Math.sin(half), 0, 0, Math.cos(half));
+    partScale.setScalar(1);
+    partPosition.set(0, wheelRadius, -0.51);
+    bars.orient(partRotation.copy(wheelRoll));
+    this.spokes.add(this.addPart(key, tint), r.v, carbon);
+    partPosition.z = 0.51;
+    partRotation.copy(wheelRoll);
+    this.spokes.add(this.addPart(key, tint), r.v, carbon);
   }
   shape(k, c, x, y, z, w, h, d, a = 0, b = 0, l = 0, release = 0) {
     partScale.set(w, h, d);
@@ -280,16 +293,13 @@ class Batch extends T.Group {
       partRotation.copy(bars.rotation);
     } else {
       partPosition.set(x, y, z);
-      const wheel = k === "carbonWheel" || k === "raceWheel";
       if (a === 0 && b === 0 && l === 0) partRotation.identity();
       else {
-        const order = wheel ? "YXZ"
-          : k === "jersey" || k === "bunchJersey" || k === "number" || k === "numberLeft"
+        const order = k === "jersey" || k === "bunchJersey" || k === "number" || k === "numberLeft"
             ? "ZXY" : "XYZ";
         partRotation.setFromEuler(partEuler.set(a, b, l, order));
       }
-      if (wheel && z < 0) bars.orient(partRotation);
-      else if (k === "leftGlove" || k === "rightGlove")
+      if (k === "leftGlove" || k === "rightGlove")
         bars.orient(partRotation, release);
     }
     this.addPart(k, c);
@@ -333,7 +343,6 @@ const strokeLeft = legBuffer(),
   handoffPoint = new V();
 function rider(batch, r, race, legs, arms, exchange, detailed, cast, playerCurve, poses) {
   batch.riderId = r.id;
-  batch.speed = r.v;
   const s = r.s,
     t = r.phase,
     c = kits[r.team % kits.length],
@@ -459,7 +468,7 @@ function rider(batch, r, race, legs, arms, exchange, detailed, cast, playerCurve
   if (distant) {
     shape("bunchFrame", bike, 0, 0, 0, 1, 1, 1);
     for (const z of [-0.51, 0.51])
-      shape("distantWheel", black, 0, 0.344, z, 1, 1, 1);
+      shape("distantWheel", black, 0, wheelRadius, z, 1, 1, 1);
   } else if (!r.id || closeBike) {
     if (closeBike) {
       geo.rivalFrame.userData.setGear(r.gear);
@@ -476,7 +485,7 @@ function rider(batch, r, race, legs, arms, exchange, detailed, cast, playerCurve
       "cassette",
       white,
       0,
-      0.344,
+      wheelRadius,
       0.51,
       1,
       1,
@@ -484,23 +493,10 @@ function rider(batch, r, race, legs, arms, exchange, detailed, cast, playerCurve
       -(r.cassetteAngle ?? t * driveRatio),
     );
     shape("crankset", white, 0, 0.32, 0.03, 1, 1, 1, PI - t);
-    for (const z of [-0.51, 0.51])
-      shape(
-        "carbonWheel",
-        closeBike ? bike : 0xffcc05,
-        0,
-        0.344,
-        z,
-        1,
-        1,
-        1,
-        -(r.wheelAngle ?? s / 0.344),
-      );
+    batch.wheels(r, true, closeBike ? bike : 0xffcc05);
   } else {
     shape("frameset", bike, 0, 0, 0, 1, 1, 1);
-    const roll = -(r.wheelAngle ?? s / 0.344);
-    for (let z of [-0.51, 0.51])
-      shape("raceWheel", white, 0, 0.344, z, 1, 1, 1, roll);
+    batch.wheels(r, false, white);
   }
   if (distant)
     shape(
@@ -2091,7 +2087,7 @@ export async function create(mode = "auto", initial = 0, progress) {
   limbFinish(legs.mesh, climate);
   limbFinish(arms.mesh, climate);
   scene.add(legs.mesh, arms.mesh);
-  bikes.spokes = spokeLayer(soft);
+  bikes.spokes = spokeLayer(soft, 2);
   scene.add(bikes.spokes.mesh);
   buildBike(geo, materials, soft);
   frameFinish(materials, clouds, climate);

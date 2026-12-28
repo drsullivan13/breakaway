@@ -54,6 +54,51 @@ for (const low of [true, false]) {
   }
   assert.equal(faces.size, 2);
 }
+// Race wheels share exposure and rim data per bike. Steering still changes
+// the front transform independently. Simulate Three consuming each upload.
+for (const low of [true, false]) {
+  const { mesh, reset, add, finish } = spokeLayer(low, 2);
+  const params = mesh.geometry.attributes.spokeParams;
+  const front = new Matrix4().makeRotationY(0.08).setPosition(0, wheelRadius, -0.51);
+  const rear = new Matrix4().makeTranslation(0, wheelRadius, 0.51);
+  assert.equal(params.meshPerAttribute, 2);
+  assert.equal(params.count * 2, mesh.instanceMatrix.count);
+  function frame(time, speed, carbon, bikes = 64) {
+    reset(time);
+    for (let i = 0; i < bikes; i++) {
+      const v = i === 5 ? speed : 12;
+      const type = i === 5 && carbon;
+      add(front, v, type);
+      add(rear, v, type);
+    }
+    finish();
+    assert.equal(mesh.count, 2 * bikes);
+    assert.equal(mesh.visible, bikes > 0);
+    if (bikes) {
+      assert.deepEqual(mesh.instanceMatrix.array.slice(0, 16), new Float32Array(front.elements));
+      assert.deepEqual(mesh.instanceMatrix.array.slice(16, 32), new Float32Array(rear.elements));
+    }
+    mesh.instanceMatrix.clearUpdateRanges();
+  }
+  frame(0, 10, true);
+  assert.deepEqual(params.updateRanges, [{ start: 0, count: 64 * 3 }]);
+  params.clearUpdateRanges();
+  const version = params.version;
+  frame(1 / 60, 15, true);
+  frame(2 / 60, 15, true, 0);
+  frame(3 / 60, 15, true);
+  assert.equal(params.version, version);
+  assert.equal(params.updateRanges.length, 0);
+  frame(4 / 60, 1, true);
+  assert.deepEqual(params.updateRanges, [{ start: 15, count: 3 }]);
+  assert.equal(params.getZ(5), Math.fround(spokeTravel(1, 1 / 60, 24)));
+  params.clearUpdateRanges();
+  frame(5 / 60, 1, false);
+  assert.deepEqual(params.updateRanges, [{ start: 15, count: 3 }]);
+  assert.equal(params.getX(5), Math.fround(low ? 0.317 : 0.282));
+  assert.equal(params.getY(5), 20);
+  assert.equal(params.getZ(5), Math.fround(spokeTravel(1, 1 / 60, 20)));
+}
 for (const id of [0, 8, 23, 175]) {
   const r = { id, watts: 0, v: 8, s: 8000, phase: 0, wheelAngle: 0 };
   let distance = 0;

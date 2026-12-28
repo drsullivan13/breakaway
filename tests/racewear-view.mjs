@@ -10,7 +10,7 @@ const result = await build({
     contents:
       readFileSync("view.js", "utf8") +
       `
-import { jersey } from "../assets.js";
+import { jersey } from "./assets.js";
 jersey(geo,false);
 sleeves(geo,false);
 for(const item of [materials.jersey,materials.sleeve])fabricFinish(item,climate);

@@ -7,9 +7,9 @@ const result = await build({
     resolveDir: process.cwd(),
     contents: `
 import * as T from "three";
-import {buildBike} from "../player-bike.js";
-import {frameFinish} from "../frame-finish.js";
-import {spokeLayer} from "../wheel-spokes.js";
+import {buildBike} from "./player-bike.js";
+import {frameFinish} from "./frame-finish.js";
+import {spokeLayer} from "./wheel-spokes.js";
 export async function demo(low,side){
  const gfx=new T.WebGLRenderer({antialias:true});
  gfx.setSize(1200,660);
@@ -25,7 +25,7 @@ export async function demo(low,side){
  const light=new T.DirectionalLight(0xffeccc,2.7);
  light.position.set(-2,5,1);
  scene.add(light,new T.HemisphereLight(0xffffff,0xaaa799,1.6));
- const spokes=spokeLayer(low);
+ const spokes=spokeLayer(low,2);
  function part(id,y,z,color=0xffffff){
   const mesh=new T.InstancedMesh(g[id],m[id],1);
   const mat=new T.Matrix4().makeTranslation(0,y,z);

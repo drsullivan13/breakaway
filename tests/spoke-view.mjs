@@ -8,8 +8,8 @@ const bundle = await build({
     resolveDir: process.cwd(),
     contents: `
 import * as T from "three";
-import {buildBike} from "../player-bike.js";
-import {spokeLayer} from "../wheel-spokes.js";
+import {buildBike} from "./player-bike.js";
+import {spokeLayer} from "./wheel-spokes.js";
 const renderer=new T.WebGLRenderer({antialias:true});
 renderer.setSize(960,320);
 const scene=new T.Scene();
