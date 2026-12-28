@@ -7,23 +7,34 @@ import * as T from "three";
 export function slates() {
   const n = 256,
     pixels = new Uint8Array(n * n * 4);
-  for (let y = 0; y < n; y++)
-    for (let x = 0; x < n; x++) {
-      const row = y >> 4,
-        j = (x + 16 * (row % 2)) % 256;
-      const stone = (j >> 5) + 8 * row;
-      const patina =
-        16 * Math.sin(stone * 92.1) + 8 * Math.cos(x * 13 + y * 31);
-      const v = Math.round(
-        (217 + patina) *
-          (j % 32 === 0
-            ? 0.68
-            : y % 16 < 2
-              ? 0.49
-              : 0.8 + (0.2 * (y % 16)) / 15),
-      );
-      pixels.set([v, v, v, 255], 4 * (n * y + x));
+  // Bake overlapping edges and mineral streaks into the mip chain once.
+  // A fixed seed keeps roof wear independent of the village layout.
+  let seed = 1729;
+  const noise = () =>
+    (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
+  const streaks = new Float32Array(n);
+  for (let x = 0; x < n; x++)
+    streaks[x] = 13 * Math.sin(x * Math.PI / 32) + 15 * noise();
+  for (let row = 0; row < 16; row++) {
+    for (let tile = 0; tile < 8; tile++) {
+      const value = 146 + 92 * noise();
+      const warm = noise() < 0.16;
+      for (let j = 0; j < 32; j++) {
+        const x = (tile * 32 + j + (row % 2) * 16) & 255;
+        const vein = streaks[x] + 17 * noise();
+        for (let i = 0; i < 16; i++) {
+          const k = 4 * ((row * 16 + i) * n + x);
+          const light = i === 0 ? 1.27 : i >= 13 ? 0.36 : 1.12 - i * 0.026;
+          const v = Math.min(255, (value + vein + 22 * noise()) * light *
+            (j < 2 ? 0.52 : 1));
+          pixels[k] = warm ? v : v * 0.91;
+          pixels[k + 1] = v * 0.96;
+          pixels[k + 2] = warm ? v * 0.82 : v;
+          pixels[k + 3] = 255;
+        }
+      }
     }
+  }
   const tex = new T.DataTexture(pixels, n, n);
   tex.wrapS = tex.wrapT = T.RepeatWrapping;
   tex.generateMipmaps = true;
@@ -42,7 +53,7 @@ const plain = [3, 0.012, 0.21, 0.158, 0.42];
 const bell = [3, 0.38, 0.63, 0.62, 0.91];
 const sidings = [0, 1, 2, 4, 5, 6, 7, 8];
 const palette = [0xf6ede2, 0xd9cdb9, 0xe0e3da, 0xf6e1cb, 0xd2dade];
-const slate = [0x474951, 0x343942, 0x535663, 0x404650, 0x655c55, 0x975039];
+const slate = [0x626978, 0x474e5a, 0x646979, 0x535c66, 0x766c63, 0x975039];
 
 function geometry() {
   const pos = [],
@@ -102,6 +113,29 @@ function tile([id, u, v, U, V]) {
     row = 2 - Math.floor(id / 3);
   return [(col + u) / 3, (row + v) / 3, (col + U) / 3, (row + V) / 3];
 }
+// Share the wall batch so glass stays visible through snow. Offsets
+// are measured along the slope, keeping the frames the same size.
+function skylights(panel, side, W, D, pitch, top) {
+  const count = W >= 7.5 ? 2 : 1;
+  const slope = 1 / Math.hypot(1, pitch);
+  for (let n = 0; n < count; n++) {
+    const centre = count === 1 ? 0 : (n ? 1 : -1) * W * 0.42;
+    function pane(half, height, lift, color, shade) {
+      const corner = (u, v) => {
+        const depth = D * 0.63 - v * slope;
+        return [centre + side * u, top - depth * pitch + lift, side * depth];
+      };
+      panel(
+        [corner(-half, -height), corner(half, -height),
+          corner(half, height), corner(-half, height)],
+        plain, shade, color,
+      );
+    }
+    pane(0.63, 0.81, 0.045, 0x302e2b, [1.8, 1.8, 0.7, 0.7]);
+    pane(0.51, 0.68, 0.075, 0xb8d4ed, [0.28, 0.38, 1.4, 1.1]);
+  }
+}
+
 export function village(...args) {
   for (const _ of buildVillage(...args)) {
     /* synchronous inspection */
@@ -461,6 +495,7 @@ export function* buildVillage(
         ],
         cover,
         [0, 0, width, run],
+        [0.69, 0.69, 1.22, 1.22],
       );
       panel(
         [
@@ -473,6 +508,14 @@ export function* buildVillage(
         null,
         0x473932,
       );
+    }
+    // Choose the slope visible on approach, including end-on houses.
+    if (!church && w >= 9 && d >= 6 && h >= 4 && b < 0.83) {
+      const approach = Math.max(0, s - 24);
+      const u = at(approach, 0) - x, v = at(approach, 1) - z;
+      const facing = u * sn + v * cs;
+      if (u * u + v * v < 46 * 46 && Math.abs(facing) > D + 5)
+        skylights(panel, Math.sign(facing), W, D, pitch, top);
     }
     // Bell towers and chimney stacks stay inside the surveyed rectangle.
     function stack(cx, cy, half, bottom, cap, spire) {

@@ -88,3 +88,28 @@ for (const soft of [true, false]) {
   assert(maxTriangles <= (soft ? 6600 : 8500), "village triangle budget");
   console.log({ soft, buildings, churches, segments, maxTriangles });
 }
+
+// An end-on house has a different visible slope depending on approach.
+// With a four-metre eave there is no chimney after the window panels.
+for (const soft of [true, false]) {
+  for (const sign of [-1, 1]) {
+    for (const width of [9, 16]) {
+      const batch = new T.Group();
+      const home = [100, 0, 0, 4, width, 6, 0, 0];
+      const route = (s, axis) => axis === 1 ? sign * (100 - s) : 0;
+      village(batch, [home], () => 0.5, () => 0, route, materials, soft);
+      assert.equal(batch.children.length, 2);
+      const p = batch.children[0].geometry.attributes.position;
+      const pitch = 0.7;
+      const ridge = 4 - 0.14 + 3 * pitch;
+      for (let i = p.count - (width === 9 ? 8 : 16); i < p.count; i++) {
+        const depth = sign * p.getZ(i);
+        assert(depth > 0 && depth < 3);
+        assert(Math.abs(p.getX(i)) < width / 2);
+        const lift = p.getY(i) - (ridge - depth * pitch);
+        const glass = (p.count - i - 1) % 8 < 4;
+        assert(Math.abs(lift - (glass ? 0.075 : 0.045)) < 1e-5);
+      }
+    }
+  }
+}
