@@ -1,9 +1,21 @@
-import { nearest, rockSelection, shadowRange } from "../visibility.js";
+import {
+  insertRider,
+  riderInRange,
+  rockSelection,
+  shadowRange,
+} from "../visibility.js";
 import * as T from "three";
 import assert from "node:assert/strict";
 
 for (const sense of [1, -1]) {
   const p = { s: 7000, id: 0 };
+  // In camera order, later wheels need no road pose or projection.
+  const ordered = [p];
+  for (let id = 1; id < 176; id++) {
+    const q = { id, s: p.s + id * sense };
+    assert.equal(riderInRange(ordered, q, p, sense), id < 64);
+    if (id < 64) insertRider(ordered, q, p, sense);
+  }
   const helper = { s: 7000 + 120 * sense, id: 1 };
   const lineup = Array.from({ length: 174 }, (_, i) => ({
     id: i + 2,
@@ -11,7 +23,10 @@ for (const sense of [1, -1]) {
   }));
   lineup.push(p);
   lineup.unshift(helper);
-  nearest(lineup, p, sense, helper);
+  const candidates = lineup.splice(1);
+  for (const rider of candidates)
+    if (riderInRange(lineup, rider, p, sense))
+      insertRider(lineup, rider, p, sense, helper);
   assert.equal(lineup[0], helper);
   assert.equal(lineup[1], p);
   assert.equal(lineup.length, 64);
@@ -31,14 +46,20 @@ for (const sense of [1, -1]) {
     const expected = [...rows]
       .sort((a, b) => priority(a) - priority(b) || sense * (a.s - b.s))
       .slice(0, 64);
+    const candidates = rows.splice(helper ? 1 : 0);
     const tracked = new Proxy(rows, {
       set(target, key, value) {
-        assert(key === "length" || Number(key) < 64, "Sorted a discarded rider");
+        assert(
+          key === "length" || Number(key) < 64,
+          "Sorted a discarded rider",
+        );
         target[key] = value;
         return true;
       },
     });
-    nearest(tracked, player, sense, helper);
+    for (const q of candidates)
+      if (riderInRange(tracked, q, player, sense))
+        insertRider(tracked, q, player, sense, helper);
     assert.deepEqual(rows, expected);
   }
 }

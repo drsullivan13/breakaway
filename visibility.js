@@ -25,26 +25,31 @@ export function shadowRange(mesh) {
   };
 }
 
-// Most frames arrive in camera order. Maintain only the drawable prefix
-// on overtakes and on the first frame of a checkpoint in bib order.
+// Keep a stable nearest-first list as riders pass the frustum test. An
+// exchange helper already holds slot zero. The player always gets a slot.
+// Once full, ties at the far end lose before sampling the road pose.
 const riderLimit = 64;
-export function nearest(list, player, sense, helper) {
+export function riderInRange(list, q, player, sense) {
+  return (
+    list.length < riderLimit ||
+    q === player ||
+    sense * (q.s - player.s) < sense * (list[riderLimit - 1].s - player.s)
+  );
+}
+
+export function insertRider(list, q, player, sense, helper) {
   const first = helper ? 1 : 0;
-  for (let i = first + 1; i < list.length; i++) {
-    const q = list[i];
-    const distance = q === player ? -Infinity : sense * (q.s - player.s);
-    let j = Math.min(i, riderLimit);
-    while (
-      j > first &&
-      list[j - 1] !== player &&
-      sense * (list[j - 1].s - player.s) > distance
-    ) {
-      if (j < riderLimit) list[j] = list[j - 1];
-      j--;
-    }
-    if (j < riderLimit && j !== i) list[j] = q;
+  const distance = q === player ? -Infinity : sense * (q.s - player.s);
+  let j = list.length;
+  while (
+    j > first &&
+    list[j - 1] !== player &&
+    sense * (list[j - 1].s - player.s) > distance
+  ) {
+    if (j < riderLimit) list[j] = list[j - 1];
+    j--;
   }
-  if (list.length > riderLimit) list.length = riderLimit;
+  if (j < riderLimit) list[j] = q;
 }
 
 // Roadside scans are static and their instance transforms are already in

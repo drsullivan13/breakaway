@@ -47,7 +47,7 @@ import {
   clearSlope,
   clearRock,
 } from "./hillside.js";
-import { nearest, rockSelection, shadowRange } from "./visibility.js";
+import { insertRider, riderInRange, rockSelection, shadowRange } from "./visibility.js";
 import { reflections } from "./render/riders/rider-reflection.js";
 import { riderShadows } from "./render/riders/rider-shadow.js";
 import { passing, animate } from "./placards.js";
@@ -2407,7 +2407,8 @@ export async function create(mode = "auto", initial = 0, progress) {
         gap >= (rear ? -0.25 : trackSide ? -10 : -1.35) &&
         gap < (rear ? 155 : 170) &&
         r.s >= (rear ? -29 : 0) &&
-        (!r.finish || r === p)
+        (!r.finish || r === p) &&
+        riderInRange(visibleRiders, r, p, sense)
       ) {
         const slot = r.id * 4;
         if (r !== p) {
@@ -2440,12 +2441,9 @@ export async function create(mode = "auto", initial = 0, progress) {
             projectionView,
             cam.projectionMatrix,
           );
-        if (r.id === targetId) marked = r;
-        visibleRiders.push(r);
+        insertRider(visibleRiders, r, p, sense, exchange?.helper);
       }
     }
-    nearest(visibleRiders, p, sense, exchange?.helper);
-    if (marked && !visibleRiders.includes(marked)) marked = null;
     const cameraSide = rear ? -checkSide : trackSide || (race.camera === "shoulder" ? 1 : 0);
     const selected = selectDetail(
       visibleRiders,
@@ -2468,6 +2466,7 @@ export async function create(mode = "auto", initial = 0, progress) {
     bikes.mirror?.reset(cam);
     if (shadows) shadows.batch.reset(px, poses[playerSlot + 1], pz);
     for (const r of visibleRiders) {
+      if (r.id === targetId && r !== exchange?.helper) marked = r;
       bikes.inSun = lightHits[r.id];
       const cast = shadows && Math.abs(r.s - s) < 16 ? shadows.batch : null;
       rider(bikes, r, race, legs, arms, exchange, selected[r.id], cast, playerCurve, poses);

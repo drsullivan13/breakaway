@@ -111,6 +111,29 @@ if (fit) {
   bike.updateMatrix();
   assert(bike.matrix.equals(previous));
 
+  // Both tyres and every pitch iteration use the same streamed section.
+  // A steep plane takes two iterations but should update Three only once.
+  let reads = 0, samples = 0, writes = 0;
+  const probe = new Object3D();
+  probe.rotation._onChange(() => writes++);
+  const plane = {
+    roadY(row, x, z) {
+      samples++;
+      return 10 - 0.16 * z;
+    },
+  };
+  fit(probe, 320, {
+    get(section) {
+      assert.equal(section, 2);
+      reads++;
+      return plane;
+    },
+  });
+  assert.equal(reads, 1);
+  assert.equal(samples, 4);
+  assert.equal(writes, 1);
+  assert(Math.abs(probe.rotation.x - Math.atan(0.16)) < 1e-12);
+
   const { spray } = await import("../effects.js");
   let points;
   const mist = spray({
