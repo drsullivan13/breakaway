@@ -12,6 +12,8 @@ const swatches = [
 const mesh = new InstancedMesh(undefined, undefined, swatches.length);
 const reference = new InstancedMesh(undefined, undefined, swatches.length);
 const trim = new InstancedBufferAttribute(new Float32Array(swatches.length * 3), 3);
+// Each rider has one helmet and two consecutive thigh instances.
+const pairs = new InstancedBufferAttribute(new Float32Array(trim.array.length), 3, false, 2);
 function frame(colors, changed) {
   const oldColor = mesh.instanceColor?.version;
   const oldTrim = trim.version;
@@ -19,12 +21,16 @@ function frame(colors, changed) {
     assert.equal(riderColor(hex), riderColor(hex));
     setRiderColor(mesh, index, hex);
     setTrim(trim, index, hex);
+    setTrim(pairs, index * 2, hex);
+    setTrim(pairs, index * 2 + 1, hex);
     reference.setColorAt(index, new Color(hex));
   }
   assert.equal(mesh.instanceColor.version !== oldColor, changed);
   assert.equal(trim.version !== oldTrim, changed);
   assert.deepEqual(trim.array, reference.instanceColor.array);
-  for (const attr of [mesh.instanceColor, trim]) {
+  assert.deepEqual(pairs.array, trim.array);
+  assert.equal(pairs.version, trim.version);
+  for (const attr of [mesh.instanceColor, trim, pairs]) {
     assert.equal(attr.updateRanges.length, Number(changed));
     if (changed && oldColor !== undefined)
       assert.deepEqual(attr.updateRanges[0], { start: 0, count: 6 });

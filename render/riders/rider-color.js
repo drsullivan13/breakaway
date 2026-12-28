@@ -32,6 +32,11 @@ export function setRiderColor(mesh, index, hex) {
 }
 
 export function setTrim(attribute, index, hex) {
+  // Thigh instances arrive in consecutive left/right pairs.
+  if (attribute.meshPerAttribute === 2) {
+    if (index & 1) return;
+    index >>= 1;
+  }
   const rgb = riderColor(hex);
   if (sameColor(attribute.array, index, rgb)) return;
   attribute.setXYZ(index, rgb.r, rgb.g, rgb.b);

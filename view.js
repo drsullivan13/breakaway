@@ -276,7 +276,7 @@ class Batch extends T.Group {
     }
     m.setMatrixAt(m.count, world);
     const { trim, bib, tile } = m.geometry.attributes;
-    if (trim) setTrim(trim, m.count, this.helmetTrim);
+    if (trim) setTrim(trim, m.count, this.trim);
     if (bib) setKitIndex(bib, m.count, this.riderId);
     if (tile) setKitIndex(tile, m.count, c);
     const tint = tile ? white : c;
@@ -568,6 +568,7 @@ function rider(batch, r, race, legs, arms, exchange, detailed, cast, turn, poses
     counter,
   );
   if (features & backNumber) batch.addPart("number", r.id, jersey);
+  batch.trim = c;
   for (let side of [-1, 1]) {
     const leg = pedalStroke(
       t,
@@ -590,14 +591,6 @@ function rider(batch, r, race, legs, arms, exchange, detailed, cast, turn, poses
     else {
       rod(skin, hip, knee, 1, "bunchThigh");
       rod(skin, knee, ankle, 1, "bunchCalf");
-      if (!distant)
-        rod(
-          c,
-          jointA.lerpVectors(hip, knee, 0.59),
-          jointB.lerpVectors(hip, knee, 0.65),
-          1,
-          "cuff",
-        );
     }
     if (distant)
       shape(
@@ -740,7 +733,7 @@ function rider(batch, r, race, legs, arms, exchange, detailed, cast, turn, poses
   const hy = sy + 0.081,
     hz = sz - 0.122;
   const helmet = r.team % 5 === 2 ? white : r.team % 5 === 4 ? bike : c;
-  batch.helmetTrim = helmet === teams[r.team][2] ? c : teams[r.team][2];
+  batch.trim = helmet === teams[r.team][2] ? c : teams[r.team][2];
   if (distant) {
     shape(
       "distantBall",

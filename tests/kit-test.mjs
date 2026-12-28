@@ -2,6 +2,8 @@ import { launchBrowser } from "./browser.mjs";
 import fs from "node:fs";
 import assert from "node:assert/strict";
 import { fabricNormals } from "../render/riders/tailoring.js";
+import { bunchLimbs } from "../bunch.js";
+import { riderLimit } from "../visibility.js";
 import { equipment } from "../render/bikes/equipment.js";
 const map = fabricNormals();
 assert.equal(map.image.data.length, 512 * 256 * 4);
@@ -16,6 +18,25 @@ assert(raised > 1000);
 const wheelIndices = {};
 for (const low of [true, false]) {
   const g = {};
+  bunchLimbs(g, {}, low);
+  const thigh = g.bunchThigh;
+  const { color, position, trim } = thigh.attributes;
+  const sides = low ? 5 : 6;
+  assert.equal(trim.count, riderLimit);
+  assert.equal(trim.meshPerAttribute, 2);
+  assert.equal(thigh.index.count, sides * 6 * 6);
+  let bands = 0;
+  for (let i = 0; i < thigh.index.count; i += 3) {
+    const indices = thigh.index.array.subarray(i, i + 3);
+    const stripe = indices.filter((k) => color.getX(k) < 0);
+    if (!stripe.length) continue;
+    assert.equal(stripe.length, 3, "Team colour bled onto skin or shorts");
+    const heights = Array.from(stripe, (k) => position.getY(k) + 0.5);
+    assert(Math.abs(Math.min(...heights) - 0.59) < 1e-6);
+    assert(Math.abs(Math.max(...heights) - 0.65) < 1e-6);
+    bands++;
+  }
+  assert.equal(bands, 2 * sides);
   equipment(g, {}, low);
   for (const part of Object.values(g)) {
     assert(part.attributes.position.array.every(Number.isFinite));
