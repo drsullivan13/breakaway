@@ -1,6 +1,6 @@
 import { helperSide, raceNotice } from "./team-support.js";
 import { bib } from "./teams.js";
-import { orderField } from "./field-order.js";
+import { orderField, riderWindow } from "./field-order.js";
 import { roadProfiles, tracks, spacing } from "./road-profiles.js";
 import { loadStage } from "./stage-route.js";
 import {
@@ -426,6 +426,7 @@ export function race(saved, start = "rolling") {
   state.teammates = byId.filter((q) => q !== p && !q.team);
   let tapDirection = 0,
     tapRemaining = 0;
+  const nearby = {};
   function bridgeTarget(riders = group) {
     if (state.bridgeId !== null) return byId[state.bridgeId];
     if (
@@ -441,11 +442,18 @@ export function race(saved, start = "rolling") {
     )
       return null;
     let threat = null,
-      nearest = null;
-    for (const q of riders) {
+      nearest = null,
+      nearestGap = Infinity;
+    riderWindow(state, riders, 1.95, 42, nearby);
+    for (let i = nearby.first; i < riders.length; i++) {
+      const q = riders[i];
+      if (q.previous < nearby.back) break;
       const gap = q.s - p.s;
       if (q.finish || gap < 1.95 || gap > 42) continue;
-      if (!nearest || gap < nearest.s - p.s) nearest = q;
+      if (gap < nearestGap) {
+        nearestGap = gap;
+        nearest = q;
+      }
       if (
         q.attacking &&
         (q.id !== state.followId || gap > 6) &&
@@ -455,7 +463,7 @@ export function race(saved, start = "rolling") {
       )
         threat = q;
     }
-    return threat || (nearest && nearest.s - p.s >= 10 ? nearest : null);
+    return threat || (nearestGap >= 10 ? nearest : null);
   }
   function releaseBridge(message) {
     state.bridgeId = null;
@@ -477,7 +485,10 @@ export function race(saved, start = "rolling") {
     const offset = slope ? wake(2.7, slope) : 0;
     let best = Infinity,
       pick = null;
-    for (const q of riders) {
+    riderWindow(state, riders, guide ? -2.05 : 2, 13, nearby);
+    for (let i = nearby.first; i < riders.length; i++) {
+      const q = riders[i];
+      if (q.previous < nearby.back) break;
       if (q === p || q.finish) continue;
       const gap = q.s - p.s;
       const eligible =
@@ -547,7 +558,10 @@ export function race(saved, start = "rolling") {
     else if (left >= right) guide.status = "No room";
     else {
       if (following) {
-        for (const other of riders)
+        riderWindow(state, riders, -2.05, 2.05, nearby);
+        for (let i = nearby.first; i < riders.length; i++) {
+          const other = riders[i];
+          if (other.previous < nearby.back) break;
           if (
             other !== p &&
             other !== q &&
@@ -555,6 +569,7 @@ export function race(saved, start = "rolling") {
             Math.abs(other.s - p.s) < 2.05
           )
             avoidWheel(guide, other);
+        }
       }
       guide.low = Math.max(left, guide.low);
       guide.high = Math.min(right, guide.high);

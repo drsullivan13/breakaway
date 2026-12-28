@@ -55,6 +55,20 @@ export function firstAtOrBehind(group, front) {
   return lo;
 }
 
+// Signed gaps from the player, in metres. Search the sorted start-of-step
+// stations, then check actual gaps in the caller. The fastest advance
+// bounds a wheel entering from behind. Saved grids have no ordering yet.
+export function riderWindow(race, riders, minGap, maxGap, out) {
+  const { p, maxAdvance } = race;
+  if (maxAdvance == null) {
+    out.first = 0;
+    out.back = -Infinity;
+  } else {
+    out.first = firstAtOrBehind(riders, p.s + maxGap + 0.001);
+    out.back = p.s + minGap - maxAdvance - 0.001;
+  }
+}
+
 // The map extends 260 m ahead and 65 m behind. Rear view needs 155 m.
 // Previous stations stay sorted through overtakes. Include the longest
 // advance so even a rider passing the near boundary is still considered.

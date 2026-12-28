@@ -9,6 +9,7 @@ Run commands from the project root after `npm ci`. Node 22.12 or newer is recomm
 | `npm test` | Full stage with a rolling start |
 | `npm test -- --grid` | Full stage from the standing grid |
 | `npm run bench` | Four simulation scenarios, checkpoint digests and peak process memory |
+| `node tests/wheel-range-test.mjs` | Count rider lookups for bridge targets, drafting, traffic clearance and rear-view chasers. Check riders entering the search area during overtakes. |
 | `node tests/field-order-test.mjs` | Compare incremental rider ordering with stable sorting through passes, tied finishes, reversed fields and 600 race ticks. Check practice formations and count full sorts. Verify the shared list of nearby riders against a full scan through passes and rear-view changes. |
 | `node tests/classification-test.mjs` | Compare each batch of new finishers with a full classification, including replayed rows and ties |
 | `node tests/finish-test.mjs` | Verify worker results, CSV, team filtering and restart with route and physics downloads blocked after loading. Set `FALLBACK=1` to test without the worker. |
@@ -50,6 +51,8 @@ With the server running, use `node tests/perf.mjs` to measure the opening grid i
 Run `node tests/visibility-test.mjs` to compare the closest 64 riders with a stable full sort in both camera directions. Rider selection uses O(1) extra space and at most 64 shifts per input rider. The scenery test checks matrix and colour uploads across camera changes, including frames where WebGL skips an upload. It fails if instance selection creates temporary subarray views.
 
 Run `node tests/section-visibility-test.mjs` to check draw and shadow thresholds, including rear views and the opening panorama. It rejects repeat scans of a loaded section and redundant writes to unchanged static instances. Each section indexes its meshes once in O(m) time and at most O(m) additional references for m children. Static range checks take O(1) per section on steady frames and O(k) to update a group of k meshes when a threshold changes. Crowd, vegetation and rock culling still run each frame. Use `node tests/stream-test.mjs` with the server running to exercise section changes, weather and portrait resizing in WebGL.
+
+Once physics has established road order, the wheel and chase searches use a binary search on the previous stations followed by a scan of nearby riders. Each query takes O(log n + k) time and O(1) extra space, where k includes riders who could have entered the search area during the last step. A tightly packed field can still require a linear scan. Before the first step, a saved ride can be unordered and the searches check everyone.
 
 ## Comparing changes to race.js
 

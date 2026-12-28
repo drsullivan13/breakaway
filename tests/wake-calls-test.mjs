@@ -96,14 +96,18 @@ for (const reverse of [false, true]) {
   Object.assign(best, { s: r.p.s + 3, x: 0 });
   if (reverse) r.group.reverse();
   const air = airflow(r.p.s, r.p.v, 0);
-  let passes = 0;
-  r.group[Symbol.iterator] = function () {
-    passes++;
-    return Array.prototype.values.call(this);
-  };
+  // Unsorted first draw. The two candidates and the player must each
+  // be read once, including clearance for a displaced best wheel.
+  const visits = r.group.map(() => 0);
+  const riders = new Proxy(r.group, {
+    get(target, key) {
+      if (typeof key === "string" && /^\d+$/.test(key)) visits[key]++;
+      return target[key];
+    },
+  });
   widths = profiles = 0;
-  const guide = r.draftGuide(air);
-  assert.equal(passes, 1);
+  const guide = r.draftGuide(air, riders);
+  assert.deepEqual(visits, [1, 1, 1]);
   assert.equal(widths, 1);
   assert.equal(profiles, 0);
   assert.equal(guide.id, best.id);

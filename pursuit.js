@@ -1,3 +1,4 @@
+import { riderWindow } from "./field-order.js";
 import { bib } from "./teams.js";
 // Track one wheel across changes of bunch order. A brief surge or a
 // paused frame should not be mistaken for a rider losing contact.
@@ -65,6 +66,7 @@ export function pursuitTracker() {
     caughtUntil = 0;
   const cue = {};
   const rear = {};
+  const nearby = {};
   const warning = gapWarning();
   return function track(r, target, riders = r.group) {
     const gapCue = warning(r, target);
@@ -72,7 +74,10 @@ export function pursuitTracker() {
       if (r.p.finish) return null;
       let rival = null,
         gap = 36;
-      for (const q of riders) {
+      riderWindow(r, riders, -gap, -1.5, nearby);
+      for (let i = nearby.first; i < riders.length; i++) {
+        const q = riders[i];
+        if (q.previous < nearby.back) break;
         if (
           !q.chasing ||
           q.markId !== r.p.id ||

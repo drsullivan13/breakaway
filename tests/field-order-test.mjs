@@ -129,9 +129,14 @@ for (let frame = 0; frame < 80; frame++) {
     return gap <= 260 && gap >= (spread.rear ? -155 : -65);
   };
   assert.deepEqual(riders.filter(inRange), group.filter(inRange));
-  assert.equal(spread.bridgeTarget(riders), spread.bridgeTarget());
   const air = airflow(p.s, p.v, spread.wind);
-  assert.deepEqual(spread.draftGuide(air, riders), spread.draftGuide(air));
+  const advance = spread.maxAdvance;
+  spread.maxAdvance = null;
+  const target = spread.bridgeTarget();
+  const guide = spread.draftGuide(air);
+  spread.maxAdvance = advance;
+  assert.equal(spread.bridgeTarget(riders), target);
+  assert.deepEqual(spread.draftGuide(air, riders), guide);
 }
 const dense = race();
 dense.tick(0.1);
