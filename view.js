@@ -700,12 +700,13 @@ function rider(batch, r, race, legs, arms, exchange, detailed, cast, playerCurve
       const drop = tops
         ? 0
         : clamp((0.958 - hand.y) / 0.117, 0, 1) * (1 - holding);
+      const palm = pose?.drink ? 0 : holding;
       const glovePitch = -0.32 * drop - 0.28 * top,
-        gloveYaw = side * (0.2 * holding + 0.24 * top),
-        gloveRoll = side * (0.18 * drop + 1.14 * holding);
+        gloveYaw = side * (0.2 * palm + 0.24 * top),
+        gloveRoll = side * (0.18 * drop + 1.14 * palm);
       const gloveAngles =
-        side === 1 && reach && !pose?.drink
-          ? feedingGlove(hand, elbow, reach, glovePitch, gloveYaw, gloveRoll)
+        side === 1 && reach
+          ? feedingGlove(hand, elbow, reach, glovePitch, gloveYaw, gloveRoll, pose.drink)
           : null;
       shape(
         side === 1 ? "rightGlove" : "leftGlove",

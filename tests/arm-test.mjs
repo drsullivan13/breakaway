@@ -61,26 +61,22 @@ for (const [drink, slot] of [
           minimum = Math.min(minimum, d);
           if (last) swing = Math.max(swing, last.distanceTo(elbow));
           last = elbow;
-          if (!drink) {
-            const rotation = new Quaternion().setFromEuler(
-              feedingGlove(
-                hand,
-                elbow,
-                pose.reach,
-                0,
-                0.2 * pose.reach,
-                1.14 * pose.reach,
-              ),
+          const palm = drink ? 0 : pose.reach;
+          const drop = Math.min(1, Math.max(0, (0.958 - hand.y) / 0.117)) * (1 - pose.reach);
+          const rotation = new Quaternion().setFromEuler(
+            feedingGlove(hand, elbow, pose.reach, -0.32 * drop, 0.2 * palm,
+              0.18 * drop + 1.14 * palm, drink),
+          );
+          if (pose.reach === 1) {
+            assert(
+              new V(0, 0, 1)
+                .applyQuaternion(rotation)
+                .distanceTo(elbow.clone().sub(hand).normalize()) < 1e-6,
             );
-            if (pose.reach === 1)
-              assert(
-                new V(0, 0, 1)
-                  .applyQuaternion(rotation)
-                  .distanceTo(elbow.clone().sub(hand).normalize()) < 1e-6,
-              );
-            if (lastRotation) assert(rotation.angleTo(lastRotation) < 0.14);
-            lastRotation = rotation;
+            if (drink) assert(new V(0, 1, 0).applyQuaternion(rotation).x > 0.55);
           }
+          if (lastRotation) assert(rotation.angleTo(lastRotation) < 0.14);
+          lastRotation = rotation;
           if (pose.drink) assert.equal(objects.length, slot + 1);
           if (i >= 470 && i <= 530) {
             const item = objects.at(-1);

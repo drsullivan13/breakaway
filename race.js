@@ -1364,6 +1364,9 @@ export function race(saved, start = "rolling") {
     if (p.feed) {
       p.feed.elapsed += dt;
       if (p.feed.elapsed >= p.feed.duration) {
+        // Uptake already includes the fractional step past the queue
+        // boundary. Keep the next reach on that same clock.
+        if (p.nextFeed) p.nextFeed.elapsed = p.feed.elapsed - p.feed.duration;
         p.feed = p.nextFeed ?? null;
         p.nextFeed = null;
       }

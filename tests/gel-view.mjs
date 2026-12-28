@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 mkdirSync("../scratch", { recursive: true });
 // Inspection camera. Use the race renderer and keep the shipping camera untouched.
 const field = process.argv.includes("--field");
+const drink = process.argv.includes("--drink");
 const source = readFileSync("view.js", "utf8").replace(
   "    cam.updateMatrixWorld();",
   `
@@ -40,7 +41,7 @@ try {
   await page.goto("http://localhost:3000");
   const mode = process.argv[2] || "high";
   await page.evaluate(
-    async ({ mode, field }) => {
+    async ({ mode, field, drink }) => {
       const { create } = await import("../engine.js"),
         { race } = await import("../race.js");
       const draw = await create(mode, 16632);
@@ -66,8 +67,8 @@ try {
       r.p.x = field ? -1.22 : 0;
       r.p.phase = 1.37;
       r.p.v = 7;
-      r.food = 0.4;
-      if (!field) r.action("KeyF");
+      r.water = r.food = 0.4;
+      if (!field) r.action(drink ? "KeyD" : "KeyF");
       window.shot = (u) => {
         r.inspection = u > 0.16 && u < 0.8;
         const f = field ? rival.feed : r.p.feed;
@@ -76,14 +77,14 @@ try {
       };
       window.shot(0);
     },
-    { mode, field },
+    { mode, field, drink },
   );
   await page.waitForLoadState("networkidle");
   for (const u of [0, 0.18, 0.28, 0.5, 0.73, 0.95]) {
     await page.evaluate((x) => window.shot(x), u);
     await page.screenshot({
       path:
-        (field ? "../scratch/field-drink-" : "../scratch/gel-") +
+        (field ? "../scratch/field-drink-" : drink ? "../scratch/drink-" : "../scratch/gel-") +
         mode +
         "-" +
         u +

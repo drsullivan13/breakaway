@@ -31,12 +31,20 @@ export function feedPose(player) {
     Math.min(smooth(u, 0.0, 0.16), 1 - smooth(u, 0.2, 0.37)) +
     Math.min(smooth(u, 0.63, 0.8), 1 - smooth(u, 0.84, 1));
   const lean = motion.drink ? down * (motion.slot ? 1.47 : 1.69) : 0;
-  return { u, reach, sip, down, lean, drink: motion.drink, slot: motion.slot };
+  return {
+    u, reach, sip, down, lean, drink: motion.drink, slot: motion.slot,
+    queuedBottle: player.nextFeed?.drink === true,
+  };
 }
 export const cages = [
   [0, 0.61, 0.042, 0.229],
   [0, 0.558, -0.128, -0.85],
 ];
+// Each wrist is solved synchronously. Reuse the control points across
+// riders and frames, including the return journey to the cage.
+const pickupPoint = new Vector3(), mouthPoint = new Vector3(),
+  via = new Vector3(), packet = new Vector3();
+const pocket = [0.119, 1.22, 0.17, 0];
 export function feedHand(
   hand,
   pose,
@@ -51,30 +59,31 @@ export function feedHand(
 ) {
   const bottle = (x, y, z, angle) =>
     shape("bidon", 0xffffff, x, y, z, 1, 1, 1, angle);
-  for (let k = 0; k < 2; k++) {
-    if (k < bottles) bottle(...cages[k]);
-  }
+  // Inventory reserves both items up front. The queued bottle stays
+  // in its own cage until the current action has finished.
+  const packed = bottles + Number(!!pose?.queuedBottle);
+  for (let k = 0; k < packed; k++) bottle(...cages[k]);
   if (!pose) return;
   const { u, drink, reach, sip, slot } = pose;
   const travel = Math.min(smooth(u, 0.18, 0.44), 1 - smooth(u, 0.56, 0.82));
   const empty = smooth(u, 0.54, 0.72);
   const pull = smooth(travel, 0, 0.32);
   const anchor = !drink && body ? gelAnchor(body, slot, pull) : null;
-  const [x, y, z, angle] = drink ? cages[slot] : [0.119, 1.22, 0.17, 0];
+  const [x, y, z, angle] = drink ? cages[slot] : pocket;
   // Follow the neck of the bottle out of its cage. The grip slides
   // towards the middle as the bottle tips up to the rider's lips.
   const tilt = angle + (1.18 - angle) * travel + 0.71 * sip;
   const neck = 0.065,
     grasp = neck * (1 - travel);
   const start = drink
-    ? new Vector3(
+    ? pickupPoint.set(
         x + 0.036,
         y + neck * Math.cos(angle),
         z + neck * Math.sin(angle),
       )
     : anchor
-      ? new Vector3(anchor.x + 0.012, anchor.y - 0.018, anchor.z)
-      : new Vector3(x, y, z);
+      ? pickupPoint.set(anchor.x + 0.012, anchor.y - 0.018, anchor.z)
+      : pickupPoint.set(x, y, z);
   const head = headPitch + 0.15 * sip;
   // Match the head mesh's XYZ rotation, including its small lateral sway.
   const lipX = headX + 0.075 * Math.sin(headRoll);
@@ -84,12 +93,12 @@ export function feedHand(
   const pinchX = 0.012 + 0.012 * travel,
     pinchY = 0.018 + 0.014 * travel;
   const end = drink
-    ? new Vector3(
+    ? mouthPoint.set(
         lipX + 0.036,
         lipY - 0.105 * Math.cos(tilt),
         lipZ - 0.105 * Math.sin(tilt),
       )
-    : new Vector3(
+    : mouthPoint.set(
         lipX + pinchX,
         lipY - pinchY - 0.054 * Math.cos(1.42),
         lipZ - 0.054 * Math.sin(1.42),
@@ -100,7 +109,7 @@ export function feedHand(
   const approach = start
     .multiplyScalar(a * a * a)
     .addScaledVector(
-      new Vector3(
+      via.set(
         drink ? 0.33 : 0.39,
         drink ? 0.86 : 1.01,
         drink ? -0.17 : 0.08,
@@ -108,7 +117,7 @@ export function feedHand(
       3 * a * a * travel,
     )
     .addScaledVector(
-      new Vector3(0.32, 1.04, sz - 0.43),
+      via.set(0.32, 1.04, sz - 0.43),
       3 * a * travel * travel,
     )
     .addScaledVector(end, travel ** 3);
@@ -127,7 +136,7 @@ export function feedHand(
       );
   } else if (anchor && u < 0.82) {
     const center =
-      u < 0.18 ? anchor : new Vector3(hand.x - pinchX, hand.y + pinchY, hand.z);
+      u < 0.18 ? anchor : packet.set(hand.x - pinchX, hand.y + pinchY, hand.z);
     const stow = 1 - smooth(u, 0.757, 0.82);
     showGel(shape, center, travel, empty, gelLength(slot, pull) * stow);
   }
@@ -139,8 +148,20 @@ const cuffAxis = new Vector3(0, 0, 1),
 const held = new Quaternion(),
   gripFrame = new Quaternion(),
   angles = new Euler();
-export function feedingGlove(hand, elbow, reach, pitch, yaw, roll) {
+export function feedingGlove(hand, elbow, reach, pitch, yaw, roll, drink = false) {
   forearm.subVectors(elbow, hand).normalize();
+  if (drink) {
+    // Curl the fingers toward the bottle on the inside of the wrist.
+    // The local +Z cuff follows the forearm and +Y faces outwards.
+    // Blend flexion and inward roll independently. A shortest-arc
+    // quaternion blend can reverse the wrist halfway to the rear cage.
+    const rest = 1 - reach;
+    return angles.set(
+      pitch * rest + reach * Math.atan2(-forearm.y, forearm.z),
+      yaw * rest + reach * Math.asin(Math.max(-1, Math.min(1, forearm.x))),
+      roll * rest - reach * Math.PI / 2,
+    );
+  }
   held.setFromUnitVectors(cuffAxis, forearm);
   gripFrame.setFromEuler(angles.set(pitch, yaw, roll)).slerp(held, reach);
   return angles.setFromQuaternion(gripFrame);
