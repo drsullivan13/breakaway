@@ -1269,7 +1269,8 @@ export function race(saved, start = "rolling") {
       const rolling = state.weather
         ? rollingResistance(state.weather, r.x)
         : 0.004;
-      const density = 1.225 * Math.exp(-at(r.s) / 9000);
+      const altitude = at(r.s);
+      const density = 1.225 * Math.exp(-altitude / 9000);
       const airState = state.wind
         ? airflow(r.s, v, state.wind, windSample, r.crossSpeed)
         : null;
@@ -1357,11 +1358,15 @@ export function race(saved, start = "rolling") {
       // break keeps riding at race pace after the initial acceleration.
       const easing = r.s < 15000 ? 4.27 : r.s < 48500 ? 4.39 : 5;
       const tempo = r.launched ? r.strength : Math.min(r.strength, easing);
-      let watts =
-        (tempo +
-          0.22 * Math.sin(state.time * 0.017 + r.id) +
-          0.12 * Math.sin(r.s / 400 + r.id)) *
-        r.mass;
+      // Manual effort and steep descents each set their own power below.
+      const descending = !me && g < -0.035;
+      let watts = 0;
+      if (!me && !descending)
+        watts =
+          (tempo +
+            0.22 * Math.sin(state.time * 0.017 + r.id) +
+            0.12 * Math.sin(r.s / 400 + r.id)) *
+          r.mass;
       if (r.team && g >= -0.01) {
         // Commit to the same rival for a few seconds through a brief
         // obstruction. Only the team's pilot or an isolated leader reacts.
@@ -1583,7 +1588,7 @@ export function race(saved, start = "rolling") {
         );
       }
       if (!me) watts = Math.min(watts, 348 + Math.min(1, r.reserve * 10) * 320);
-      if (!me && g < -0.035) {
+      if (descending) {
         watts = v > 16 ? 0 : 175;
         // On a descent use soft braking to keep a safe interval. Pedal
         // through the exit if the rider ahead is opening a gap.
@@ -1604,6 +1609,7 @@ export function race(saved, start = "rolling") {
           }
         }
       }
+      let factor = 1;
       let held = dt;
       if (me) {
         // Give even a one-frame tap enough time to start a line change on
@@ -1683,7 +1689,8 @@ export function race(saved, start = "rolling") {
             );
           }
         }
-        watts *= nutritionFactor(state);
+        factor = nutritionFactor(state);
+        watts *= factor;
         if (dragging || state.steer || state.brake) state.followId = null;
         if (state.followId !== null) {
           const q = byId[state.followId];
@@ -2186,7 +2193,10 @@ export function race(saved, start = "rolling") {
         watts = launchPower(r, state.time, watts);
       if (r.kickAt != null && !r.chasing && watts > 450 && !blocking)
         r.attacking = true;
-      if (!me) watts *= nutritionFactor(r.stores);
+      if (!me && watts) {
+        factor = nutritionFactor(r.stores);
+        watts *= factor;
+      }
       r.tuck = me ? state.tuck : g < -0.025;
       entrySpeed[r.id] = v;
       let pressure = 0;
@@ -2306,7 +2316,7 @@ export function race(saved, start = "rolling") {
           stats.splits.push({ km: marker / 20, time: crossing });
       }
       if (me) {
-        consume(state, watts, dt);
+        consume(state, watts, dt, factor);
         stats.work += watts * dt;
         // Equivalent crank power against the displaced air at this
         // speed. Gravity and tyre losses are unchanged by the group.
@@ -2316,9 +2326,9 @@ export function race(saved, start = "rolling") {
         stats.draftWork += r.draftWatts * dt;
         if (draft > 0.1) stats.sheltered += dt;
         stats.topSpeed = Math.max(stats.topSpeed, r.v);
-        stats.climbing += Math.max(0, at(r.s) - at(r.previous));
+        stats.climbing += Math.max(0, at(r.s) - altitude);
       } else {
-        fieldConsumption(r, dt);
+        fieldConsumption(r, dt, factor);
         if (state.time >= r.stores.check)
           fieldFeed(
             r,

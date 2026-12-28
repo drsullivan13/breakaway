@@ -10,8 +10,6 @@ const foodUptake = 0.45 / 360;
 export const availableWater = (r) =>
   Math.max(0, r.water - (r.pendingWater || 0));
 export const availableFood = (r) => Math.max(0, r.food - (r.pendingFood || 0));
-const limited = (r) =>
-  availableFood(r) < threshold || availableWater(r) < threshold;
 
 export function intake(r, motion, amount, queueTime = 0) {
   const drink = motion.drink;
@@ -28,12 +26,12 @@ export function intake(r, motion, amount, queueTime = 0) {
 }
 
 export function nutritionFactor(r) {
-  return 0.57 + 0.43 * Math.min(1, availableFood(r) * 6, availableWater(r) * 6);
+  const level = Math.min(availableFood(r), availableWater(r));
+  return level >= threshold ? 1 : 0.57 + 0.43 * (level * 6);
 }
-export function consume(r, watts, dt) {
+export function consume(r, watts, dt, factor = nutritionFactor(r)) {
   const stats = r.stats;
-  if (watts > 0 && limited(r)) stats.limited += dt;
-  deplete(r, watts, dt);
+  deplete(r, watts, dt, factor, stats);
   const prev = stats.recentPower ?? watts;
   stats.recentPower = prev + (watts - prev) * (1 - Math.exp(-dt / 60));
 }
@@ -43,12 +41,14 @@ function remaining(level, rate) {
 }
 export function forecast(r) {
   const watts = r.stats.recentPower ?? r.p.watts ?? r.power;
+  const waterLevel = availableWater(r);
+  const foodLevel = availableFood(r);
   return {
     watts,
-    water:
-      availableWater(r) <= threshold ? 0 : remaining(r.water, waterRate(watts)),
-    food:
-      availableFood(r) <= threshold ? 0 : remaining(r.food, foodRate(watts)),
+    waterLevel,
+    foodLevel,
+    water: waterLevel <= threshold ? 0 : remaining(r.water, waterRate(watts)),
+    food: foodLevel <= threshold ? 0 : remaining(r.food, foodRate(watts)),
   };
 }
 export function supplyAdvice(r, drink, { supply, mission } = r.support()) {
@@ -69,7 +69,10 @@ export function nutritionCue(r, team) {
   const water = !r.pendingWater && !r.bottles && (thirsty || t.water < 600);
   const fuel = !r.pendingFood && !r.gels && (hungry || t.food < 600);
   if (!water && !fuel) {
-    if (limited(r) && (r.pendingWater || r.pendingFood))
+    if (
+      (r.pendingWater || r.pendingFood) &&
+      Math.min(t.waterLevel, t.foodLevel) < threshold
+    )
       return "Power limited · absorbing";
     return "";
   }
@@ -98,14 +101,16 @@ export function nutritionPanel(r) {
   uptake("Water", r.pendingWater, r.waterDelay, waterUptake);
   uptake("Fuel", r.pendingFood, r.foodDelay, foodUptake);
   return `<section class="nutrition"><h3>On board <span>Time to power loss</span></h3>
-    ${row("Water", availableWater(r), t.water, r.bottles, "bottle", r.pendingWater)}
-    ${row("Fuel", availableFood(r), t.food, r.gels, "gel", r.pendingFood)}
+    ${row("Water", t.waterLevel, t.water, r.bottles, "bottle", r.pendingWater)}
+    ${row("Fuel", t.foodLevel, t.food, r.gels, "gel", r.pendingFood)}
     ${progress.length ? '<small class="uptake">Absorption left · ' + progress.join(" · ") + "</small>" : ""}
     <small>At ${Math.round(t.watts)} W without another drink or gel</small></section>`;
 }
 
 // Share the player's units without computing 175 HUD forecasts per tick.
-function deplete(r, watts, dt) {
+function deplete(r, watts, dt, factor, stats) {
+  // Count the restriction that applied before this step absorbed any dose.
+  if (watts > 0 && factor < 1) stats.limited += dt;
   if (r.pendingWater) {
     r.pendingWater = Math.max(
       0,
@@ -141,10 +146,9 @@ export function fieldStores(id) {
     limited: 0,
   };
 }
-export function fieldConsumption(r, dt) {
+export function fieldConsumption(r, dt, factor = nutritionFactor(r.stores)) {
   const stores = r.stores;
-  if (r.watts > 0 && limited(stores)) stores.limited += dt;
-  deplete(stores, r.watts, dt);
+  deplete(stores, r.watts, dt, factor, stores);
   if (r.feed && (r.feed.elapsed += dt) >= r.feed.duration) r.feed = null;
 }
 
