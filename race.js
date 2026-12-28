@@ -57,6 +57,9 @@ const {
 export { rollingResistance };
 // Sample the Blood model once at the furthest wheel and steepest wake.
 const scanDistance = 32;
+const teamBonus = 2,
+  wheelBonus = 2;
+const maxTowBonus = teamBonus + wheelBonus;
 const maxWakeSlope = 0.36;
 const maxDrift = wake(scanDistance, maxWakeSlope);
 export const section = (s) => clamp(Math.round(s / 5), 0, 13000) * 6;
@@ -1004,6 +1007,7 @@ export function race(saved, start = "rolling") {
     // All candidate wheels share the same crosswind at following distance.
     // Delay the Wasm call until there is a wheel worth scoring.
     let offset;
+    const canDraft = !airState || airState.along > 0;
     let sampledGap = slope ? 1 : Infinity,
       drift = 0;
     let emergency = 0,
@@ -1064,11 +1068,18 @@ export function race(saved, start = "rolling") {
       // of the downwind shelter and the rider's desired line.
       // The wake starts one metre behind the bike. Beyond 13 m only
       // a possible tow needs the drift, never the bunch shelter sum.
+      // Only a teammate already being followed earns both bonuses.
+      // Skip scoring if even that would tie or lose. Keep checking safety.
       const candidate =
-        !blocking && d > 2.25 && w < Math.min(3.7, 0.8 + d * 0.25);
+        !blocking &&
+        d > 2.25 &&
+        d - maxTowBonus < wheel &&
+        w < Math.min(3.7, 0.8 + d * 0.25);
+      const sheltering = canDraft && d > 1 && d < 13;
+      if (!candidate && !sheltering && w >= 0.66) continue;
       // Gaps increase through this scan. Tied wheels share the same drift,
       // and after saturation every more distant wheel has that drift too.
-      if (d > sampledGap && (d < 13 || candidate)) {
+      if (d > sampledGap && (sheltering || candidate)) {
         drift = wake(d, slope);
         sampledGap = Math.abs(drift) === maxDrift ? Infinity : d;
       }
@@ -1076,7 +1087,7 @@ export function race(saved, start = "rolling") {
       const miss = slope ? Math.abs(r.x - line) : w;
       // Reuse the traffic scan. Count depth along the wind direction
       // and weight neighbouring files most strongly about a metre away.
-      if (d > 1 && d < 13 && miss < 2.2 && (!airState || airState.along > 0)) {
+      if (sheltering && miss < 2.2) {
         const overlap = Math.min(1, d - 1);
         if (miss < 1.1) {
           const reduction = shelter(d, miss) * overlap;
@@ -1087,49 +1098,53 @@ export function race(saved, start = "rolling") {
         if (line < r.x) left += flank;
         else right += flank;
       }
-      // Use start-of-step speeds for both riders. The leader has
-      // already moved, so using its final speed amplifies braking.
-      if (w < 0.66 && d < 13 && (applied[q.id] > 1 || v > q.v + 0.35)) {
-        const closing = Math.max(0, v - entrySpeed[q.id]);
-        // Budget space for the next step and a standing wheel. Start
-        // matching speed while there is still room to pass.
-        const safeGap = d - Math.min(0.55, 0.16 * closing);
-        emergency = Math.max(
-          emergency,
-          wheelBrake(v, entrySpeed[q.id], safeGap, applied[q.id]),
-        );
+      if (w < 0.66) {
+        const approach = Math.max(0, v - q.v);
+        // Use start-of-step speeds for both riders. The leader has
+        // already moved, so using its final speed amplifies braking.
+        if (d < 13 && (applied[q.id] > 1 || v > q.v + 0.35)) {
+          const closing = Math.max(0, v - entrySpeed[q.id]);
+          // Budget space for the next step and a standing wheel. Start
+          // matching speed while there is still room to pass.
+          const safeGap = d - Math.min(0.55, 0.16 * closing);
+          emergency = Math.max(
+            emergency,
+            wheelBrake(v, entrySpeed[q.id], safeGap, applied[q.id]),
+          );
+        }
+        // Leave room to coast when the next wheel reaches the exit first.
+        if (cornering && d < 8)
+          limit = Math.min(
+            limit,
+            Math.max(
+              0,
+              q.v +
+                (d - 3.5 - (1 - traction)) * 0.49 -
+                braking[q.id] * clamp((5 - d) * 0.15, 0, 0.3),
+            ),
+          );
+        // Stay off the pedals while rolling up to a nearly stopped wheel.
+        // Allow just enough speed to close the last few centimetres.
+        if (q.v < 2 && d < 2.6 && v > q.v)
+          limit = Math.min(limit, Math.max(0, q.v + (d - 2.2) * 0.8));
+        if (!obstacle && d < 2.45 + approach * 1.25) obstacle = q;
+        // Allow a longer braking margin when the tyres have less grip,
+        // including while peeling out of a slowing line to pass.
+        if (d < 2.25 + margin + approach * 0.45) {
+          blocking = true;
+          limit = Math.min(limit, Math.max(0, q.v + (d - 2.16 - margin) * 2));
+          target = r.x;
+          continue;
+        }
       }
-      // Leave room to coast when the next wheel reaches the exit first.
-      if (cornering && w < 0.66 && d < 8)
-        limit = Math.min(
-          limit,
-          Math.max(
-            0,
-            q.v +
-              (d - 3.5 - (1 - traction)) * 0.49 -
-              braking[q.id] * clamp((5 - d) * 0.15, 0, 0.3),
-          ),
-        );
-      // Stay off the pedals while rolling up to a nearly stopped wheel.
-      // Allow just enough speed to close the last few centimetres.
-      if (w < 0.66 && q.v < 2 && d < 2.6 && v > q.v)
-        limit = Math.min(limit, Math.max(0, q.v + (d - 2.2) * 0.8));
-      if (!obstacle && w < 0.66 && d < 2.45 + Math.max(0, v - q.v) * 1.25)
-        obstacle = q;
-      // Allow a longer braking margin when the tyres have less grip,
-      // including while peeling out of a slowing line to pass.
-      if (w < 0.66 && d < 2.25 + margin + Math.max(0, v - q.v) * 0.45) {
-        blocking = true;
-        limit = Math.min(limit, Math.max(0, q.v + (d - 2.16 - margin) * 2));
-        target = r.x;
-      } else if (candidate) {
+      if (candidate) {
         offset ??= slope ? wake(2.7, slope) : 0;
         const cost =
           d +
           3 * miss +
           edgeCost(q, offset, lateral) -
-          (r.team === q.team ? 2 : 0) -
-          (r.wheelId === q.id ? 2 : 0);
+          (r.team === q.team ? teamBonus : 0) -
+          (r.wheelId === q.id ? wheelBonus : 0);
         if (cost < wheel) {
           // Keep room downwind when forming an echelon near the verge.
           target = towLine =

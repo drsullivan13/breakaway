@@ -64,4 +64,23 @@ const tailwind = ride([-0.9, 0, 0.9], 4, 1, -1, 61300);
 assert.equal(tailwind.p.draft, 0);
 assert.equal(tailwind.p.draftWatts, 0);
 assert.equal(tailwind.stats.draftWork, 0);
-assert.match(report(centre,String), /Average draft benefit/);
+assert.match(report(centre, String), /Average draft benefit/);
+
+// A teammate already being followed can beat a nearer rival by just
+// under four metres. The farther wheel still adds shelter when it loses.
+for (const gap of [6.9, 7, 7.1]) {
+  const r = race();
+  const [player, mate] = r.group,
+    rival = r.group[8];
+  r.group.splice(0, r.group.length, mate, rival, player);
+  for (const [q, d] of [
+    [mate, gap],
+    [rival, 3],
+    [player, 0],
+  ])
+    Object.assign(q, { s: 14400 + d, v: 6.6, x: 0 });
+  player.wheelId = mate.id;
+  r.tick(0.001);
+  assert.equal(player.wheelId, gap < 7 ? mate.id : rival.id);
+  assert(player.draft > 0.47);
+}
