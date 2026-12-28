@@ -83,10 +83,19 @@ for (let i = 0; i <= 210; i++) {
   sim.brake = hairpinBrake[i] ?? sim.brake;
   sim.tick(1 / 48);
   sim.tick(1 / 48);
+  if (i === 144) {
+    const upright = balance(sim.p, 0, 0, 1, sim.time);
+    assert(Math.abs(upright.turnYaw) < 0.001);
+  }
   if (i < 165) continue;
   const p = sim.p;
   const b = balance(p, 0, 0, 1, sim.time, 0, 0);
   assert(p.bank < -0.4 && b.kneeOpen < -0.18);
+  assert(b.turnYaw < -0.25 && b.twist < 0);
+  if (i === 195) {
+    const saved = race(JSON.parse(sim.checkpoint()));
+    assert.equal(balance(saved.p, 0, 0, 1, saved.time).turnYaw, b.turnYaw);
+  }
   assert(Math.abs(p.bank + b.headRoll) < Math.abs(p.bank) * 0.45);
   assert(Math.cos(p.phase) < -0.99);
   bars.turn(forkYaw(p, 0));

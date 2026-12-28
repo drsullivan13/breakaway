@@ -350,7 +350,8 @@ const strokeLeft = legBuffer(),
   armBend = new V(),
   wrist = new V(),
   handoffPoint = new V();
-function rider(batch, r, race, legs, arms, exchange, detailed, cast, playerCurve, playerHeading, poses) {
+function rider(batch, r, race, legs, arms, exchange, detailed, cast, playerCurve, playerHeading, poses, direct) {
+  const manual = direct && r === race.p;
   batch.riderId = r.id;
   const s = r.s,
     t = r.phase,
@@ -401,6 +402,7 @@ function rider(batch, r, race, legs, arms, exchange, detailed, cast, playerCurve
     check,
     lean,
     surface && animate.value ? batch.impact : 0,
+    manual,
   );
   const {
     sway,
@@ -752,18 +754,19 @@ function rider(batch, r, race, legs, arms, exchange, detailed, cast, playerCurve
     );
     return;
   }
-  // Look through a bend and glance toward the line being taken on a pass.
-  const look = clamp(
-    angle(direction(s + 8) - poses[slot + 3]) * 0.62,
-    -0.39,
-    0.39,
-  );
-  const yaw =
-    (look * (1 - Math.abs(check)) +
-      1.3 * check -
-      0.52 * handSide * glance +
-      (r.id ? 0.027 * Math.sin(t * 0.47 + r.id) : steerLean * 1.8)) *
-    (1 - reach);
+  // Manual gaze is already in bike coordinates. The bunch and assisted
+  // player use the course preview and can glance toward a passing line.
+  let yaw = body.turnYaw;
+  if (!manual) {
+    const look = clamp(
+      angle(direction(s + 8) - poses[slot + 3]) * 0.62,
+      -0.39,
+      0.39,
+    );
+    const drift = r.id ? 0.027 * Math.sin(t * 0.47 + r.id) : steerLean * 1.8;
+    yaw = (look * (1 - Math.abs(check)) + drift) * (1 - reach);
+  }
+  yaw += (1.3 * check - 0.52 * handSide * glance) * (1 - reach);
   rod(
     skin,
     jointA.set(body.sx, sy - 0.064, sz + 0.02),
@@ -2222,10 +2225,6 @@ export async function create(mode = "auto", initial = 0, progress) {
     if (stones && sectionChanged) stones.setSections(chunks.values());
     rail?.updateCrowd(s);
     rails.updateRange(s);
-    // Follow the line actually being ridden, including thumb drags and
-    // wheel changes. Holding a key against a barrier leaves the gaze ahead.
-    const glance = clamp(-(p.crossSpeed || 0) * 0.062, -0.1, 0.1);
-    steerLean += (glance - steerLean) * (1 - Math.exp(-dt * 8));
     bikes.reset();
     bikes.spokes.reset(race.time);
     bikes.spray.reset(race);
@@ -2241,6 +2240,11 @@ export async function create(mode = "auto", initial = 0, progress) {
     sampleRoadPose(poses, playerSlot, s, p.x, roadX, roadZ);
     const direct = race.direct && race.followId === null &&
       race.bridgeId === null && race.lineTarget === null;
+    if (direct) steerLean = 0;
+    else {
+      const glance = clamp(-(p.crossSpeed || 0) * 0.062, -0.1, 0.1);
+      steerLean += (glance - steerLean) * (1 - Math.exp(-dt * 8));
+    }
     // Follow the bike's heading into the corner, with limited lateral swing.
     const playerHeading = riderHeading(p);
     const wanted = poses[playerSlot + 3] +
@@ -2448,7 +2452,7 @@ export async function create(mode = "auto", initial = 0, progress) {
       if (r.id === targetId && r !== exchange?.helper) marked = r;
       bikes.inSun = lightHits[r.id];
       const cast = shadows && Math.abs(r.s - s) < 16 ? shadows.batch : null;
-      rider(bikes, r, race, legs, arms, exchange, selected[r.id], cast, playerCurve, playerHeading, poses);
+      rider(bikes, r, race, legs, arms, exchange, selected[r.id], cast, playerCurve, playerHeading, poses, direct);
     }
     draw.impact = bikes.impact;
     if (shadows) shadows.render(renderer);

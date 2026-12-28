@@ -194,6 +194,16 @@ export function brakePosture(r, brake, dt) {
   r.brakeLoad = next < 0.0001 ? 0 : next;
 }
 
+// Estimate heading change over the next 0.65 s from the banked turn
+// rate g*tan(bank)/speed. Lead the frame by 35 ms as it rolls in and
+// out. Roll rate is already damped by the steering model and saved with
+// the bike, so no second animation clock or course lookup is needed.
+function steeringLook(r) {
+  const bank = (r.bank || 0) + 0.035 * (r.bankRate || 0);
+  const look = (0.65 * 9.81 * Math.tan(bank)) / Math.max(7, r.v);
+  return Math.max(-0.48, Math.min(0.48, look)) * saturate((r.v - 1) / 3);
+}
+
 // Common pose for the kit, limb anchors and helmet in bicycle coordinates.
 // The frame moves away from the loaded foot while shoulders stay over the road.
 export function balance(
@@ -205,6 +215,7 @@ export function balance(
   glance = 0,
   lean = 0,
   impact = 0,
+  direct = r.steerLoad != null,
 ) {
   // Travel, rather than race time, keeps late starters planted through
   // the countdown and preserves the push-off when a checkpoint resumes.
@@ -262,7 +273,7 @@ export function balance(
   const hipZ = 0.088 * (up * Math.sin(hipPitch) + ahead * Math.cos(hipPitch));
   // Raise the chest over the drops and move the pelvis behind the crank.
   // Leave reach for a shoulder check or a hand changing position.
-  const bend = r.steerLoad == null ? lean : Math.max(-0.48, Math.min(0.48, r.bank || 0));
+  const bend = direct ? Math.max(-0.48, Math.min(0.48, r.bank || 0)) : lean;
   const settled = saturate((Math.abs(tuck - 0.4) - 0.1) / 0.3);
   const brace =
     settled *
@@ -298,12 +309,15 @@ export function balance(
   // Vary the amount of counter-lean slightly across the bunch.
   // Direct steering has no route lean. Follow the frame as it rolls over,
   // including the short recovery after the bars straighten.
-  const corner = bend * (1 - reach) * (1 - Math.abs(glance)) * (1 - stand);
+  const available = (1 - reach) * (1 - Math.abs(glance));
+  const corner = bend * available * (1 - stand);
+  const turnYaw = direct ? steeringLook(r) * available * (1 - free) : 0;
   const roll = -rock * 1.27 - corner * (0.22 + (r.id % 5) * 0.018);
   const headRoll = -rock * 0.8 - corner * (0.64 + (r.id % 7) * 0.024);
   const kneeOpen = corner * (1 - drive) * (0.48 + (r.id % 6) * 0.04);
   const twist =
     0.21 * glance +
+    0.1 * turnYaw * (1 - stand) +
     drive *
       (0.017 + (0.055 * stand + 0.021 * sprint) * leverage) *
       Math.sin(t + 0.38);
@@ -321,7 +335,8 @@ export function balance(
     sz = z + sp * spine;
   const dx = Math.cos(twist),
     dz = -Math.sin(twist);
-  const headX = sx + (0.24 - 0.19 * stand) * rock + 0.062 * corner;
+  // The helmet centre travels with the neck as the face turns.
+  const headX = sx + (0.24 - 0.19 * stand) * rock + 0.062 * corner - 0.06 * turnYaw;
   return {
     rock,
     rise,
@@ -359,6 +374,7 @@ export function balance(
     sy,
     sz,
     headX,
+    turnYaw,
     headRoll,
     kneeOpen,
     rightX: cs * dx + sn * sp * dz,
