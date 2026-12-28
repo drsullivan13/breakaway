@@ -1,5 +1,6 @@
 // Time rider preparation separately from rasterization. Instrument an in-memory
 // build so the production draw loop never pays for benchmark hooks.
+import { riderLimit } from "../visibility.js";
 import { build } from "esbuild";
 import { viewSource } from "./view-source.mjs";
 import assert from "node:assert/strict";
@@ -51,7 +52,7 @@ const matrices = [], colors = [];
 bikes.finish();
 const kit = [];
 let repeatedKitBytes = 0, attributeIndex = 0;
-let repeatedColorBytes = 0;
+let repeatedColorBytes = 0, allocatedBytes = 0;
 for (const [i, mesh] of bikes.children.entries()) {
   for (const a of riderAttributes(mesh)) {
     kit.push(...a.array.subarray(0, mesh.count * a.itemSize));
@@ -62,11 +63,18 @@ for (const [i, mesh] of bikes.children.entries()) {
     colors.push(...mesh.instanceColor.array.subarray(0, mesh.count * 3));
     if (mesh.instanceColor.version !== versions[i]) repeatedColorBytes += mesh.count * 12;
   }
-  if (mesh.isInstancedMesh)
+  if (mesh.isInstancedMesh) {
+    if (mesh.count > mesh.instanceMatrix.count)
+      throw new Error("Instance capacity exceeded for " +
+        Object.keys(bikes.parts).find(key => bikes.parts[key] === mesh));
+    allocatedBytes += mesh.instanceMatrix.array.byteLength +
+      (mesh.instanceColor?.array.byteLength ?? 0);
     matrices.push(...mesh.instanceMatrix.array.subarray(0, mesh.count * 16));
+  }
 }
 window.profileRiders = {
   count: visibleRiders.length,
+  allocatedBytes,
   compositions,
   instances: matrices.length / 16,
   medianMs: costs[15],
@@ -93,7 +101,7 @@ try {
     }),
   );
   await page.goto("http://localhost:3000");
-  const result = await page.evaluate(async (mode) => {
+  const result = await page.evaluate(async ({ mode, full }) => {
     const { create } = await import("./engine.js");
     const { race } = await import("./race.js");
     const draw = await create(mode, 3420);
@@ -115,9 +123,26 @@ try {
     result.kit = await checksum(kit);
     if (!matrices.length || result.count < 2)
       throw new Error("Missing rider instances");
+    // Looking back also exercises sunglasses on low-detail heads.
+    if (full) {
+      r.rear = true;
+      r.p.s = 3420;
+      const counts = [];
+      for (const gap of [2, 29]) {
+        for (const q of r.group) {
+          if (q !== r.p) q.s = r.p.s - gap;
+          q.x = 0;
+        }
+        draw(r, 1 / 60, false);
+        counts.push(window.profileRiders.count);
+      }
+      result.fullCounts = counts;
+    }
     return { mode, ...result };
-  }, mode);
+  }, { mode, full: args.includes("--full") });
   console.log(result);
+  if (result.fullCounts)
+    assert.deepEqual(result.fullCounts, [riderLimit, riderLimit]);
   if (!previous) {
     assert(result.compositions > 0 && result.compositions < result.instances);
     assert.equal(result.repeatedKitBytes, 0);

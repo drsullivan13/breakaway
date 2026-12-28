@@ -28,7 +28,7 @@ export function shadowRange(mesh) {
 // Keep a stable nearest-first list as riders pass the frustum test. An
 // exchange helper already holds slot zero. The player always gets a slot.
 // Once full, ties at the far end lose before sampling the road pose.
-const riderLimit = 64;
+export const riderLimit = 64;
 export function riderInRange(list, q, player, sense) {
   return (
     list.length < riderLimit ||

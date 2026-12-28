@@ -47,7 +47,7 @@ import {
   clearSlope,
   clearRock,
 } from "./hillside.js";
-import { insertRider, riderInRange, rockSelection, shadowRange } from "./visibility.js";
+import { insertRider, riderInRange, riderLimit, rockSelection, shadowRange } from "./visibility.js";
 import { reflections } from "./render/riders/rider-reflection.js";
 import { riderShadows } from "./render/riders/rider-shadow.js";
 import { passing, animate } from "./placards.js";
@@ -204,7 +204,16 @@ for (const [key, profile] of Object.entries({
 }
 const paint = new T.MeshLambertMaterial(),
   shade = contact();
-const largeRiderParts = new Set(["ball", "bar", "shadow", "distantBall"]);
+// Three allocates the entire instance buffer on first use. Budget a pair
+// per visible rider unless a part is shared by several body or bike pieces.
+const riderCopies = {
+  bar: 7, // two cranks, upper arms, handlebar drops and one neck
+  ball: 6, // elbows, hands, head and glasses
+  distantBall: 5, // saddle area, shoes, head and glasses
+  shadow: 5, // body, frame, wheel contacts and supporting foot
+  box: 3, // pedals and food
+  bidon: 4, // cages, drinking and handoff
+};
 class Batch extends T.Group {
   constructor(kind) {
     super();
@@ -250,7 +259,7 @@ class Batch extends T.Group {
     let m = this.parts[k];
     if (!m) {
       const capacity = this.riders
-        ? largeRiderParts.has(k) ? 1700 : 160
+        ? riderLimit * (riderCopies[k] ?? 2)
         : this.section ? 16 : 650;
       m = this.parts[k] = new T.InstancedMesh(
         geo[k],
