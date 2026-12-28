@@ -1,5 +1,5 @@
 import { turnGuide } from "./turn-guide.js";
-import { at, direction, places } from "./race.js";
+import { roadXZ, direction, places } from "./race.js";
 // Heading-up plan of the next 260 metres and local rider positions.
 export function navigatorFor(host) {
   host.innerHTML = `<svg viewBox="0 0 144 118" aria-label="Bends ahead"><path id="outline" stroke="#121d2b" stroke-width="7"/><path id="ahead" stroke="white" stroke-width="3.2"/><path id="turn-arc" stroke="var(--cue)" stroke-width="4.6"/><path id="others" stroke="white" stroke-width="3.6"/><path id="team" stroke="#23dcec" stroke-width="6"/><path d="M72 82l-7 16 7-3 7 3Z" fill="#ffda16" stroke="#121d2b" stroke-width="1.5"/></svg><span></span>`;
@@ -76,9 +76,11 @@ export function navigatorFor(host) {
   let station, mapZoom, highlighted, x, z, sin, cos;
   let lastField, lastTeam, lastPath, lastArc;
   let roadIndex = -1;
+  const location = {};
   function point(k) {
-    const u = at(k, 0) - x,
-      v = at(k, 1) - z;
+    roadXZ(k, location);
+    const u = location.x - x,
+      v = location.z - z;
     return (
       Math.round(72 + zoom * (u * cos - v * sin)) +
       " " +
@@ -108,8 +110,9 @@ export function navigatorFor(host) {
       const d = direction(s);
       sin = Math.sin(d);
       cos = Math.cos(d);
-      x = at(s, 0);
-      z = at(s, 1);
+      roadXZ(s, location);
+      x = location.x;
+      z = location.z;
       const names = places.names;
       if (
         roadIndex < 0 ||

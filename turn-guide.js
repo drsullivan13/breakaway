@@ -31,6 +31,7 @@ function finish() {
   }
   turn = null;
 }
+let previousEnd, previousHeading;
 for (let s = 5; s < length; s += 5) {
   const k = roadBend(s),
     side = k > 0 ? "left" : "right";
@@ -38,7 +39,12 @@ for (let s = 5; s < length; s += 5) {
   if (turn && (side !== turn.side || s - turn.end > 15)) finish();
   if (!turn) turn = { start: s, peak: 0, angle: 0, side };
   turn.end = s;
-  turn.angle += Math.abs(angle(direction(s + 2.5) - direction(s - 2.5)));
+  // Consecutive five-metre intervals share a boundary, even at reversals.
+  const start = s - 2.5;
+  const entry = previousEnd === start ? previousHeading : direction(start);
+  previousEnd = s + 2.5;
+  previousHeading = direction(previousEnd);
+  turn.angle += Math.abs(angle(previousHeading - entry));
   if (Math.abs(k) > turn.peak) {
     turn.peak = Math.abs(k);
     turn.apex = s;

@@ -89,16 +89,33 @@ const lineLimit = (s) => Math.min(2.68, shoulder(s) - 0.61);
 function edgeCost(q, offset, limit) {
   return offset ? 8 * Math.max(0, Math.abs(q.x + offset) - limit) : 0;
 }
+// Coordinates and wind profiles share the five-metre survey grid.
+const surveyIndex = (s) => clamp(s / 5, 0, 12999.99999);
+function interpolate(values, i, t, stride = 1) {
+  return values[i] + (values[i + stride] - values[i]) * t;
+}
+function roadAt(f, axis) {
+  const i = Math.floor(f);
+  return interpolate(road, i * 3 + axis, f - i, 3);
+}
 export function at(s, k = 2) {
-  const t = clamp(s / 5, 0, 12999.99999),
-    station = Math.floor(t),
-    i = station * 3 + k;
-  return road[i] + (road[i + 3] - road[i]) * (t - station);
+  return roadAt(surveyIndex(s), k);
+}
+// Use caller-owned storage for paired reads in map and visibility loops.
+export function roadXZ(s, out) {
+  const f = surveyIndex(s),
+    i = Math.floor(f),
+    t = f - i;
+  out.x = interpolate(road, i * 3, t, 3);
+  out.z = interpolate(road, i * 3 + 1, t, 3);
+  return out;
 }
 export const grade = (s) => (at(s + 15) - at(s - 15)) / 30;
 export function direction(s) {
   s = clamp(s, 0, length);
-  return Math.atan2(at(s - 5, 0) - at(s + 5, 0), at(s - 5, 1) - at(s + 5, 1));
+  const a = surveyIndex(s - 5),
+    b = surveyIndex(s + 5);
+  return Math.atan2(roadAt(a, 0) - roadAt(b, 0), roadAt(a, 1) - roadAt(b, 1));
 }
 export const angle = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 export function roundabout(s) {
@@ -2423,9 +2440,9 @@ export function race(saved, start = "rolling") {
 }
 
 function sample(values, s) {
-  const f = clamp(s / 5, 0, 12999.99999),
+  const f = surveyIndex(s),
     i = Math.floor(f);
-  return values[i] + (values[i + 1] - values[i]) * (f - i);
+  return interpolate(values, i, f - i);
 }
 export const roadSlope = (s) => sample(pitches, s),
   roadBend = (s) => sample(bends, s);
@@ -2510,8 +2527,11 @@ function descentLine(r, grip) {
 }
 
 export function airflow(s, v, wind, out = {}, lateral = 0) {
-  const head = sample(windHead, s) * wind,
-    side = sample(windSide, s) * wind;
+  const f = surveyIndex(s),
+    i = Math.floor(f),
+    t = f - i;
+  const head = interpolate(windHead, i, t) * wind,
+    side = interpolate(windSide, i, t) * wind;
   const along = v + head;
   out.head = head;
   out.side = side;

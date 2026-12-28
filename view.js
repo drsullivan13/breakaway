@@ -111,6 +111,7 @@ import {
 import * as T from "three";
 import {
   at,
+  roadXZ,
   roundabout,
   roadSlope,
   rollBend,
@@ -2075,6 +2076,7 @@ export async function create(mode = "auto", initial = 0, progress) {
   const visibleRiders = [];
   const lightHits = new Uint8Array(176);
   // Refill only the slots considered this frame, before any consumers run.
+  const centre = {};
   const poses = new Float64Array(4 * lightHits.length);
   const riderBounds = new T.Sphere(new V(), 1.9);
   const selectBike = bikeSelection();
@@ -2219,7 +2221,8 @@ export async function create(mode = "auto", initial = 0, progress) {
       ((rear ? checkSide : 0) - checkTurn) * (1 - Math.exp(-dt * 11));
     shadeWindow.update(n);
     bikes.lighting?.update(s, race.weather);
-    const roadX = at(s, 0), roadZ = at(s, 1), slope = roadSlope(s);
+    const { x: roadX, z: roadZ } = roadXZ(s, centre);
+    const slope = roadSlope(s);
     ground(roadX, roadZ);
     // The regional survey and street panorama already cover the grid.
     // Start detailed imagery during the countdown, after the first frame.
@@ -2405,7 +2408,7 @@ export async function create(mode = "auto", initial = 0, progress) {
       ) {
         const slot = r.id * 4;
         if (r !== p) {
-          const rx = at(r.s, 0), rz = at(r.s, 1);
+          const { x: rx, z: rz } = roadXZ(r.s, centre);
           if (!trackSide || gap > 12) {
             const dx = rx + r.x * cos - px,
               dz = rz - r.x * sin - pz;

@@ -3,9 +3,27 @@ import { Object3D } from "three";
 import { fetchAsset } from "./assets.mjs";
 
 global.fetch = fetchAsset;
-const { at, direction, roadSlope } = await import("../race.js");
+const { at, direction, roadSlope, roadXZ } = await import("../race.js");
 const { sampleRoadPose, alignRoadPose, sectionFrames } =
   await import("../road-pose.js");
+// Map and visibility reads must agree with the individual channels
+// across fractional survey positions and beyond both ends of the route.
+const centre = {};
+for (let i = -1; i <= 13000; i++) {
+  const s = i * 5 + 1.25;
+  assert.equal(roadXZ(s, centre), centre);
+  assert.equal(centre.x, at(s, 0));
+  assert.equal(centre.z, at(s, 1));
+  const station = Math.max(0, Math.min(65000, s));
+  assert.equal(
+    direction(s),
+    Math.atan2(
+      at(station - 5, 0) - at(station + 5, 0),
+      at(station - 5, 1) - at(station + 5, 1),
+    ),
+  );
+}
+
 const poses = new Float64Array(176 * 4);
 const actual = new Object3D();
 const expected = new Object3D();
