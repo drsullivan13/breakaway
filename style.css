@@ -655,11 +655,18 @@ kbd {
   color: var(--y);
   font-weight: 700;
 }
-#raceboard svg {
-  display: block;
-  width: 100%;
+.leg-profile {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  aspect-ratio: 240 / 50;
   margin: 7px 0;
+  contain: inline-size;
 }
+.leg-profile svg { flex: 1; min-width: 0; height: 100%; }
+.leg-profile aside { flex-shrink: 0; white-space: nowrap; text-align: right; width: 66px; }
+.leg-profile small { display: block; color: #c0cbd8; font: 600 11px/1.1 Inter; letter-spacing: 0; text-transform: none; margin: 0; }
+.leg-profile strong { display: block; font: 22px/1.1 Race; letter-spacing: 0; }
 #raceboard em {
   color: #7ce8e9;
   font-style: normal;
@@ -698,9 +705,10 @@ kbd {
   #raceboard b {
     font-size: 14px;
   }
-  #raceboard svg {
-    margin: 4px 0;
-  }
+  .leg-profile { margin: 4px 0; gap: 5px; }
+  .leg-profile aside { width: 51px; }
+  .leg-profile small { font-size: 9px; }
+  .leg-profile strong { font-size: 16px; }
   #attribution {
     top: 155px !important;
     font-size: 8px !important;
@@ -718,7 +726,7 @@ kbd {
   #navigation {
     display: none;
   }
-  #raceboard svg {
+  .leg-profile {
     display: none;
   }
   #raceboard div + div,
@@ -1023,7 +1031,6 @@ main:has(#continue[hidden]) #start,
   .order { grid-template-columns:1fr 66px 66px; }
 }
 #raceboard { min-width:max-content; }
-#raceboard svg { contain:inline-size; aspect-ratio:240 / 50; }
 #speed .ratio { font-size:.76em; color:#8ce4de; }
 #radio .ratio-readout { color:#8ce4de; font-weight:600; }
 @media(max-width:540px),(max-height:540px) {

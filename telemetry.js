@@ -1,11 +1,5 @@
-import { at, clamp } from "./race.js";
-const points = [
-  [15000, "Peyragudes"],
-  [28000, "Loudenvielle"],
-  [37000, "Val Louron-Azet"],
-  [48500, "Saint-Lary-Soulan"],
-  [65000, "Col du Portet"],
-];
+import { at } from "./race.js";
+import { landmarks, legProfile } from "./stage-profile.js";
 const fmt = (t) =>
   Math.floor(t / 60) + ":" + String(Math.floor(t % 60)).padStart(2, "0");
 const dist = (m) =>
@@ -18,18 +12,16 @@ function gapLabel(r) {
 }
 export function dashboard(host) {
   host.innerHTML =
-    '<div><b></b><span></span></div><svg viewBox="0 0 240 50" aria-label="Elevation to next landmark"><path fill="#ffffff17"/><path fill="none" stroke="#e4edf7" stroke-width="2"/><clipPath id="ridden"><rect width="0" height="50"/></clipPath><path clip-path="url(#ridden)" fill="none" stroke="#ffda16" stroke-width="2.5"/><circle fill="#ffda16" stroke="#0d1725" stroke-width="2" r="4.5"/></svg><div><span></span><button id="radio-open" aria-label="Open team radio" aria-haspopup="dialog" title="Team radio (G)">Radio <em></em>›</button></div>';
+    '<div><b></b><span></span></div><section class="leg-profile"></section><div><span></span><button id="radio-open" aria-label="Open team radio" aria-haspopup="dialog" title="Team radio (G)">Radio <em></em>›</button></div>';
   const [label, left, gap] = host.querySelectorAll("b,span"),
     info = host.querySelector("em");
-  const [fill, line, progress] = host.querySelectorAll("path"),
-    clip = host.querySelector("rect"),
-    dot = host.querySelector("circle");
+  const profile = legProfile(host.querySelector(".leg-profile"));
+  const compact = matchMedia("(max-height: 540px)");
   let last = -Infinity,
-    leg = -1,
     lastStation,
+    chartStation,
     start,
-    end,
-    y;
+    end;
   return (r, now, team = r.support(), altitude) => {
     // The leader can move several metres between profile redraws at 30×.
     const leaderGap = r.practiceEnd && r.p.finish ? "Complete" : gapLabel(r);
@@ -41,42 +33,28 @@ export function dashboard(host) {
     }
     if (now - last < 240 && !r.p.finish) return;
     last = now;
-    const s = r.p.s,
-      i = points.findIndex(([m]) => m >= s);
-    if (leg !== i) {
-      leg = i;
-      start = r.practiceStart ?? (i ? points[i - 1][0] : 0);
-      end = r.practiceEnd ?? points[i][0];
+    const s = r.p.s;
+    // Only look up the next landmark on entry, a crossing or a rewind.
+    if (end === undefined || s > end || s < lastStation) {
+      const i = landmarks.findIndex(([m]) => m >= s);
+      start = r.practiceStart ?? (i ? landmarks[i - 1][0] : 0);
+      end = r.practiceEnd ?? landmarks[i][0];
       label.textContent =
         r.coverTime != null
           ? "Crosswind"
           : r.practiceEnd
             ? "Descent"
-            : points[i][1];
-      const h = Array.from({ length: 117 }, (_, k) =>
-        at(start + ((end - start) * k) / 116),
-      );
-      const min = Math.min(...h),
-        max = Math.max(...h);
-      y = (a) => 45 - (40 * (a - min)) / (max - min);
-      const profile = h.map(
-        (a, k) => (k ? "L" : "M") + (4 + 2 * k) + " " + y(a).toFixed(1),
-      ).join("");
-      fill.setAttribute("d", profile + "V49H4Z");
-      line.setAttribute("d", profile);
-      progress.setAttribute("d", profile);
+            : landmarks[i][1];
     }
-    if (lastStation !== s) {
-      lastStation = s;
-      const x = 4 + 232 * clamp((s - start) / (end - start), 0, 1);
-      clip.setAttribute("width", x);
-      dot.setAttribute("cx", x);
-      dot.setAttribute("cy", y(altitude ?? at(s)));
-      if (!finalMetres) {
-        const text = dist(end - s);
-        if (left.textContent !== text) left.textContent = text;
-      }
+    if (!compact.matches && chartStation !== s) {
+      chartStation = s;
+      profile(start, end, s, altitude ?? at(s), r.practiceEnd);
     }
+    if (!finalMetres && lastStation !== s) {
+      const text = dist(end - s);
+      if (left.textContent !== text) left.textContent = text;
+    }
+    lastStation = s;
     const { helper, mission } = team;
     let count = 0;
     if (!helper) {

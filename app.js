@@ -21,23 +21,10 @@ import { dashboard, performanceReport, report } from "./telemetry.js";
 const telemetry = dashboard(document.querySelector("#raceboard"));
 import { navigatorFor } from "./navigation.js";
 const updateNavigation = navigatorFor(document.getElementById("navigation"));
-import { race, at, clamp } from "./race.js";
+import { stageOverview } from "./stage-profile.js";
+import { race, clamp } from "./race.js";
 const $ = (s) => document.querySelector(s);
-let points = "";
-for (let i = 0; i <= 325; i++)
-  points += " " + (i * 600) / 325 + "," + (113 - (at(i * 200) - 600) * 0.047);
-$("#profile").innerHTML =
-  `<svg viewBox="0 0 600 146"><defs><linearGradient id="fill" x2="0" y2="1"><stop stop-color="#ffdc12" stop-opacity=".58"/><stop offset="1" stop-color="#ffdc12" stop-opacity=".04"/></linearGradient></defs><path d="M0 114H600" stroke="#87909b" opacity=".6"/><polygon points="0,114 ${points} 600,114" fill="url(#fill)"/><polyline points="${points}" stroke="#ffda14" stroke-width="3" fill="none"/>${[
-    15, 37, 65,
-  ]
-    .map((d, i) => {
-      let x = (d * 600) / 65,
-        y = 113 - (at(d * 1000) - 600) * 0.047;
-      return `<path stroke="#fff9" stroke-dasharray="3 4" d="M${x} ${y}V114"/><circle cx="${x}" cy="${y}" r="4" fill="white"/><text x="${x}" y="${y - 13}" text-anchor="${i === 2 ? "end" : "middle"}" fill="white" font-size="14">${["Peyragudes", "Val Louron-Azet", "Col du Portet"][i]}</text>`;
-    })
-    .join(
-      "",
-    )}${[0, 15, 37, 65].map((d) => `<text x="${(d * 600) / 65}" y="138" font-size="13" text-anchor="${d === 0 ? "start" : d === 65 ? "end" : "middle"}" fill="#ccd1d9">${d} km</text>`).join("")}</svg>`;
+$("#profile").innerHTML = stageOverview();
 let r,
   draw,
   last,

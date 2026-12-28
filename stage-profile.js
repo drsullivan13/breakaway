@@ -1,0 +1,118 @@
+import { at, clamp, length } from "./race.js";
+
+export const landmarks = [
+  [15000, "Peyragudes", true],
+  [28000, "Loudenvielle"],
+  [37000, "Val Louron-Azet", true],
+  [48500, "Saint-Lary-Soulan"],
+  [length, "Col du Portet", true],
+];
+
+export function stageOverview() {
+  const x = (s) => (600 * s) / length;
+  const y = (s) => 113 - (at(s) - 600) * 0.047;
+  let points = "";
+  for (let s = 0; s <= length; s += 200) points += " " + x(s) + "," + y(s);
+  let labels =
+    '<text x="0" y="138" font-size="13" text-anchor="start" fill="#ccd1d9">0 km</text>';
+  for (const [s, name, summit] of landmarks) {
+    if (!summit) continue;
+    const anchor = s === length ? "end" : "middle";
+    const cx = x(s),
+      cy = y(s);
+    labels += `<path stroke="#fff9" stroke-dasharray="3 4" d="M${cx} ${cy}V114"/>
+      <circle cx="${cx}" cy="${cy}" r="4" fill="white"/>
+      <text x="${cx}" y="${cy - 13}" text-anchor="${anchor}" fill="white" font-size="14">${name}</text>
+      <text x="${cx}" y="138" font-size="13" text-anchor="${anchor}" fill="#ccd1d9">${s / 1000} km</text>`;
+  }
+  return `<svg viewBox="0 0 600 146">
+    <defs><linearGradient id="fill" x2="0" y2="1"><stop stop-color="#ffdc12" stop-opacity=".58"/><stop offset="1" stop-color="#ffdc12" stop-opacity=".04"/></linearGradient></defs>
+    <path d="M0 114H600" stroke="#87909b" opacity=".6"/>
+    <polygon points="0,114 ${points} 600,114" fill="url(#fill)"/>
+    <polyline points="${points}" stroke="#ffda14" stroke-width="3" fill="none"/>
+    ${labels}</svg>`;
+}
+
+const horizon = 250;
+const tint = (grade) =>
+  grade >= 8
+    ? "#ff9079"
+    : grade >= 4
+      ? "#ffd35a"
+      : grade <= -3
+        ? "#70e7df"
+        : "#e4edf7";
+
+// The speed panel already sampled the current altitude. Only the far
+// endpoint needs a survey read, even when the next landmark is a crest.
+export function gradeAhead(s, altitude, finish = length) {
+  const distance = Math.min(horizon, finish - s);
+  if (distance <= 0) return null;
+  return Math.round((1000 * (at(s + distance) - altitude)) / distance) / 10;
+}
+
+export function legProfile(host) {
+  host.innerHTML = `<svg viewBox="0 0 160 50" preserveAspectRatio="none" aria-label="Elevation to next landmark">
+    <defs><linearGradient id="slopes"></linearGradient></defs>
+    <path fill="url(#slopes)" opacity=".35"/>
+    <path fill="none" stroke="#e4edf7" stroke-width="2"/>
+    <clipPath id="ridden"><rect width="0" height="50"/></clipPath>
+    <path clip-path="url(#ridden)" fill="none" stroke="#ffda16" stroke-width="2.5"/>
+    <circle fill="#ffda16" stroke="#0d1725" stroke-width="2" r="4.5"/>
+    </svg><aside><small></small><strong></strong></aside>`;
+  const [fill, line, progress] = host.querySelectorAll("path");
+  const gradient = host.querySelector("linearGradient");
+  const clip = host.querySelector("rect"),
+    dot = host.querySelector("circle");
+  const label = host.querySelector("small"),
+    value = host.querySelector("strong");
+  let from, to, y, lastGrade;
+  return (start, end, s, altitude, finish = length) => {
+    if (from !== start || to !== end) {
+      from = start;
+      to = end;
+      const spacing = (end - start) / 116;
+      const h = Array.from({ length: 117 }, (_, k) => at(start + k * spacing));
+      const min = Math.min(...h),
+        range = Math.max(...h) - min || 1;
+      y = (a) => 45 - (40 * (a - min)) / range;
+      const path = h
+        .map(
+          (a, k) =>
+            (k ? "L" : "M") +
+            (4 + (152 * k) / 116).toFixed(1) +
+            " " +
+            y(a).toFixed(1),
+        )
+        .join("");
+      // Reuse profile samples for 29 shaded zones, once per leg.
+      let stops = "";
+      for (let k = 4; k < h.length; k += 4) {
+        const slope = (100 * (h[k] - h[k - 4])) / (4 * spacing);
+        stops += `<stop offset="${(k - 2) / 116}" stop-color="${tint(slope)}"/>`;
+      }
+      gradient.innerHTML = stops;
+      fill.setAttribute("d", path + "V49H4Z");
+      line.setAttribute("d", path);
+      progress.setAttribute("d", path);
+    }
+    const x = 4 + 152 * clamp((s - start) / (end - start), 0, 1);
+    clip.setAttribute("width", x);
+    dot.setAttribute("cx", x);
+    dot.setAttribute("cy", clamp(y(altitude), 5, 45));
+    const grade = gradeAhead(s, altitude, finish);
+    const title =
+      grade === null
+        ? "Finished"
+        : finish - s <= horizon
+          ? "To finish"
+          : "Next 250 m";
+    if (label.textContent !== title) label.textContent = title;
+    if (grade !== lastGrade) {
+      lastGrade = grade;
+      value.textContent =
+        grade === null ? "—" : (grade > 0 ? "+" : "") + grade.toFixed(1) + "%";
+      value.style.color = tint(grade);
+    }
+  };
+}
