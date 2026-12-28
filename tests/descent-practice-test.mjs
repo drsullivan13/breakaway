@@ -194,3 +194,53 @@ assert(faster.p.v > steady.p.v && faster.p.s > steady.p.s);
 console.log(
   "Unassisted steering, verge recovery, hairpin lean and acceleration passed",
 );
+
+// Isolate steering from traffic on a straight and in the Peyragudes bend.
+function solo(s, steer, power) {
+  const sim = race();
+  sim.group.splice(0, sim.group.length, sim.p);
+  Object.assign(sim, { direct: true, steer, power, followId: null });
+  Object.assign(sim.p, { s, v: 10, x: 0 });
+  return sim;
+}
+for (const hz of [12, 30, 60, 120]) {
+  for (const steer of [-1, 1]) {
+    const sim = solo(10000, steer, 300);
+    let bank = 0;
+    for (let i = 0; i < hz; i++) {
+      sim.tick(1 / hz);
+      bank = Math.max(bank, -steer * sim.p.bank);
+      assert(sim.p.watts > 299 && sim.p.rpm > 0);
+    }
+    assert(bank > 0.21 && bank < 0.28);
+    const coast = solo(10000, steer, 0);
+    coast.tick(1 / 12);
+    assert(Math.abs(coast.p.bank) < 0.15);
+    assert.equal(coast.p.coastSide, -steer);
+  }
+  const upright = solo(16723, 0, 0);
+  const turning = solo(16723, 1, 300);
+  for (let i = 0; i < hz * 0.75; i++) {
+    upright.tick(1 / hz);
+    turning.tick(1 / hz);
+    assert.equal(upright.p.coastSide, 0);
+  }
+  assert(Math.abs(Math.cos(upright.p.phase)) < 1e-6);
+  assert(turning.p.bank < -0.45 && turning.p.watts === 0);
+  assert(Math.cos(turning.p.phase) < -0.99);
+}
+console.log("Direct power, fork anticipation and level coasting passed");
+
+// A steering reversal turns the bars first. Do not swap the loaded foot
+// until the previous lean has relaxed.
+for (const steer of [-1, 1]) {
+  const sim = solo(10000, steer, 0);
+  for (let i = 0; i < 20; i++) sim.tick(1 / 60);
+  sim.steer = -steer;
+  const p = sim.p;
+  for (let i = 0; i < 2; i++) sim.tick(1 / 60);
+  assert(p.steerLoad * steer > 1.55 && p.bank * steer < -0.16);
+  assert.equal(p.coastSide, -steer);
+  for (let i = 0; i < 6; i++) sim.tick(1 / 60);
+  assert.equal(p.coastSide, steer);
+}

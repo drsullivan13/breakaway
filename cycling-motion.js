@@ -81,6 +81,10 @@ export function advanceCranks(
   // Hysteresis keeps a rider from swapping feet on small steering corrections.
   const acceleration = curvature * r.v * r.v;
   if (Math.abs(acceleration) > 1.55) r.coastSide = Math.sign(acceleration);
+  // In direct steering the fork leads the frame into a turn. Keep the
+  // old foot loaded through a reversal until the frame starts to rise.
+  else if (r.steerLoad != null && Math.abs(r.steerLoad) > 1.55)
+    r.coastSide = Math.sign(r.steerLoad);
   else if (Math.abs(acceleration) < 0.65) r.coastSide = 0;
   const gear = gears[r.gear];
   const freeSpeed = gear ? travelSpeed / (wheelRadius * gear.ratio) : Infinity;

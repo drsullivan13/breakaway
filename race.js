@@ -2256,12 +2256,13 @@ export function race(saved, start = "rolling") {
         : v > 1.5 && (g < 0.01 || tightTurn[station] || cornering)
           ? pedalTurn(r, traction)
           : 0;
-      if (
-        spunOut(r) ||
-        (cornering && v >= limit - 0.2) ||
-        Math.abs(turnLoad) * v * v > 2.12
-      )
-        watts = 0;
+      if (spunOut(r) || (cornering && v >= limit - 0.2)) watts = 0;
+      else if (freeSteer) {
+        // Let the player pedal through ordinary lane changes. Ease off
+        // from 16 to 20 degrees of bank before loading the outside foot.
+        const fade = clamp((Math.abs(r.bank) - 0.28) / 0.07, 0, 1);
+        watts *= 1 - fade * fade * (3 - 2 * fade);
+      } else if (Math.abs(turnLoad) * v * v > 2.12) watts = 0;
       if (state.grid && state.time < 12 && !blocking && !(me && state.brake))
         watts = launchPower(r, state.time, watts);
       if (r.kickAt != null && !r.chasing && watts > 450 && !blocking)
@@ -2482,8 +2483,8 @@ export function race(saved, start = "rolling") {
       );
       // Pre-position the outside foot while freewheeling. Keep it loaded
       // through the apex even if the next bend turns the other way.
-      let pedalBend = 0;
-      if (watts <= 1 && r.v > 1) {
+      let pedalBend = turnLoad;
+      if (!freeSteer && watts <= 1 && r.v > 1) {
         pedalBend = turnLoad || roadBend(r.s);
         if (Math.abs(pedalBend) * r.v * r.v < 1.55) {
           const preview = roadBend(r.s + r.v * (0.59 + (r.id % 7) * 0.018));
