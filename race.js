@@ -127,12 +127,14 @@ function reserveForecast(p) {
 
 // Allow a longer merge on corners and during the standing start.
 // Reserve adjacent lines that will close within 850 ms.
+const passingRange = 3.25;
+const closingRange = (closing) => 2.15 + Math.max(0, closing) * 0.85;
 function needsClearance(gap, side, closing, extended, passing = false) {
   if (extended && side < 0.66 && gap > 2.05) return false;
   return (
-    gap < (extended ? 3.25 : 2.05) ||
+    gap < (extended ? passingRange : 2.05) ||
     passing ||
-    (side >= 0.64 && gap <= 2.15 + Math.max(0, closing) * 0.85)
+    (side >= 0.64 && gap <= closingRange(closing))
   );
 }
 export function race(saved, start = "rolling") {
@@ -898,10 +900,12 @@ export function race(saved, start = "rolling") {
     pilots.fill(null);
     breakRiders.fill(null);
     scores.fill(-Infinity);
+    let fastest = 0;
     // Snapshot positions and rank in the same pass as team selection.
     for (let i = 0; i < group.length; i++) {
       const q = group[i];
       q.previous = q.s;
+      fastest = Math.max(fastest, q.v);
       if (q === p) state.rank = i + 1;
       if (!q.team || q.finish) continue;
       const leader = leaders[q.team];
@@ -934,6 +938,7 @@ export function race(saved, start = "rolling") {
         scores[q.team] = score;
       }
     }
+    return fastest;
   }
   const planClimb = climbPlanner({ grade, roadBend, shoulder });
   const planTurns = relayPlanner({
@@ -1158,7 +1163,7 @@ export function race(saved, start = "rolling") {
     }
     msgTime -= dt;
     orderField(group);
-    organize();
+    const fastest = organize();
     const priorTurn = state.climbTurn;
     planClimb(state, byId, pilots);
     const turn = state.climbTurn;
@@ -2021,15 +2026,18 @@ export function race(saved, start = "rolling") {
       }
       // Apply clearance after tactics have selected a line and speed.
       limit = Math.min(limit, traffic.mergeLimit);
+      // Riders behind still have their start-of-step speeds. Once even
+      // the fastest cannot close this gap, no later wheel can reach us.
+      const rearRange = Math.max(passingRange, closingRange(fastest - v));
       for (let j = i + 1; j < group.length; j++) {
         const q = group[j];
         // Keep the passing lane open when another rider has already
         // pulled alongside and is closing from just over a bike length.
         const gap = r.s - q.previous;
-        if (gap >= 7) break;
+        if (gap >= 7 || gap > rearRange) break;
         const side = Math.abs(q.x - r.x);
         const passing =
-          gap < 3.25 && q.passId === r.id && q.v > v && side >= 0.64;
+          gap < passingRange && q.passId === r.id && q.v > v && side >= 0.64;
         if (!needsClearance(gap, side, q.v - v, extended, passing)) continue;
         // A faster wheel comes into peripheral vision. Use the same short
         // neighbour scan as lateral clearance, including manual player passes.

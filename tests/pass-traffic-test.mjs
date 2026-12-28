@@ -4,6 +4,25 @@ import { scenario } from "./pass-scenario.mjs";
 global.fetch = fetchAsset;
 const { race } = await import("../race.js");
 
+// A wheel closing at 4 m/s can still reach the rider at exactly 5.55 m.
+// Keep the independent limits for an active pass and the 7 m scan cap.
+for (const [gap, speed, passing, blocked] of [
+  [5.55, 14, false, true],
+  [5.551, 14, false, false],
+  [6.99, 16, false, true],
+  [7, 16, false, false],
+  [3.2, 10.1, true, true],
+  [3.25, 10.1, true, false],
+]) {
+  const r = race();
+  for (const q of r.group) q.s -= 50;
+  Object.assign(r.p, { s: gap, v: 10, x: 0, crossSpeed: 0.4 });
+  Object.assign(r.group[1], { s: 0, v: speed, x: 0.66, passId: passing ? 0 : -1 });
+  r.steer = 1;
+  r.tick(0.1);
+  assert.equal(r.p.x === 0, blocked, `rear gap ${gap} at ${speed} m/s`);
+}
+
 function setup(side, gap, speed, blocked) {
   const r = scenario(race, blocked && side > 0, blocked && side < 0);
   const a = r.group[8];
