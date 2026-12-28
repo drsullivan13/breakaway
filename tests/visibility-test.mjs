@@ -17,6 +17,31 @@ for (const sense of [1, -1]) {
   assert.equal(lineup.length, 64);
   for (let j = 2; j < 64; j++) assert.equal((lineup[j].s - p.s) * sense, j - 1);
 }
+// Compare against a full stable sort, including ties at the cut and
+// a player or helper who would otherwise be outside the first 64.
+for (const sense of [1, -1]) {
+  for (let size = 1; size <= 176; size++) {
+    const rows = Array.from({ length: size }, (_, i) => ({
+      id: i,
+      s: (i * 41 + size) % 27,
+    }));
+    const player = rows.at(-1);
+    const helper = size % 2 ? null : rows[0];
+    const priority = (r) => (r === helper ? -2 : r === player ? -1 : 0);
+    const expected = [...rows]
+      .sort((a, b) => priority(a) - priority(b) || sense * (a.s - b.s))
+      .slice(0, 64);
+    const tracked = new Proxy(rows, {
+      set(target, key, value) {
+        assert(key === "length" || Number(key) < 64, "Sorted a discarded rider");
+        target[key] = value;
+        return true;
+      },
+    });
+    nearest(tracked, player, sense, helper);
+    assert.deepEqual(rows, expected);
+  }
+}
 const geo = new T.BoxGeometry();
 const wheel = new T.InstancedMesh(geo, new T.MeshBasicMaterial(), 12);
 geo.userData.shadowIndices = 9;
@@ -43,6 +68,14 @@ for (let i = 0; i < 32; i++) {
   rocks.setMatrixAt(i, matrix.makeTranslation(i * 4, 0, -6));
   rocks.setColorAt(i, color.setRGB(i / 32, 0, 1));
 }
+// slice() preserves the subclass for the immutable source buffers.
+class InstanceBuffer extends Float32Array {
+  subarray() {
+    assert.fail("Allocated a temporary view during instance selection");
+  }
+}
+for (const attr of [rocks.instanceMatrix, rocks.instanceColor])
+  attr.array = new InstanceBuffer(attr.array);
 const select = rockSelection(rocks);
 function volume(x, width) {
   const cam = new T.OrthographicCamera(-width, width, 8, -8, 0.1, 20);
@@ -76,6 +109,41 @@ for (let frame = 0; frame < 250; frame++) {
   select(camera, light);
   assert.equal(rocks.instanceMatrix.version, version);
 }
+// Simulate skipped uploads while a mesh is culled. The next draw must
+// include pending changes even if only a different slot moved this time.
+const attrs = [rocks.instanceMatrix, rocks.instanceColor];
+const gpu = attrs.map((attr) => attr.array.slice());
+for (const attr of attrs) attr.clearUpdateRanges();
+function drawSelection() {
+  for (const [i, attr] of attrs.entries()) {
+    for (const { start, count } of attr.updateRanges)
+      gpu[i].set(attr.array.slice(start, start + count), start);
+    attr.clearUpdateRanges();
+    assert.deepEqual(gpu[i], attr.array);
+  }
+}
+function show(ids) {
+  select({ intersectsSphere: (s) => ids.includes(s.center.x / 4) }, null);
+}
+function checkSpan(start, count) {
+  for (const attr of attrs)
+    assert.deepEqual(attr.updateRanges, [
+      { start: start * attr.itemSize, count: count * attr.itemSize },
+    ]);
+}
+show([0, 2, 4, 6, 8, 10]);
+drawSelection();
+show([0, 2, 5, 6, 8, 10]);
+checkSpan(2, 1);
+show([0, 2, 5, 6, 9, 10]);
+checkSpan(2, 3);
+show([]);
+show([0, 1]);
+checkSpan(1, 4);
+drawSelection();
+show([0, 1, 5, 6, 9, 10]);
+for (const attr of attrs) assert.equal(attr.updateRanges.length, 0);
+drawSelection();
 console.log(
   "Forward and rear order, wheel ranges, shadow-only rocks and camera reversals passed",
 );

@@ -24,33 +24,50 @@ export function shadowRange(mesh) {
   };
 }
 
-// Straight sections normally arrive in camera order. Restore that order
-// after loading a checkpoint in bib order without sorting the simulation.
+// Most frames arrive in camera order. Maintain only the drawable prefix
+// on overtakes and on the first frame of a checkpoint in bib order.
+const riderLimit = 64;
 export function nearest(list, player, sense, helper) {
   const first = helper ? 1 : 0;
   for (let i = first + 1; i < list.length; i++) {
     const q = list[i];
     const distance = q === player ? -Infinity : sense * (q.s - player.s);
-    let j = i;
+    let j = Math.min(i, riderLimit);
     while (
       j > first &&
       list[j - 1] !== player &&
       sense * (list[j - 1].s - player.s) > distance
     ) {
-      list[j] = list[j - 1];
+      if (j < riderLimit) list[j] = list[j - 1];
       j--;
     }
-    list[j] = q;
+    if (j < riderLimit && j !== i) list[j] = q;
   }
-  if (list.length > 64) list.length = 64;
+  if (list.length > riderLimit) list.length = riderLimit;
+}
+
+// A culled mesh can go several frames without Three consuming its updates.
+// Extend its pending span so earlier changes still reach the GPU.
+function uploadSpan(attribute, first, end) {
+  const start = first * attribute.itemSize;
+  const stop = end * attribute.itemSize;
+  const pending = attribute.updateRanges[0];
+  if (pending) {
+    const last = Math.max(stop, pending.start + pending.count);
+    pending.start = Math.min(start, pending.start);
+    pending.count = last - pending.start;
+  } else attribute.addUpdateRange(start, stop - start);
+  attribute.needsUpdate = true;
 }
 
 // Roadside scans are static and their instance transforms are already in
 // world space. Keep the original data so looking back can restore any subset.
 export function rockSelection(mesh) {
   const n = mesh.count,
-    original = mesh.instanceMatrix.array.slice(0, n * 16),
-    colours = mesh.instanceColor.array.slice(0, n * 3);
+    transforms = mesh.instanceMatrix.array,
+    tints = mesh.instanceColor.array,
+    original = transforms.slice(0, n * 16),
+    colours = tints.slice(0, n * 3);
   const geometry = mesh.geometry;
   if (!geometry.boundingSphere) geometry.computeBoundingSphere();
   const matrix = new T.Matrix4();
@@ -73,24 +90,24 @@ export function rockSelection(mesh) {
     }
     mesh.sunCount = count;
     mesh.castShadow = count > 0;
-    let dirty = false;
-    for (let j = 0; j < count + n - end; j++) {
+    const visible = count + n - end;
+    let first = visible,
+      last = -1;
+    for (let j = 0; j < visible; j++) {
       const i = j < count ? selected[j] : selected[n - 1 - (j - count)];
       if (order[j] === i) continue;
       order[j] = i;
-      dirty = true;
-      mesh.instanceMatrix.array.set(
-        original.subarray(i * 16, i * 16 + 16),
-        j * 16,
-      );
-      mesh.instanceColor.array.set(colours.subarray(i * 3, i * 3 + 3), j * 3);
+      if (j < first) first = j;
+      last = j;
+      // Fixed-size copies avoid allocating typed-array views per instance.
+      for (let k = 0; k < 16; k++)
+        transforms[j * 16 + k] = original[i * 16 + k];
+      for (let k = 0; k < 3; k++) tints[j * 3 + k] = colours[i * 3 + k];
     }
-    mesh.count = count + n - end;
-    if (dirty)
-      for (const attr of [mesh.instanceMatrix, mesh.instanceColor]) {
-        attr.clearUpdateRanges();
-        attr.addUpdateRange(0, mesh.count * attr.itemSize);
-        attr.needsUpdate = true;
-      }
+    mesh.count = visible;
+    if (last >= first) {
+      uploadSpan(mesh.instanceMatrix, first, last + 1);
+      uploadSpan(mesh.instanceColor, first, last + 1);
+    }
   };
 }
