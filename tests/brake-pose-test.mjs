@@ -1,5 +1,6 @@
 import { fetchAsset } from "./assets.mjs";
 import assert from "node:assert/strict";
+import { dragArea } from "../handling.js";
 import { Vector3 } from "three";
 import { balance, brakePosture, grip } from "../cycling-motion.js";
 import { pedalStroke, legBuffer } from "../render/riders/rider-leg.js";
@@ -101,14 +102,21 @@ for (const hz of [8, 20, 60, 120]) {
         q.brakeLoad,
         saved.riders.find((o) => o.id === q.id).brakeLoad,
       );
+    // Old checkpoints lack the brace. They should resume exactly like
+    // a rider with relaxed shoulders, then rebuild load from braking.
+    for (const q of saved.riders) q.brakeLoad = 0;
+    const relaxed = resume();
+    const raised = dragArea(copy.p) > dragArea(relaxed.p);
     for (const q of saved.riders) delete q.brakeLoad;
     const legacy = resume();
     assert(legacy.group.every((q) => q.brakeLoad === 0));
     for (let i = 0; i < hz; i++) {
       copy.tick(1 / hz);
+      relaxed.tick(1 / hz);
       legacy.tick(1 / hz);
-      for (let j = 0; j < copy.group.length; j++) {
-        const a = copy.group[j],
+      if (!i) assert.equal(copy.p.v < relaxed.p.v, raised);
+      for (let j = 0; j < relaxed.group.length; j++) {
+        const a = relaxed.group[j],
           b = legacy.group[j];
         assert.equal(a.s, b.s);
         assert.equal(a.v, b.v);
@@ -124,3 +132,47 @@ manual.brake = true;
 manual.tick(0.1);
 assert(manual.p.brakeLoad > 0.4);
 assert.equal(manual.followId, null);
+
+// Match the aerodynamic change to the chest movement across the grip
+// transition. The lever remains released while the rider settles back.
+for (const bank of [-0.48, 0, 0.48]) {
+  for (const posture of [0, 0.2, 0.4, 0.65, 1]) {
+    const rider = { ...probe, posture, bank, steerLoad: 0, brakeLoad: 0 };
+    const base = dragArea(rider);
+    brakePosture(rider, 4, 0.4);
+    const { rise } = balance(rider, posture, 0, 1, 0);
+    assert(Math.abs(dragArea(rider) - base - rise * 0.107 / 0.33) < 1e-12);
+    if (posture === 1) assert(dragArea(rider) > base + 0.035);
+    let prior = dragArea(rider);
+    for (let j = 0; j < 180; j++) {
+      brakePosture(rider, 0, 1 / 60);
+      const next = dragArea(rider);
+      assert(next <= prior && next >= base);
+      prior = next;
+    }
+    assert.equal(prior, base);
+  }
+}
+
+// One second of braking, then one second of coasting on the descent.
+// Air resistance should settle independently of the hydraulic pressure.
+const speeds = [];
+for (const hz of [8, 30, 60, 144]) {
+  const r = race();
+  r.group.splice(1);
+  Object.assign(r.p, { s: 16615, x: 0, v: 17, posture: 1 });
+  r.tuck = r.direct = true;
+  r.power = 0;
+  r.brake = 1;
+  for (let i = 0; i < hz; i++) r.tick(1 / hz);
+  assert(Math.abs(dragArea(r.p) - 0.268) < 0.001);
+  const speed = r.p.v;
+  r.brake = 0;
+  for (let i = 0; i < hz; i++) r.tick(1 / hz);
+  assert.equal(r.vergeSide, 0);
+  assert.equal(r.braking, 0);
+  assert(r.p.v > speed);
+  assert(dragArea(r.p) > 0.212 && dragArea(r.p) < 0.215);
+  speeds.push(r.p.v);
+}
+assert(Math.max(...speeds) - Math.min(...speeds) < 0.005);

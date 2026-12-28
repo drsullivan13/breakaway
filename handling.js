@@ -1,4 +1,4 @@
-import { stanceWeight } from "./cycling-motion.js";
+import { brakeBrace, chestRise, stanceWeight, tuckAngle } from "./cycling-motion.js";
 
 // Grip is a speed multiplier used by the stage's corner planner.
 // Lateral acceleration scales with its square. Reserve room to steer
@@ -44,12 +44,18 @@ export function cornerBrake(limit, grip, lateralLoad) {
 
 // Estimated CdA in m². Standing leaves the hips high even in the drops.
 // Interpolate between the four poses so a grip command cannot jump drag.
-export function dragArea(r) {
+export function dragArea(r, bend = 0) {
   const stand = stanceWeight(r.stand || 0);
   const low = r.posture ?? 0;
-  const seated = 0.319 - 0.107 * low;
+  const tuckSaving = 0.107;
+  const seated = 0.319 - tuckSaving * low;
   const standing = 0.356 - 0.037 * low;
-  return seated + stand * (standing - seated);
+  const base = seated + stand * (standing - seated);
+  if (!r.brakeLoad || r.feed || r.stopFoot || stand === 1) return base;
+  // Estimate the frontal area gained as the chest rises using the
+  // seated hoods-to-drops change (0.107 m² over 0.33 radians).
+  const lean = Math.max(-0.48, Math.min(0.48, r.steerLoad != null ? (r.bank ?? 0) : bend));
+  return base + (tuckSaving / tuckAngle) * chestRise(brakeBrace(r, low, stand, lean), low);
 }
 
 // Critically damp body roll independently of the tyre contact path.

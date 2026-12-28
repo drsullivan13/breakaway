@@ -1454,7 +1454,11 @@ export function race(saved, start = "rolling") {
           }
         }
       }
-      const area = dragArea(r);
+      // Use the posture at step entry for both wind load and wheel work.
+      const lean = r.brakeLoad && r.steerLoad == null
+        ? Math.atan(interpolate(bends, cell, fraction) * v * v / 9.81)
+        : 0;
+      const area = dragArea(r, lean);
       const attacking = r.attackUntil > state.time;
       r.attacking = attacking;
       r.chasing = false;

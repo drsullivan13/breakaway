@@ -264,6 +264,21 @@ function gridProgress(r, travel) {
   return saturate((travel - 0.075) / (0.78 + (r.id % 6) * 0.048));
 }
 
+// Leave reach for a hand changing grip. The torso has the most
+// room to rise once the hands settle on the hoods or in the drops.
+export function brakeBrace(r, tuck, stand, bend) {
+  if (!r.brakeLoad) return 0;
+  const settled = saturate((Math.abs(tuck - 0.4) - 0.1) / 0.3);
+  return stanceWeight(settled) * r.brakeLoad * (1 - stand) *
+    (1 - (r.tops || 0)) * (1 - 0.65 * Math.abs(bend));
+}
+
+export const tuckAngle = 0.33;
+
+export function chestRise(brace, tuck) {
+  return brace * (0.052 + 0.12 * tuck * tuck);
+}
+
 // Common pose for the kit, limb anchors and helmet in bicycle coordinates.
 // The frame moves away from the loaded foot while shoulders stay over the road.
 export function balance(
@@ -339,19 +354,9 @@ export function balance(
   // Raise the chest over the drops and move the pelvis behind the crank.
   // Leave reach for a shoulder check or a hand changing position.
   const bend = direct ? Math.max(-0.48, Math.min(0.48, r.bank || 0)) : lean;
-  const settled = saturate((Math.abs(tuck - 0.4) - 0.1) / 0.3);
-  const brace =
-    settled *
-    settled *
-    (3 - 2 * settled) *
-    (r.brakeLoad || 0) *
-    (1 - stand) *
-    (1 - free) *
-    (1 - reach) *
-    (1 - Math.abs(glance)) *
-    (1 - (r.tops || 0)) *
-    (1 - 0.65 * Math.abs(bend));
-  const rise = brace * (0.052 + 0.12 * tuck * tuck);
+  const brace = brakeBrace(r, tuck, stand, bend) *
+    (1 - free) * (1 - reach) * (1 - Math.abs(glance));
+  const rise = chestRise(brace, tuck);
   const lift =
       saddleRise * (1 - plant) +
       stand * (0.05 - 0.011 * pulse) +
@@ -366,7 +371,7 @@ export function balance(
     rise +
     0.114 * (r.tops || 0) * (1 - reach) +
     0.23 * plant -
-    0.33 * tuck +
+    tuckAngle * tuck +
     stand * (0.045 * climb - 0.055) +
     drive * (0.007 + 0.017 * stand) * pulse +
     breath;
