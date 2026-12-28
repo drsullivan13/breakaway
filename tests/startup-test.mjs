@@ -1,3 +1,4 @@
+import { surveys } from "../survey.js";
 import { launchBrowser } from "./browser.mjs";
 import assert from "node:assert/strict";
 const browser = await launchBrowser();
@@ -98,8 +99,8 @@ try {
     }
     for (const path of ["road.bin", "verge.bin", "places.json"])
       assert(!stats.resources.some((t) => t.path === path), path);
-    for (const name of ["near", "terrain", "relief"]) {
-      assert(stats.resources.some((t) => t.path === name + ".pack"));
+    for (const [name, { pack }] of Object.entries(surveys)) {
+      assert.equal(stats.resources.filter((t) => t.path === pack).length, 1, pack);
       assert(!stats.resources.some((t) => t.path === name + ".bin"));
     }
     assert(stats.resources.some((t) => t.path === "compact/d618/0.webp"));

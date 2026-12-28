@@ -1,46 +1,9 @@
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync, statSync } from "node:fs";
+import { readdirSync, statSync } from "node:fs";
 import { execFileSync } from "node:child_process";
-import { surveys, loadSurvey } from "../survey.js";
+import "./survey-pack-test.mjs";
 import { surveyPhoto } from "../survey-photo.js";
 
-let rawBytes = 0,
-  packedBytes = 0;
-const stream = globalThis.DecompressionStream;
-for (const name of Object.keys(surveys)) {
-  const source = readFileSync(name + ".bin");
-  rawBytes += source.length;
-  packedBytes += statSync(name + ".pack").size;
-  for (const mode of ["gzip", "corrupt", "unsupported"]) {
-    const paths = [];
-    globalThis.DecompressionStream =
-      mode === "unsupported" ? undefined : stream;
-    globalThis.fetch = async (path) => {
-      paths.push(path);
-      return new Response(
-        mode === "corrupt" && path.endsWith(".pack")
-          ? new Uint8Array(30)
-          : readFileSync(path),
-      );
-    };
-    const warn = console.warn;
-    let warned = false;
-    console.warn = () => {
-      warned = true;
-    };
-    try {
-      assert(source.equals(Buffer.from(await loadSurvey(name))));
-    } finally {
-      console.warn = warn;
-    }
-    assert.equal(warned, mode === "corrupt");
-    assert.equal(paths.at(-1), name + (mode === "gzip" ? ".pack" : ".bin"));
-    assert.equal(paths.length, mode === "corrupt" ? 2 : 1);
-  }
-}
-globalThis.DecompressionStream = stream;
-assert(packedBytes < rawBytes * 0.36);
-console.log({ rawBytes, packedBytes });
 let full = 0,
   compact = 0,
   count = 0;

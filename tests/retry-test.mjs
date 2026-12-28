@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { surveys } from "../survey.js";
 import { launchBrowser } from "./browser.mjs";
 import fs from "node:fs";
 fs.mkdirSync("../scratch", { recursive: true });
@@ -38,7 +39,7 @@ try {
       proceed = resolve;
     });
     await page.route(
-      "**/near.pack",
+      "**/" + surveys.near.pack,
       async (route) => {
         await hold;
         await route.abort();
