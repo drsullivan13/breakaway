@@ -1660,6 +1660,7 @@ function* segment(n) {
       yield batch;
       seeds.scatter(side, begin, strip.length, pos, shoulderColors);
       batch.grassRows = seeds.rows;
+      batch.grassBounds = seeds.bounds;
     }
     const ribbonMesh = mesh(
       pos,
@@ -2343,7 +2344,6 @@ export async function create(mode = "auto", initial = 0, progress) {
     }
     rail?.updateCrowd(s);
     rails.updateRange(s);
-    blades.update(chunks, s, rear);
     for (const g of chunks.values()) g.updatePlants?.(s, rear);
     for (let [k, g] of chunks)
       for (let m of g.children)
@@ -2469,6 +2469,7 @@ export async function create(mode = "auto", initial = 0, progress) {
         cam.matrixWorldInverse,
       ),
     );
+    blades.update(chunks, s, rear, viewVolume);
     let lightVolume = null;
     if (!soft) {
       sun.updateMatrixWorld();

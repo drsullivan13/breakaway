@@ -1,3 +1,4 @@
+import { outsideView } from "./view-bounds.js";
 import * as T from "three";
 import { flagClock, courseWind } from "./flags.js";
 import { climate } from "./effects.js";
@@ -14,7 +15,7 @@ function random(seed) {
 export function vergeSeeds(start, low) {
   const enabled = new Uint8Array(160),
     count = perSide(low);
-  let rows;
+  let rows, bounds;
   function allow(s, side) {
     enabled[s - start + (side > 0 ? 1 : 0)] = 1;
   }
@@ -26,6 +27,13 @@ export function vergeSeeds(start, low) {
       const offset = ((s - begin) / 2) * columns;
       if ((offset + columns + 3) * 3 >= pos.length) continue;
       rows ??= new Float32Array(160 * count * 8);
+      bounds ??= new Float32Array(160 * 6);
+      let x0 = Infinity,
+        y0 = Infinity,
+        z0 = Infinity;
+      let x1 = -Infinity,
+        y1 = -Infinity,
+        z1 = -Infinity;
       const rand = random(Math.imul(s + index + 43, 0x62a9d9ed));
       const patch = 0.5 + 0.5 * Math.sin(s * 0.52 + side * 1.8);
       for (let i = 0; i < count; i++) {
@@ -47,6 +55,15 @@ export function vergeSeeds(start, low) {
           (band === 0 ? 0.085 + 0.065 * u : 0.16 + 0.12 * patch) *
           (0.56 + rand() * 0.96);
         const direction = rand() * Math.PI * 2;
+        // Enclose the rotated clump, including the strongest gust and wind.
+        // Fade and snow can only shorten blades towards the buried base.
+        const span = 1.34 * h;
+        x0 = Math.min(x0, rows[k] - span);
+        x1 = Math.max(x1, rows[k] + span);
+        y0 = Math.min(y0, rows[k + 1] - 0.095 * h);
+        y1 = Math.max(y1, rows[k + 1] + 1.09 * h);
+        z0 = Math.min(z0, rows[k + 2] - 1.03 * h);
+        z1 = Math.max(z1, rows[k + 2] + 1.03 * h);
         rows[k + 3] = h;
         rows[k + 4] = Math.cos(direction);
         rows[k + 5] = Math.sin(direction);
@@ -57,19 +74,28 @@ export function vergeSeeds(start, low) {
           (0.76 + 0.48 * rand());
         rows[k + 7] = rand() * 0.55 + 0.26 * patch;
       }
+      const j = 6 * row;
+      bounds[j] = x0;
+      bounds[j + 1] = y0;
+      bounds[j + 2] = z0;
+      bounds[j + 3] = x1;
+      bounds[j + 4] = y1;
+      bounds[j + 5] = z1;
     }
   }
   return {
     allow,
     scatter,
+    get bounds() {
+      return bounds;
+    },
     get rows() {
       return rows;
     },
   };
 }
 
-// One instanced mesh for all active sections. Refresh only when the
-// rider crosses a two-metre boundary or reverses the camera.
+// Share a single grass draw across all visible patches, in road order.
 export function closeGrass(low) {
   const g = new T.InstancedBufferGeometry(),
     rand = random(20975);
@@ -154,25 +180,67 @@ export function closeGrass(low) {
   });
   const mesh = new T.Mesh(g, material);
   mesh.frustumCulled = false;
+  // Cache at most 32 non-empty patches. Only the camera test runs each
+  // frame. Repack the buffer when the window or visible subset changes.
+  const patches = Array.from({ length: reach + 12 }, () => ({
+    source: null,
+    bounds: null,
+    offset: 0,
+    box: 0,
+    visible: false,
+  }));
+  const patchSize = stride / 2;
   let last = -1,
-    reverse;
-  function update(chunks, s, rear) {
+    reverse,
+    count = 0;
+  function update(chunks, s, rear, volume) {
     const row = Math.floor(s / 2);
-    if (row === last && reverse === rear) return;
-    last = row;
-    reverse = rear;
-    const start = row - (rear ? reach / 2 : 5),
-      end = row + (rear ? 5 : reach / 2);
-    let used = 0;
-    for (let i = Math.max(0, start); i <= end; i++) {
-      const section = Math.floor(i / 80),
-        source = chunks.get(section)?.grassRows;
-      const offset = (i % 80) * stride;
-      if (!source) continue;
-      for (let k = offset; k < offset + stride; k += 8) {
-        if (!source[k + 3]) continue;
-        for (let j = 0; j < 8; j++) data.array[used++] = source[k + j];
+    let changed = row !== last || reverse !== rear;
+    if (changed) {
+      last = row;
+      reverse = rear;
+      const start = row - (rear ? reach / 2 : 5),
+        end = row + (rear ? 5 : reach / 2);
+      const previous = count;
+      count = 0;
+      for (let i = Math.max(0, start); i <= end; i++) {
+        const chunk = chunks.get(Math.floor(i / 80));
+        const source = chunk?.grassRows;
+        if (!source) continue;
+        for (let j = 0; j < 2; j++) {
+          const id = (i % 80) * 2 + j;
+          const offset = id * patchSize;
+          // Scatter always fills the entire side of a row or leaves it empty.
+          if (!source[offset + 3]) continue;
+          const patch = patches[count++];
+          patch.source = source;
+          patch.bounds = chunk.grassBounds;
+          patch.offset = offset;
+          patch.box = id * 6;
+        }
       }
+      for (let i = count; i < previous; i++) {
+        patches[i].source = patches[i].bounds = null;
+      }
+    }
+    for (let i = 0; i < count; i++) {
+      const patch = patches[i];
+      const visible =
+        !volume ||
+        !patch.bounds ||
+        !outsideView(patch.bounds, patch.box, volume.planes);
+      if (patch.visible !== visible) {
+        patch.visible = visible;
+        changed = true;
+      }
+    }
+    if (!changed) return;
+    let used = 0;
+    for (let i = 0; i < count; i++) {
+      const { visible, source, offset } = patches[i];
+      if (!visible) continue;
+      for (let j = offset; j < offset + patchSize; j++)
+        data.array[used++] = source[j];
     }
     mesh.visible = used > 0;
     g.instanceCount = used / 8;

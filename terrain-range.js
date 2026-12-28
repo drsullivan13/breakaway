@@ -1,3 +1,5 @@
+import { outsideView } from "./view-bounds.js";
+
 // Terrain tiles share world coordinates with the camera frustum. Keep the
 // existing index order and one draw call. Only trim consecutive blocks at
 // the ends, so an invisible gap never discards a visible mountain behind it.
@@ -39,26 +41,11 @@ export function terrainRange(geometry, index, start = 0, count = index.count) {
     bounds[i + 4] = y1;
     bounds[i + 5] = z1;
   }
-  function outside(i, planes) {
-    for (let j = 0; j < planes.length; j++) {
-      const { normal: n, constant } = planes[j];
-      // Furthest corner along the plane normal, plus 25 cm for float error.
-      if (
-        n.x * bounds[n.x < 0 ? i : i + 3] +
-          n.y * bounds[n.y < 0 ? i + 1 : i + 4] +
-          n.z * bounds[n.z < 0 ? i + 2 : i + 5] +
-          constant <
-        -0.25
-      )
-        return true;
-    }
-    return false;
-  }
   return function select({ planes }) {
     let lo = 0,
       hi = bounds.length;
-    while (lo < hi && outside(lo, planes)) lo += 6;
-    while (hi > lo + 6 && outside(hi - 6, planes)) hi -= 6;
+    while (lo < hi && outsideView(bounds, lo, planes)) lo += 6;
+    while (hi > lo + 6 && outsideView(bounds, hi - 6, planes)) hi -= 6;
     const first = Math.min(count, (lo / 6) * stride);
     geometry.setIndex(index);
     geometry.setDrawRange(

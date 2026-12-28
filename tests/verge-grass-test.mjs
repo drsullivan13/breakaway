@@ -1,4 +1,5 @@
 import { fetchAsset } from "./assets.mjs";
+import * as T from "three";
 import assert from "node:assert/strict";
 import { vergeHeight } from "../verge-height.js";
 const saved = global.fetch;
@@ -45,7 +46,10 @@ for (const low of [false, true]) {
         roots++;
       }
     }
-    chunks.set(start / 160, { grassRows: seeds.rows });
+    chunks.set(start / 160, {
+      grassRows: seeds.rows,
+      grassBounds: seeds.bounds,
+    });
   }
   const { mesh, update } = closeGrass(low);
   const g = mesh.geometry,
@@ -68,6 +72,48 @@ for (const low of [false, true]) {
       }
     }
   }
+  // Bound every rotated vertex at the limits of gust, wind and fade. Snow
+  // scales height towards the root, which is already inside this interval.
+  const pos = g.attributes.position;
+  const t = g.attributes.leaf;
+  const count = low ? 14 : 32;
+  for (const { grassRows: rows, grassBounds: box } of chunks.values()) {
+    for (let k = 0; k < rows.length; k += 8) {
+      const j = Math.floor(k / (8 * count)) * 6;
+      const h = rows[k + 3],
+        cos = rows[k + 4],
+        sin = rows[k + 5];
+      for (let v = 0; v < pos.count; v++) {
+        const x = rows[k] + h * (cos * pos.getX(v) - sin * pos.getZ(v));
+        const z = rows[k + 2] + h * (sin * pos.getX(v) + cos * pos.getZ(v));
+        const reach = h * 0.305 * t.getX(v) ** 2;
+        assert(x - reach >= box[j] - 1e-4 && x + reach <= box[j + 3] + 1e-4);
+        assert(z >= box[j + 2] - 1e-4 && z <= box[j + 5] + 1e-4);
+        assert(rows[k + 1] - 0.095 * h >= box[j + 1] - 1e-4);
+        assert(rows[k + 1] + (pos.getY(v) - 0.095) * h <= box[j + 4] + 1e-4);
+      }
+    }
+  }
+  // At a section seam, switch the visible side without moving the rider.
+  const plane = new T.Plane(new T.Vector3(1, 0, 0), 0);
+  const volume = { planes: [plane] };
+  for (const sign of [1, -1, 1]) {
+    plane.normal.x = sign;
+    update(chunks, 160, false, volume);
+    assert.equal(g.instanceCount, capacity / 2);
+    for (let i = 0; i < g.instanceCount; i++)
+      assert(buffer.array[8 * i] * sign > 0);
+    const version = buffer.version;
+    update(chunks, 160.5, false, volume);
+    assert.equal(buffer.version, version);
+  }
+  plane.constant = -100;
+  update(chunks, 160, false, volume);
+  assert(!mesh.visible && g.instanceCount === 0);
+  plane.constant = 100;
+  update(chunks, 160, false, volume);
+  assert(mesh.visible && g.instanceCount === capacity);
+
   update(chunks, 1000, false);
   assert.equal(mesh.visible, false);
   update(chunks, 160, false);
