@@ -9,7 +9,7 @@ export function raceGroups(r) {
   let own = -1;
   for (const q of active) {
     let row = groups.at(-1);
-    if (!row || row.tail.s - q.s >= 13) {
+    if (!row || r.gapMetres(row.tail, q) >= 13) {
       row = { front: q, tail: q, count: 0, allies: 0 };
       groups.push(row);
     }

@@ -378,7 +378,7 @@ export function race(saved, start = "rolling") {
           // Use the draft meter's measurement from this refresh. The hint
           // still works outside the meter's 2–13 m display window.
           const wheel = guide?.id === q.id ? guide : null;
-          const ideal = wheel?.centre ?? q.x + wake(q.s - p.s, air.slope);
+          const ideal = wheel?.centre ?? q.x + wake(gapMetres(q), air.slope);
           if (Math.abs(ideal) > (wheel?.limit ?? lineLimit(p.s)) + 0.32)
             return "No room";
         }
@@ -533,18 +533,21 @@ export function race(saved, start = "rolling") {
     const offset = slope ? wake(2.7, slope) : 0;
     let best = Infinity,
       pick = null;
-    riderWindow(state, riders, guide ? -2.05 : 2, 13, nearby);
+    // On this stage even the shortest 20-station span exceeds 13 m.
+    // Keep clearance in station coordinates and score shelter in metres.
+    riderWindow(state, riders, guide ? -2.05 : 2, 20, nearby);
     for (let i = nearby.first; i < riders.length; i++) {
       const q = riders[i];
       if (q.previous < nearby.back) break;
       if (q === p || q.finish) continue;
-      const gap = q.s - p.s;
+      const separation = q.s - p.s;
+      const gap = separation >= 2 ? gapMetres(q) : 0;
       const eligible =
         gap >= 2 &&
         gap <= 13 &&
         !(q === helper && mission) &&
         q.id !== state.pacerExit?.id;
-      let blocker = guide && Math.abs(gap) < 2.05 ? q : null;
+      let blocker = guide && Math.abs(separation) < 2.05 ? q : null;
       if (eligible) {
         const centre = q.x + (slope ? wake(gap, slope) : 0);
         const side = Math.abs(centre - p.x);
@@ -557,7 +560,7 @@ export function race(saved, start = "rolling") {
         if (cost < best) {
           if (guide) {
             // At 2–2.05 m a displaced pick becomes a potential blocker.
-            blocker = guide.gap < 2.05 ? pick : null;
+            blocker = pick && pick.s - p.s < 2.05 ? pick : null;
             guide.gap = gap;
             guide.centre = centre;
           }
@@ -595,14 +598,11 @@ export function race(saved, start = "rolling") {
     if (!q || q.finish) return null;
     guide.id = q.id;
     if (following) {
-      guide.gap = q.s - p.s;
+      guide.gap = gapMetres(q);
       if (guide.gap < 2 || guide.gap > 13) return null;
       guide.centre = q.x + (air.slope ? wake(guide.gap, air.slope) : 0);
     }
     const width = shelterWidth(guide.gap);
-    // The displayed distance follows the road. Keep the band aligned
-    // with the simulation's station-based wake and clearance rules.
-    guide.gap = gapMetres(q);
     const left = Math.max(-limit, guide.centre - width);
     const right = Math.min(limit, guide.centre + width);
     if (width < 0) guide.status = "Close gap";
@@ -970,6 +970,10 @@ export function race(saved, start = "rolling") {
   // The front of the group moves first. Pair the longitudinal snapshot
   // with the same instant across the road when sampling its wake.
   const entryX = new Float64Array(176);
+  const entryMetres = new Float64Array(176);
+  function driftFrom(ahead, behind, slope) {
+    return slope ? wake(entryMetres[ahead.id] - entryMetres[behind.id], slope) : 0;
+  }
   // Pick one nearby teammate for each protected rider. A spent rider peels off.
   function organize() {
     pilots.fill(null);
@@ -988,6 +992,7 @@ export function race(saved, start = "rolling") {
       const q = group[i];
       q.previous = q.s;
       entryX[q.id] = q.x;
+      entryMetres[q.id] = courseMetres(q.s);
       fastest = Math.max(fastest, q.v);
       if (q === p) state.rank = i + 1;
       if (!q.team || q.finish) continue;
@@ -1084,6 +1089,7 @@ export function race(saved, start = "rolling") {
     // Delay the Wasm call until there is a wheel worth scoring.
     let offset;
     const canDraft = !airState || airState.along > 0;
+    const metres = entryMetres[r.id];
     // A wake can extend past the usual flank only on its downwind side.
     // Bound the signed lateral gap once for all wheels in this scan.
     const minOffset = slope < 0 ? -flankReach - maxDrift : -flankReach;
@@ -1112,7 +1118,8 @@ export function race(saved, start = "rolling") {
       }
       const d = q.previous - r.s;
       if (d > scanDistance) break;
-      if (d > 13 && (tow || blocking || !r.team)) break;
+      const gap = entryMetres[q.id] - metres;
+      if (d > 13 && gap >= 13 && (tow || blocking || !r.team)) break;
       const dx = r.x - q.x;
       const w = Math.abs(dx);
       // Reuse this gap and lateral separation for steering. The clearance
@@ -1144,20 +1151,20 @@ export function race(saved, start = "rolling") {
         d > 2.25 &&
         d - maxTowBonus < wheel &&
         w < Math.min(3.7, 0.8 + d * 0.25);
-      const sheltering = canDraft && d > 1 && d < 13;
+      const sheltering = canDraft && gap > 1 && gap < 13;
       const wakeGap = sheltering ? r.x - entryX[q.id] : dx;
       if (!candidate && !sheltering && w >= 0.66) continue;
       // Gaps increase through this scan. Tied wheels share the same drift,
       // and after saturation every more distant wheel has that drift too.
-      if (d > sampledGap && (sheltering || candidate)) {
+      if (gap > sampledGap && (sheltering || candidate)) {
         // A wheel may have changed lanes since the wake snapshot.
         // Always check live braking clearance and possible tows.
         if (
           !candidate && w >= 0.66 &&
           (wakeGap < minOffset || wakeGap > maxOffset)
         ) continue;
-        drift = wake(d, slope);
-        sampledGap = Math.abs(drift) === maxDrift ? Infinity : d;
+        drift = wake(gap, slope);
+        sampledGap = Math.abs(drift) === maxDrift ? Infinity : gap;
       }
       const wakeOffset = wakeGap - drift;
       const miss = Math.abs(wakeOffset);
@@ -1166,15 +1173,15 @@ export function race(saved, start = "rolling") {
       if (sheltering && miss < flankReach) {
         // A wheel coming alongside loses the last metre of shelter
         // progressively, with zero slope at both ends of the transition.
-        const tail = d - 1;
+        const tail = gap - 1;
         const overlap = tail >= 1 ? 1 : tail * tail * (3 - 2 * tail);
         if (miss < 1.1) {
-          const reduction = shelter(d, miss) * overlap;
+          const reduction = shelter(gap, miss) * overlap;
           draft = Math.max(draft, reduction);
           total += reduction;
         }
         const flank =
-          (overlap * (1 - d / 13) * miss * (flankReach - miss)) / 1.21;
+          (overlap * (1 - gap / 13) * miss * (flankReach - miss)) / 1.21;
         if (wakeOffset > 0) left += flank;
         else right += flank;
       }
@@ -1514,7 +1521,7 @@ export function race(saved, start = "rolling") {
               const stretch = r.s - leader.previous - 3.2;
               watts = Math.max(0, watts - Math.max(0, stretch) * 36);
             }
-            if (!blocking) target = threat.x + (slope ? wake(gap, slope) : 0);
+            if (!blocking) target = threat.x + driftFrom(threat, r, slope);
           } else {
             watts += 108;
             if (!blocking) target = threat.x;
@@ -1548,7 +1555,7 @@ export function race(saved, start = "rolling") {
             budget,
             Math.max(watts, match + 18 * (gap - 2.8) + 54 * (pilot.v - v)),
           );
-          target = pilot.x + (slope ? wake(gap, slope) : 0);
+          target = pilot.x + driftFrom(pilot, r, slope);
           r.wheelId = pilot.id;
         } else if (setting) {
           if (turn.exit === null) {
@@ -1570,7 +1577,7 @@ export function race(saved, start = "rolling") {
           const gap = pilot.previous - r.s;
           target =
             turn.exit === null
-              ? pilot.x + clamp(wake(gap, slope), -0.3, 0.3)
+              ? pilot.x + clamp(driftFrom(pilot, r, slope), -0.3, 0.3)
               : turn.line;
           watts = follow(
             v,
@@ -1602,7 +1609,7 @@ export function race(saved, start = "rolling") {
           pilot.s < r.s + 10 &&
           !blocking
         ) {
-          target = pilot.x + (slope ? wake(pilot.previous - r.s, slope) : 0);
+          target = pilot.x + driftFrom(pilot, r, slope);
           watts += clamp(
             (pilot.s - r.s - 2.8) * 14 + (pilot.v - v) * 38,
             -55,
@@ -1741,7 +1748,7 @@ export function race(saved, start = "rolling") {
           else if (
             gap <= 4.2 &&
             Math.abs(
-              clamp(q.x + (slope ? wake(gap, slope) : 0), -lateral, lateral) -
+              clamp(q.x + driftFrom(q, r, slope), -lateral, lateral) -
                 r.x,
             ) < 0.72 &&
             Math.abs(v - q.v) < 0.86
@@ -1765,7 +1772,7 @@ export function race(saved, start = "rolling") {
               airDelta,
               rolling,
             );
-            target = q.x + (slope ? wake(gap, slope) : 0);
+            target = q.x + driftFrom(q, r, slope);
             limit = Math.min(
               limit,
               Math.max(0, q.v + clamp((gap - 2.65) * 0.57, -0.45, 2.05)),
@@ -1777,8 +1784,8 @@ export function race(saved, start = "rolling") {
         if (dragging || state.steer || state.brake) state.followId = null;
         if (state.followId !== null) {
           const q = byId[state.followId];
-          const gap = q ? q.previous - r.s : Infinity;
-          if (gap > 16 || gap < 1.45 || q.finish) {
+          const gap = q && !q.finish ? entryMetres[q.id] - entryMetres[r.id] : Infinity;
+          if (gap > 16 || gap < 1.45 || q.previous - r.s < 1.45) {
             state.followId = null;
             say("Wheel lost");
           } else {
@@ -1797,7 +1804,7 @@ export function race(saved, start = "rolling") {
             );
             if (g < -0.035)
               watts = Math.max(watts, downhillEffort(q, v, gap - 2.8, ceiling));
-            target = q.x + (slope ? wake(gap, slope) : 0);
+            target = q.x + driftFrom(q, r, slope);
             limit = Math.min(limit, Math.max(0, q.v + (gap - 2.55) * 0.6));
           }
         }
@@ -1841,7 +1848,7 @@ export function race(saved, start = "rolling") {
             target = p.x + (p.x > 0 ? -1 : 1);
           else if (pace && delta > 1.3) target = p.x + (p.x > 0 ? -1 : 1);
           else
-            target = p.x + (slope && !pace ? wake(p.previous - r.s, slope) : 0);
+            target = p.x + (pace ? 0 : driftFrom(p, r, slope));
         }
         watts = clamp(
           effort +
@@ -2091,7 +2098,7 @@ export function race(saved, start = "rolling") {
         if (gap > 2.05) {
           // Shield the captain from the wind. Hold a steady course once
           // they select Wheel, leaving space for them on the sheltered side.
-          const offset = slope ? wake(gap, slope) : 0;
+          const offset = driftFrom(r, p, slope);
           target =
             offset && state.followId === r.id
               ? clamp(

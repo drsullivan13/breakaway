@@ -1,9 +1,10 @@
 import { windLine } from "./wind-scenario.mjs";
 import { fetchAsset } from "./assets.mjs";
 import assert from "node:assert/strict";
-import { radioPanel } from "../radio.js";
+import { readFileSync } from "node:fs";
+import { raceGroups, radioPanel } from "../radio.js";
 global.fetch = fetchAsset;
-const { race, airflow, at } = await import("../race.js");
+const { race, airflow, at, stationAfter, roadDistance, length } = await import("../race.js");
 const { report } = await import("../telemetry.js");
 function ride(files, rows, v = 11, wind = 0, s = 28205) {
   const r = race();
@@ -119,7 +120,7 @@ function passingDraft(side, offset, gap) {
   const leader = sim.group[8];
   sim.direct = true;
   sim.group.splice(0, sim.group.length, leader, sim.p);
-  Object.assign(leader, { s: 14610 + gap, v: 12, x: 0 });
+  Object.assign(leader, { s: stationAfter(14610, gap), v: 12, x: 0 });
   Object.assign(sim.p, { s: 14610, v: 14, x: side * offset });
   sim.tick(1 / 60);
   return sim.p;
@@ -144,5 +145,41 @@ for (const side of [-1, 1]) {
     if (gap === 1.5) assert.equal(next.draft, full / 2);
     if (gap <= 1.01) assert(next.draft < 0.001 * full);
     if (gap <= 1) assert.equal(next.draft, 0);
+  }
+}
+
+// The guide scans 20 stations. Distance is linear between 5-station knots,
+// so checking every knot also covers every fractional starting point.
+for (let s = 0; s <= length - 20; s += 5)
+  assert(roadDistance(s + 20) - roadDistance(s) > 13);
+
+const { instance } = await WebAssembly.instantiate(readFileSync("physics.wasm"));
+const { shelter, wake } = instance.exports;
+for (const wind of [-0.1, 0, 0.1]) {
+  for (const separation of [8, 14, 18, 20]) {
+    const r = race();
+    const s = 25665, q = r.group[8];
+    r.wind = wind;
+    Object.assign(r.p, { s, previous: s, x: 0, v: 6 });
+    Object.assign(q, { s: s + separation, previous: s + separation, x: 0, v: 6 });
+    r.group.splice(0, 176, q, r.p);
+    r.maxAdvance = 0;
+    const metres = roadDistance(q.s) - roadDistance(s);
+    const air = airflow(s, 6, wind);
+    const band = r.draftGuide(air);
+    assert.equal(raceGroups(r).groups.length, metres < 13 ? 1 : 2);
+    if (metres >= 13) {
+      assert.equal(band, null);
+      r.tick(0.01);
+      assert.equal(r.p.draft, 0);
+      continue;
+    }
+    assert.equal(band.gap, metres);
+    assert.equal(band.centre, wake(metres, air.slope) + 0);
+    r.p.x = band.centre;
+    r.action("KeyW");
+    r.tick(0.01);
+    assert.equal(r.followId, q.id);
+    assert(Math.abs(r.p.draft - shelter(metres, 0)) < 1e-9);
   }
 }
