@@ -431,6 +431,9 @@ function rider(batch, r, race, legs, arms, exchange, detailed, cast, turn, poses
   const features = batch.features(r.id, Math.abs(s - focus), detailed, race.rear);
   const distant = !(features & roadModel);
   base.updateMatrix();
+  // Capture travel after both tyres meet the road, before the frame
+  // leans. The shared base matrix is overwritten by the next rider.
+  if (surface && batch.rearward) batch.rearward.setFromMatrixColumn(base.matrix, 2);
   const closeBike = r.id === batch.closeBike;
   const reflect = batch.mirror && Math.abs(r.s - race.p.s) < 15;
   const turning = !distant || cast || reflect;
@@ -2130,6 +2133,7 @@ export async function create(mode = "auto", initial = 0, progress) {
   }
   bikes.roadSections = chunks;
   bikes.surface = surfaceContact();
+  bikes.rearward = soft ? null : new V(0, 0, 1);
   bikes.spray = spray(scene);
   const falling = precipitation(scene, soft);
   const ahead = roadAhead(segment, release);
@@ -2522,7 +2526,7 @@ export async function create(mode = "auto", initial = 0, progress) {
     if (next) renderer.setDrawingBufferSize(innerWidth, innerHeight, next);
     falling(race, cam, renderer.domElement.height, poses[playerSlot + 1], reduced.matches);
     renderer.render(scene, cam);
-    finishFrame(speed, trackSide ? cam : null, sin, cos, slope);
+    finishFrame(speed, projectionView, bikes.rearward);
     // Use the final banked camera so the pursuit marker follows the same
     // rider through camera changes and adaptive render resolution.
     if (marked) {

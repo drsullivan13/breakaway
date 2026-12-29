@@ -1,6 +1,6 @@
 import { fetchAsset } from "./assets.mjs";
 import assert from "node:assert/strict";
-import { PerspectiveCamera, Vector3 } from "three";
+import { Matrix4, PerspectiveCamera, Vector3 } from "three";
 global.fetch = fetchAsset;
 const { at, direction, shoulder } = await import("../race.js");
 const { trackingCamera } = await import("../tracking-camera.js");
@@ -81,14 +81,51 @@ for (const aspect of [390 / 844, 1, 16 / 9]) {
 const { trackingFlow } = await import("../effects.js");
 const camera = new PerspectiveCamera(54, 1.6, 0.1, 1000);
 const flow = new Vector3();
+const projectionView = new Matrix4();
+const rearward = new Vector3(0, 0, 1);
 for (const side of [-1, 1]) {
   camera.position.set(side * 3, 0, 0);
   camera.lookAt(0, 0, 0);
   camera.updateMatrixWorld();
-  trackingFlow(flow, camera, 0, 1, 0);
+  projectionView.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+  trackingFlow(flow, projectionView, rearward);
   assert(Math.abs(flow.z) < 1e-6 && Math.abs(flow.y) < 1e-6);
   assert(flow.x * side < -0.5);
 }
+// Compare the flow field against a fixed point seen from two camera
+// positions one centimetre apart. Include lane changes, a high chase
+// camera, reverse view and banked portrait and landscape projections.
+let worstFlow = 0;
+for (const aspect of [390 / 844, 16 / 9]) {
+  camera.aspect = aspect;
+  camera.fov = aspect < 1 ? 81 : 68;
+  camera.updateProjectionMatrix();
+  for (const yaw of [0, 0.17, Math.PI - 0.25]) {
+    for (const pitch of [-0.5, -0.12, 0.08]) {
+      camera.rotation.set(pitch, yaw, 0.02, "YXZ");
+      for (const cross of [-0.38, 0, 0.38]) {
+        camera.position.set(3821, 1278, -14205);
+        camera.updateMatrixWorld();
+        projectionView.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+        rearward.set(cross, -0.08, Math.sqrt(1 - cross * cross)).normalize();
+        trackingFlow(flow, projectionView, rearward);
+        const world = camera.localToWorld(new Vector3(-1.2, -1.1, -7));
+        const before = world.clone().project(camera);
+        camera.position.addScaledVector(rearward, -0.01);
+        camera.updateMatrixWorld();
+        const after = world.clone().project(camera);
+        const depth = -camera.worldToLocal(world).z;
+        for (const axis of ["x", "y"]) {
+          const measured = (after[axis] - before[axis]) * 0.5 * depth / 0.01;
+          const prediction = flow[axis] + before[axis] * 0.5 * flow.z;
+          worstFlow = Math.max(worstFlow, Math.abs(measured - prediction));
+        }
+      }
+    }
+  }
+}
+assert(worstFlow < 1e-8);
+console.log({ worstFlow });
 trackingFlow(flow, null);
 assert.deepEqual(flow.toArray(), [0, 0, 1]);
 console.log("Lateral tracking blur and radial chase reset passed");

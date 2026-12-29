@@ -242,17 +242,17 @@ export function spray(scene) {
   }
   return { reset, add, finish };
 }
-// Camera-space travel determines the vanishing point. Across the road,
-// foreground motion is almost horizontal. Behind the rider it is radial.
-// Keep the original chase exposure when there is no tracking camera.
-export function trackingFlow(out, camera, sin, cos, slope) {
-  if (!camera) return out.set(0, 0, 1);
-  out.set(-sin, slope, -cos).transformDirection(camera.matrixWorldInverse);
-  const projection = camera.projectionMatrix.elements;
+// Project the bike's local +Z (rearward) axis as a direction, w = 0.
+// A stationary road point moves backwards by this vector for each metre
+// ridden. The perspective divide contributes the radial term -clip.w.
+export function trackingFlow(out, projectionView, rearward) {
+  if (!projectionView) return out.set(0, 0, 1);
+  const m = projectionView.elements;
+  const { x, y, z } = rearward;
   return out.set(
-    -0.5 * projection[0] * out.x,
-    -0.5 * projection[5] * out.y,
-    -out.z,
+    0.5 * (m[0] * x + m[4] * y + m[8] * z),
+    0.5 * (m[1] * x + m[5] * y + m[9] * z),
+    -(m[3] * x + m[7] * y + m[11] * z),
   );
 }
 
@@ -320,7 +320,7 @@ export function lens(renderer, soft) {
  vec3 c=centre.rgb;
  float outer=smoothstep(.2,.6,length(r))*smoothstep(.1,.34,abs(r.x));
  float motion=clamp(5.*centre.a-4.,0.,1.);
- vec2 offset=outer*speed*motion*clamp(flow.xy+r*flow.z,vec2(-.55),vec2(.55))*.016;
+ vec2 offset=outer*speed*motion*clamp(flow.xy+(st-.5)*flow.z,vec2(-.55),vec2(.55))*.016;
  if(dot(offset,offset)>.00015*.00015){
   c=(c*2.+scenery(st+offset,c)+scenery(st-offset,c)
      +scenery(st+offset*2.,c)+scenery(st-offset*2.,c))/6.;
@@ -337,8 +337,8 @@ export function lens(renderer, soft) {
     camera = new T.Camera();
   pass.frustumCulled = false;
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
-  return (speed, tracking, sin, cos, slope) => {
-    trackingFlow(uniforms.flow.value, tracking, sin, cos, slope);
+  return (speed, projectionView, rearward) => {
+    trackingFlow(uniforms.flow.value, projectionView, rearward);
     const { width: w, height: h } = renderer.domElement;
     if (!frame || frame.image.width !== w || frame.image.height !== h) {
       frame?.dispose();

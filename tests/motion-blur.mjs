@@ -38,14 +38,17 @@ try {
       stripe.scale.setScalar(0.25);
       scene.add(stripe);
     }
-    window.shot = (speed, distance = 8, background = 0.8) => {
+    window.shot = (speed, distance = 8, background = 0.8, aligned = false) => {
       renderer.setClearAlpha(background);
       // Keep the stripe exactly four pixels wide as its depth changes.
       const stripe = scene.children[1];
       stripe.scale.setScalar(distance / 32);
       stripe.position.set((488 - 256) * distance / 32, 0, -distance);
       renderer.render(scene, camera);
-      finish(speed, null);
+      // Aim along the ray through the right stripe. Its screen position
+      // should stay fixed, even though it is near the edge of the frame.
+      const rearward = stripe.position.clone().normalize().negate();
+      finish(speed, aligned ? camera.projectionMatrix : null, rearward);
       const row = new Uint8Array(512 * 4);
       gl.readPixels(0, 32, 512, 1, gl.RGBA, gl.UNSIGNED_BYTE, row);
       if (gl.getError() !== gl.NO_ERROR) throw Error("GL read failed");
@@ -61,6 +64,8 @@ try {
   assert.deepEqual(fast.slice(0, 64), still.slice(0, 64));
   assert(fast[488] < still[488] - 30);
   assert.equal(fast[484], still[484], "sky stays sharp next to a near object");
+  const aligned = await page.evaluate(() => window.shot(1, 8, 0.8, true));
+  assert.deepEqual(aligned, still);
   const foreground = await page.evaluate(() => window.shot(1, 8, 1));
   assert(foreground[484] > still[484] + 10);
   const middle = await page.evaluate(() => window.shot(1, 24));

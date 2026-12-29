@@ -3,7 +3,7 @@ import { Object3D } from "three";
 import { fetchAsset } from "./assets.mjs";
 
 global.fetch = fetchAsset;
-const { at, direction, roadSlope, roadXZ } = await import("../race.js");
+const { at, direction, roadSlope, roadXZ, race } = await import("../race.js");
 const { sampleRoadPose, alignRoadPose, sectionFrames } =
   await import("../road-pose.js");
 // Map and visibility reads must agree with the individual channels
@@ -99,3 +99,29 @@ for (const start of [0, 160, 64960]) {
     assert.equal(edge(s), 3 + s / 100000);
   }
 }
+
+// Compare metres travelled in the renderer with integrated wheel speed,
+// including the different arc lengths on either side of the centre line.
+let distanceError = 0;
+for (const s of [16660, 16728, 25585, 28205, 35630]) {
+  for (const x of [-1, 0, 1]) {
+    const sim = race();
+    sim.group.splice(1);
+    Object.assign(sim, { direct: true, steer: 0.25, power: 0 });
+    const p = sim.p;
+    Object.assign(p, { s, x, v: 22 / 3.6 });
+    let wheel = 0, rendered = 0;
+    sampleRoadPose(poses, 0, s, x);
+    for (let i = 0; i < 60; i++) {
+      const speed = p.v;
+      const [px, py, pz] = poses;
+      sim.tick(1 / 60);
+      sampleRoadPose(poses, 0, p.s, p.x);
+      wheel += (speed + p.v) / 120;
+      rendered += Math.hypot(poses[0] - px, poses[1] - py, poses[2] - pz);
+    }
+    distanceError = Math.max(distanceError, Math.abs(rendered / wheel - 1));
+  }
+}
+assert(distanceError < 0.005);
+console.log({ distanceError });
