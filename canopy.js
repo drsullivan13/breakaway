@@ -9,11 +9,20 @@ import { cols, rows, sections, span } from "./woodland.js";
 export const canopyVertex = `
 attribute vec4 roadPlace; attribute vec3 chalkPlace; varying vec3 vChalk;
 varying vec2 canopyUV, aggregateShift;
-varying float pavementMetres, paintMetres, markingStyle, edgeInset, kerb;
+varying vec4 wearPlace;
+varying float paintMetres, markingStyle, edgeInset, kerb;
 `;
 export const canopyCoordinates = `
 vChalk=chalkPlace;
-pavementMetres=uv.y*5.;
+float pavementMetres=uv.y*5.;
+// Warp the 64 m repair tile independently of the paint and stone scan.
+// The longitudinal derivative stays between .81 and 1.19. Leave the
+// coordinate unwrapped for continuous mip selection across row seams.
+vec4 wave=sin(pavementMetres*vec4(.127,.073,.19,.021));
+wearPlace=vec4(.5+uv.x*.625+.026*wave.x,
+               (pavementMetres+1.6*wave.y+3.4*wave.w)/64.,
+               .09+.09*wave.z,
+               .72+.28*wave.w);
 // Use continuous stage distance on both copies of a section boundary.
 // Interpolate shifts between road rows, leaving the paint and wear fixed.
 aggregateShift=vec2(.089,.11)*sin(pavementMetres*vec2(.23,.31))
@@ -35,7 +44,8 @@ export const canopyFragment =
   paintShader +
   `
 varying vec2 canopyUV, aggregateShift;
-varying float pavementMetres, paintMetres, markingStyle, edgeInset, kerb;
+varying vec4 wearPlace;
+varying float paintMetres, markingStyle, edgeInset, kerb;
 uniform sampler2D forestShade;
 float roadLateral(){ return (canopyUV.x-.5)*${span}.; }
 float canopyCover(){

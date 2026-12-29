@@ -31,7 +31,8 @@ for (const wheel of [contact.front, contact.rear])
 // A narrow raised seam crosses only the left half of the road. Both
 // wheels can cross it entirely between draws.
 const strip = new Uint8Array(256 * 2048 * 2);
-for (let j = 33 * 32; j < 33 * 32 + 4; j++)
+// At 161 m the warped tile position is 31.031 m.
+for (let j = 31 * 32 + 1; j < 31 * 32 + 5; j++)
   for (let i = 0; i < 128; i++) strip[(j * 256 + i) * 2] = 255;
 function traverse(x, weather = 0, s = 160, v = 12) {
   contact.reset();

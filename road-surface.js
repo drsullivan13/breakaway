@@ -54,11 +54,11 @@ export function roadSurface(map, uv, color) {
     float stone=texture2D(${map},pavement.yx*1.73+.36,-.35).g;
     float grit=clamp((stone-.082)*3.3,-.17,.31);
     // Follow each lane centre while keeping the tyre spacing fixed.
-    float track=abs(abs(.5*(x-edgeInset)+.09+.09*sin(.19*pavementMetres))-.77);
+    float track=abs(abs(.5*(x-edgeInset)+wearPlace.z)-.77);
     float polish=1.-smoothstep(.04,.46,track+grit*.3);
     // Keep the repair pattern independent of compressed texture orientation.
-    vec2 wear=texture2D(pavementField,vec2(.5+${uv}.x*.625+.026*sin(pavementMetres*.127),pavementMetres/64.)).rg;
-    float repair=wear.r*(1.-circular);
+    vec2 wear=texture2D(pavementField,wearPlace.xy).rg;
+    float repair=wear.r*wearPlace.w*(1.-circular);
     float basin=wear.g+.091*polish-.16*repair+.10*grit;
     float waterFilm=step(.5,weather)*smoothstep(.56,.78,basin);
     vec3 pavementColor=scan*(1.11+3.1*grainContrast+grit*1.26-.24*polish);

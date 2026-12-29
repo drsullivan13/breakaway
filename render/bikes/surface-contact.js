@@ -10,7 +10,11 @@ function repairWeight(offset) {
 // measured from texel centres. No texture readback or extra terrain queries.
 function relief(data, x, metres, repairs) {
   const u = (x + 0.208 * Math.sin(metres * 0.127)) * 32 + 127.5;
-  const v = metres * 32 - 0.5;
+  // Match wearPlace in canopy.js. Reuse the long wave for the height
+  // of the repairs so a faded seal gives a smaller pulse.
+  const age = Math.sin(metres * 0.021);
+  const v = (metres + 1.6 * Math.sin(metres * 0.073) + 3.4 * age) * 32 - 0.5;
+  repairs *= 0.72 + 0.28 * age;
   const i = Math.floor(u), j = Math.floor(v);
   const col = (i & 255) * 2, next = ((i + 1) & 255) * 2;
   const row = (j & 2047) * 512, below = ((j + 1) & 2047) * 512;

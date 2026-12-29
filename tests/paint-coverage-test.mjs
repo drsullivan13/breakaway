@@ -11,7 +11,7 @@ const { canopyCoordinates } = await import("../canopy.js");
 const probes = [];
 for (const [period, stroke] of [[13, 3], [13 / 3, 3], [2, 0.55]]) {
   for (const width of [0.008, 0.17, 1.6, 3.6, 7, 13, 37]) {
-    for (const m of [-26, 0, 62790, 62998, 63000, 63005, 63010, 63015]) {
+    for (const m of [-26, 0, 62790, 62998, 63000, 63005, 63010, 63015, 63064, 63128, 63192]) {
       for (const shift of [0, stroke / 2 - 0.002, stroke / 2, period / 2]) {
         const metres = m + shift;
         const origins = period === 2 ? [0] : [scanOrigin(metres / 5), scanOrigin((metres - 160) / 5)];
@@ -36,7 +36,7 @@ const codes = [-1, ...[0, 1].flatMap((flag) =>
 const browser = await launchBrowser();
 try {
   const page = await browser.newPage();
-  const pixels = await page.evaluate(({ probes, canopyCoordinates, markingShader, codes }) => {
+  const [pixels, wear] = await page.evaluate(({ probes, canopyCoordinates, markingShader, codes }) => {
     const canvas = document.createElement("canvas");
     canvas.width = probes.length;
     canvas.height = 1;
@@ -54,13 +54,14 @@ try {
       layout(location=1) in vec3 shape;
       out float paintMetres;
       out vec2 aggregateShift;
+      out vec4 wearPlace;
       out vec3 params;
       out float decoded;
       void main(){
         vec2 uv=vec2(0.,coord.x);
         const float codes[7]=float[7](${codes.map((x) => x.toFixed(1)).join(",")});
         vec4 roadPlace=vec4(0.,0.,codes[gl_VertexID%7],coord.y);
-        float pavementMetres, markingStyle, edgeInset, kerb;
+        float markingStyle, edgeInset, kerb;
         vec3 chalkPlace=vec3(0.),vChalk;
         vec2 canopyUV;
         ${canopyCoordinates}
@@ -72,11 +73,17 @@ try {
     attach(gl.FRAGMENT_SHADER, `
       in float paintMetres;
       in vec2 aggregateShift;
+      in vec4 wearPlace;
+      uniform bool showWear;
       in vec3 params;
       in float decoded;
       out vec4 pixel;
       ${markingShader}
       void main(){
+        if(showWear){
+          pixel=vec4(15.*(wearPlace.x-.5)+.5,fract(wearPlace.y),5.*wearPlace.z,wearPlace.w);
+          return;
+        }
         pixel=vec4(paintCoverage(paintMetres,params.x,params.y,params.z),.5+2.*aggregateShift,decoded);
       }`);
     gl.linkProgram(program);
@@ -91,25 +98,41 @@ try {
     gl.drawArrays(gl.POINTS, 0, probes.length);
     const data = new Uint8Array(probes.length * 4);
     gl.readPixels(0, 0, probes.length, 1, gl.RGBA, gl.UNSIGNED_BYTE, data);
-    return [...data];
+    const paint = [...data];
+    gl.uniform1i(gl.getUniformLocation(program, "showWear"), 1);
+    gl.drawArrays(gl.POINTS, 0, probes.length);
+    gl.readPixels(0, 0, probes.length, 1, gl.RGBA, gl.UNSIGNED_BYTE, data);
+    return [paint, [...data]];
   }, { probes, canopyCoordinates, markingShader, codes });
   // Both road sections must sample the same stone where the local
   // origin changes. Neither axis should lock to the 5 m scan period.
-  const shifts = new Map();
+  const shifts = new Map(), repairs = new Map();
   let worst = 0;
   for (const [i, probe] of probes.entries()) {
     assert(Math.abs(pixels[4 * i + 3] / 255 - (i % 7) / 6) < 0.004);
     const shift = pixels.slice(4 * i + 1, 4 * i + 3);
     if (shifts.has(probe[0])) assert.deepEqual(shift, shifts.get(probe[0]));
     shifts.set(probe[0], shift);
+    const field = wear.slice(4 * i, 4 * i + 4);
+    if (repairs.has(probe[0])) assert.deepEqual(field, repairs.get(probe[0]));
+    repairs.set(probe[0], field);
+    const m = probe[0] * 5;
+    const age = Math.sin(m * 0.021);
+    const v = (m + 1.6 * Math.sin(m * 0.073) + 3.4 * age) / 64;
+    const delta = field[1] / 255 - v;
+    assert(Math.abs(delta - Math.round(delta)) < 0.004);
+    assert(Math.abs(field[3] / 255 - (0.72 + 0.28 * age)) < 0.004);
     const error = Math.abs(pixels[4 * i] / 255 - probe[5]);
     worst = Math.max(worst, error);
     assert(error < 0.01, JSON.stringify({ probe, error }));
   }
   for (const axis of [0, 1]) {
-    const values = [63000, 63005, 63010, 63015].map((m) => shifts.get(m / 5)[axis]);
+    const values = [63000, 63005, 63010, 63015, 63064, 63128, 63192].map((m) => shifts.get(m / 5)[axis]);
     assert(Math.max(...values) - Math.min(...values) > 60);
   }
+  const repeats = [63000, 63064, 63128, 63192].map(m => repairs.get(m / 5));
+  for (const axis of [1, 3])
+    assert(new Set(repeats.map(field => field[axis])).size >= 3);
   console.log({ samples: probes.length, worst });
 } finally {
   await browser.close();
