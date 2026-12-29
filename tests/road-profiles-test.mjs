@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fetchAsset } from "./assets.mjs";
-import { roadProfiles, tracks } from "../road-profiles.js";
+import { roadProfiles, tracks, spacing } from "../road-profiles.js";
 
 global.fetch = fetchAsset;
-const { length, at, direction, angle, grade, roundabout, finishStage } =
+const { length, at, direction, angle, grade, roundabout, finishStage, bendLimit } =
   await import("../race.js");
 const { instance } = await WebAssembly.instantiate(
   readFileSync("physics.wasm"),
@@ -76,3 +76,33 @@ console.log(
   headings.size,
   "unique headings",
 );
+
+// Compare the retained table with the original dense bilinear lookup,
+// including every boundary between shared and lane-specific limits.
+const { limits, limitRows } = finishStage.profiles;
+const denseBytes = bendProfiles.length * bendProfiles[0].byteLength;
+const storedBytes = limits.byteLength + limitRows.byteLength;
+assert(!("bendProfiles" in finishStage.profiles));
+assert(storedBytes < denseBytes * 0.3);
+let shared = 0, samples = 0;
+for (let j = 0; j < count; j++) {
+  const same = bendProfiles.every((line) => line[j] === bendProfiles[0][j]);
+  assert.equal(limitRows[j + 1] - limitRows[j], same ? 1 : bendProfiles.length);
+  if (same) shared++;
+  for (let k = 0; k <= 4 * tracks; k++) {
+    const x = (k / 2 - tracks) * spacing;
+    const lane = Math.max(0, Math.min(2 * tracks, x / spacing + tracks));
+    const i = Math.min(2 * tracks - 1, Math.floor(lane));
+    const a = bendProfiles[i], b = bendProfiles[i + 1];
+    for (const delta of [0, 1.75]) {
+      const s = j * 5 + delta;
+      const f = Math.min(s * 0.2, 12999.99999);
+      const row = Math.floor(f), fraction = f - row;
+      const l = a[row] + (a[row + 1] - a[row]) * fraction;
+      const r = b[row] + (b[row + 1] - b[row]) * fraction;
+      assert.equal(bendLimit(s, x), l + (r - l) * (lane - i));
+      samples++;
+    }
+  }
+}
+console.log({ shared, samples, denseBytes, storedBytes });

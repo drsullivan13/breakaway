@@ -3,7 +3,7 @@ import { shelterTarget } from "./drafting.js";
 import { clearExit, helperSide, raceNotice } from "./team-support.js";
 import { bib } from "./teams.js";
 import { orderField, riderWindow } from "./field-order.js";
-import { roadProfiles, tracks, spacing } from "./road-profiles.js";
+import { stageProfiles, tracks, spacing } from "./road-profiles.js";
 import { loadStage } from "./stage-route.js";
 import {
   rideLine,
@@ -156,7 +156,7 @@ export function roundabout(s) {
   return s >= 15948 && s <= 16066;
 }
 const profiles =
-  stage.profiles ?? roadProfiles({
+  stage.profiles ?? stageProfiles({
     length,
     at,
     direction,
@@ -165,8 +165,9 @@ const profiles =
     roundabout,
     bendSpeedSquared,
   });
-const { roadDistances, pitches, bends, windHead, windSide, tightTurn, bendProfiles, descentLines } =
+const { roadDistances, pitches, bends, windHead, windSide, tightTurn, descentLines } =
   profiles;
+const { limits, limitRows } = profiles;
 export const markings = markingProfile(profiles);
 export const finishStage = { road, widths, profiles, module: stage.module };
 // The final five survey stations form a straight chord. The rendered
@@ -1062,6 +1063,10 @@ export function race(saved, start = "rolling") {
   const entryX = new Float64Array(176);
   const entryMetres = new Float64Array(176);
   const insideScale = new Float64Array(176);
+  // The field remains in entry order until the next tick. Reuse these
+  // survey samples through the last force calculation before advancing.
+  const entrySurvey = new Float64Array(176);
+  const entryBend = new Float64Array(176);
   function driftFrom(ahead, behind, slope) {
     return slope ? wake(entryMetres[ahead.id] - entryMetres[behind.id], slope) : 0;
   }
@@ -1084,11 +1089,14 @@ export function race(saved, start = "rolling") {
       q.previous = q.s;
       entryX[q.id] = q.x;
       const f = surveyIndex(q.s), cell = Math.floor(f);
+      entrySurvey[i] = f;
+      const curvature = interpolate(bends, cell, f - cell);
+      entryBend[i] = curvature;
       entryMetres[q.id] = q.s < 0 ? q.s : interpolate(roadDistances, cell, f - cell);
       // The grid and shortened first cell use unit travel scale.
       // Elsewhere keep at least the existing spacing on wider lines.
       insideScale[q.id] = cell
-        ? clamp(1 + q.x * interpolate(bends, cell, f - cell), 0.82, 1)
+        ? clamp(1 + q.x * curvature, 0.82, 1)
         : 0;
       fastest = Math.max(fastest, q.v);
       if (q === p) state.rank = i + 1;
@@ -1491,7 +1499,8 @@ export function race(saved, start = "rolling") {
       if (r.finish) continue;
       // Resolve the current five-metre cell once for the turn flag,
       // altitude, wind and verge. Grade samples two other positions.
-      const f = surveyIndex(r.s),
+      const f = entrySurvey[i],
+        curvature = entryBend[i],
         cell = Math.floor(f),
         fraction = f - cell;
       let g = grade(r.s),
@@ -1533,7 +1542,7 @@ export function race(saved, start = "rolling") {
           (turn.exit !== null && Math.abs(byId[turn.pacer].x - r.x) > 0.86)) &&
         (opening || (g > 0.023 && r.s > 350)) &&
         r.s < 63950 &&
-        Math.abs(roadBend(r.s)) * v * v < 2.7
+        Math.abs(curvature) * v * v < 2.7
       ) {
         const final = r === leader;
         const front = group[0].s - r.s;
@@ -1580,7 +1589,7 @@ export function race(saved, start = "rolling") {
       }
       // Use the posture at step entry for both wind load and wheel work.
       const lean = r.brakeLoad && r.steerLoad == null
-        ? Math.atan(interpolate(bends, cell, fraction) * v * v / 9.81)
+        ? Math.atan(curvature * v * v / 9.81)
         : 0;
       const area = dragArea(r, lean);
       const attacking = r.attackUntil > state.time;
@@ -1814,7 +1823,7 @@ export function race(saved, start = "rolling") {
         !r.pulling &&
         (r.team || p.finish || (r !== helper && r.id > 2))
       ) {
-        const unsafe = Math.abs(roadBend(r.s)) * v * v > 2.7 * traction;
+        const unsafe = Math.abs(curvature) * v * v > 2.7 * traction;
         watts = summitEffort(
           r,
           state.time,
@@ -2438,7 +2447,7 @@ export function race(saved, start = "rolling") {
           Math.max(-lateral, low),
           Math.min(lateral, high),
           grip,
-          ridingBend(r.s, r.x) * v * v + crossLoad,
+          laneBend(curvature, r.x) * v * v + crossLoad,
           requestedBrake,
           dt,
           contact,
@@ -2491,7 +2500,7 @@ export function race(saved, start = "rolling") {
       const turnLoad = freeSteer
         ? Math.tan(r.bank) * 9.81 / Math.max(v * v, 1)
         : v > 1.5 && (g < 0.01 || tightTurn[station] || cornering)
-          ? pedalTurn(r, traction)
+          ? pedalTurn(r, traction, curvature)
           : 0;
       if (spunOut(r) || (cornering && v >= limit - 0.2)) watts = 0;
       else if (freeSteer) {
@@ -2513,7 +2522,7 @@ export function race(saved, start = "rolling") {
       const capacity = manual
         ? straight * contact.brakeGrip
         : straight
-          ? cornerBrake(straight, grip, ridingBend(r.s, r.x) * v * v + crossLoad)
+          ? cornerBrake(straight, grip, laneBend(curvature, r.x) * v * v + crossLoad)
           : 0;
       const brake = Math.max(
         automatic,
@@ -2823,10 +2832,10 @@ export function rollBend(s, x, v, id) {
 // Use the same five-metre curvature samples as the braking profiles.
 // A rider may have to move the cranks half a turn at 5 rad/s before
 // loading the outer foot. Hold the current side through a reversal.
-function pedalTurn(r, traction) {
+function pedalTurn(r, traction, curvature) {
   const { s, x, v } = r;
   const scale = 1 / (traction * traction);
-  const here = ridingBend(s, x) * scale;
+  const here = laneBend(curvature, x) * scale;
   if (Math.abs(here) * v * v > 2.12) return here;
   const end = s + v * (0.72 + (r.id % 7) * 0.015);
   let next = ridingBend(end, x) * scale;
@@ -2884,15 +2893,18 @@ export function manualBraking(r) {
 }
 
 export function bendLimit(s, x) {
-  const lane = clamp(x / spacing + tracks, 0, tracks * 2),
-    i = Math.min(2 * tracks - 1, Math.floor(lane));
   const f = clamp(s * 0.2, 0, 12999.99999),
     j = Math.floor(f),
     t = f - j;
-  const a = bendProfiles[i],
-    b = bendProfiles[i + 1];
-  const left = a[j] + (a[j + 1] - a[j]) * t;
-  const right = b[j] + (b[j + 1] - b[j]) * t;
+  const a = limitRows[j], b = limitRows[j + 1], end = limitRows[j + 2];
+  if (end - a === 2) return interpolate(limits, a, t);
+  // A shared endpoint repeats its single limit on both sides of the lane.
+  const lane = clamp(x / spacing + tracks, 0, tracks * 2),
+    i = Math.min(2 * tracks - 1, Math.floor(lane));
+  const u = b - a === 1 ? 0 : 1, v = end - b === 1 ? 0 : 1;
+  const start = a + u * i, next = b + v * i;
+  const left = limits[start] + (limits[next] - limits[start]) * t;
+  const right = limits[start + u] + (limits[next + v] - limits[start + u]) * t;
   return left + (right - left) * (lane - i);
 }
 

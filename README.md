@@ -314,6 +314,8 @@ blood test
 blood build physics.velocity --target wasm32 --emit cdylib --release -o ../physics.wasm
 ```
 
+The stage shares a braking limit across all riding lines at 10,770 of 13,001 survey points. The other points store all 13 limits together, ordered from left to right. The retained speed and offset arrays use 185,096 bytes compared with 676,052 bytes for the full table. The full table is still built temporarily during stage preparation. The finish worker receives the compact arrays. Run `node tests/road-profiles-test.mjs` to compare every lane, midpoint and transition against the original interpolation.
+
 Keep physics.wasm, summit-effort.js, race.js and engine.js together when updating a deployment. The Blood function `bendSpeedSquared` uses measured road curvature and the lateral position of the bike. On descents a tighter inside arc reduces the target speed. An outside line takes longer to cover the same stage distance. Thirteen precomputed paths span the road. The game interpolates between them and starts braking before each tight bend. In clear conditions the planning target is 4.45 m/s² of lateral acceleration, an approximation for gameplay. Brake response, traffic and line changes can move actual acceleration above or below the target. Rain and snow lower the planned speed. Riders also anticipate a nearby wheel slowing by up to 0.3 seconds.
 
 Run `node tests/turn-guide-test.mjs` to check directions, speeds, weather and cue timing. With the local server running, `node tests/turn-controls.mjs` stages the descent at km 25.57 in Chromium, checks six viewport sizes and tests arrow direction and map highlighting through the roundabout.

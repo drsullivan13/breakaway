@@ -151,3 +151,30 @@ export function roadProfiles({
     descentLines,
   };
 }
+
+// One speed for a shared station, otherwise all 13 in lateral order.
+// The sentinel lets the last interval use the same lookup as the first.
+export function stageProfiles(options) {
+  const { bendProfiles, ...profiles } = roadProfiles(options);
+  const first = bendProfiles[0], lanes = bendProfiles.length;
+  let limitRows = new Uint16Array(first.length + 1);
+  let count = 0;
+  for (let j = 0; j < first.length; j++) {
+    limitRows[j] = count;
+    count++;
+    for (let i = 1; i < lanes; i++) {
+      if (bendProfiles[i][j] === first[j]) continue;
+      count += lanes - 1;
+      break;
+    }
+    if (count > 65535 && limitRows.BYTES_PER_ELEMENT === 2)
+      limitRows = Uint32Array.from(limitRows);
+  }
+  limitRows[first.length] = count;
+  const limits = new Float32Array(count);
+  for (let j = 0; j < first.length; j++) {
+    const start = limitRows[j], end = limitRows[j + 1];
+    for (let k = start; k < end; k++) limits[k] = bendProfiles[k - start][j];
+  }
+  return { ...profiles, limits, limitRows };
+}
