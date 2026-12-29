@@ -2847,19 +2847,24 @@ function laneBend(k, x) {
   return k / clamp(1 + x * k, 0.82, 1.18);
 }
 
-// Render only. Lead the apex slightly and blend adjacent survey samples
-// over a speed-dependent distance to keep small kinks out of the roll.
-export function rollBend(s, x, v, id) {
-  const c = s + v * (0.09 + 0.01 * (id % 5));
-  const d = clamp(v * 0.3, 2.5, 5);
-  const k =
-    (roadBend(c - 2 * d) +
-      4 * roadBend(c - d) +
-      6 * roadBend(c) +
-      4 * roadBend(c + d) +
-      roadBend(c + 2 * d)) /
-    16;
-  return k / clamp(1 + x * k, 0.82, 1.18);
+// Render only. Keep the lead time and smoothing distance in road metres
+// even where the survey compresses a hairpin. Walk the five samples in
+// order so they share one local search, including on the start grid.
+const rollWeights = [1, 4, 6, 4, 1];
+export function rollBend(s, x, v, id, centre = courseMetres(s)) {
+  let cell = Math.floor(surveyIndex(s));
+  const step = clamp(v * 0.3, 2.5, 5);
+  let metres = centre + v * (0.09 + 0.01 * (id % 5)) - 2 * step;
+  while (cell && roadDistances[cell] > metres) cell--;
+  let sum = 0;
+  for (let i = 0; i < rollWeights.length; i++, metres += step) {
+    while (cell < roadDistances.length - 2 && roadDistances[cell + 1] < metres)
+      cell++;
+    const from = roadDistances[cell];
+    const t = clamp((metres - from) / (roadDistances[cell + 1] - from), 0, 1);
+    sum += rollWeights[i] * interpolate(bends, cell, t);
+  }
+  return laneBend(sum / 16, x);
 }
 
 // Use the same five-metre curvature samples as the braking profiles.

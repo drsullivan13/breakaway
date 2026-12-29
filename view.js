@@ -20,7 +20,7 @@ import { gardenTrees, loadGardens, gardenWindow } from "./gardens.js";
 import { loadCrests, refineCrests } from "./crests.js";
 import { wheelRadius } from "./gearing.js";
 import { spokeLayer } from "./render/bikes/wheel-spokes.js";
-import { chaseRearLimit, chaseClearance, chaseSteering, trackingCamera, riderHeading, chaseHeading, chaseAim } from "./tracking-camera.js";
+import { cameraTraffic, chaseRearLimit, chaseClearance, chaseSteering, trackingCamera, riderHeading, chaseHeading, chaseAim } from "./tracking-camera.js";
 import { sampleRoadPose, alignRoadPose, sectionFrames } from "./road-pose.js";
 import { coastFinisher, finishRoad, joinTrack, roadEnd } from "./finish-road.js";
 import { bikeSelection } from "./render/bikes/rival-bike.js";
@@ -109,7 +109,6 @@ import {
   feedPose,
   bendElbow,
   closePass,
-  shoulderClearance,
 } from "./render/riders/rider-motion.js";
 import { legSurface, pedalStroke, legBuffer } from "./render/riders/rider-leg.js";
 import { raceKit, bibPanel, packShoe } from "./render/riders/rider-kit.js";
@@ -359,7 +358,7 @@ const strokeLeft = legBuffer(),
   armBend = new V(),
   wrist = new V(),
   handoffPoint = new V();
-function rider(batch, r, race, legs, arms, exchange, detailed, cast, turn, poses, direct) {
+function rider(batch, r, race, legs, arms, exchange, detailed, cast, turn, poses, direct, traffic) {
   const manual = direct && r === race.p;
   const squeeze = detailed ? brakeHand(r, race) : 0;
   batch.riderId = r.id;
@@ -368,7 +367,11 @@ function rider(batch, r, race, legs, arms, exchange, detailed, cast, turn, poses
     c = kits[r.team % kits.length],
     skin = [0xc38359, 0xf1ae81, 0x945533, 0xd99567][r.id % 4],
     bike = teams[r.team][r.id % 2 ? 1 : 2];
-  const curvature = r === race.p ? turn.curve : r.coastBend ?? rollBend(s, r.x, r.v, r.id);
+  const gap = traffic.gaps[r.id];
+  const distance = Math.abs(gap);
+  const curvature = r === race.p
+    ? turn.curve
+    : r.coastBend ?? rollBend(s, r.x, r.v, r.id, traffic.origin + gap);
   // Align the wheels with actual travel while a rider changes line.
   const heading = r === race.p
     ? turn.heading
@@ -429,14 +432,14 @@ function rider(batch, r, race, legs, arms, exchange, detailed, cast, turn, poses
     sz = body.sz;
   const bikeRoll = lean + body.rock + (r.bank || 0) + (r.windLean || 0);
   const across = Math.sin(bikeRoll);
-  const features = batch.features(r.id, Math.abs(s - focus), detailed, race.rear);
+  const features = batch.features(r.id, distance, detailed, race.rear);
   const distant = !(features & roadModel);
   base.updateMatrix();
   // Capture travel after both tyres meet the road, before the frame
   // leans. The shared base matrix is overwritten by the next rider.
   if (surface && batch.rearward) batch.rearward.setFromMatrixColumn(base.matrix, 2);
   const closeBike = r.id === batch.closeBike;
-  const reflect = batch.mirror && Math.abs(r.s - race.p.s) < 15;
+  const reflect = batch.mirror && distance < 15;
   const turning = !distant || cast || reflect;
   const upright = turning ? Math.cos(bikeRoll) : 1;
   if (turning) bars.turn(forkYaw(r, curvature), across, upright);
@@ -486,7 +489,7 @@ function rider(batch, r, race, legs, arms, exchange, detailed, cast, turn, poses
       base.rotation.z,
       c,
       skin,
-      Math.abs(r.s - race.p.s),
+      distance,
       cast,
     );
     cast = batch.mirror;
@@ -829,8 +832,7 @@ function rider(batch, r, race, legs, arms, exchange, detailed, cast, turn, poses
   );
   if (face) batch.addPart(shell, helmet, head);
 }
-let focus = 0,
-  checkTurn = 0,
+let checkTurn = 0,
   soft = false,
   steerLean = 0;
 const texture = async (name) => {
@@ -2186,6 +2188,7 @@ export async function create(mode = "auto", initial = 0, progress) {
       budget.reset(innerWidth, innerHeight, devicePixelRatio),
     );
   }
+  const nearbyTraffic = cameraTraffic(projected.gaps);
   const initialFov = cam.fov;
   let track, clearance, steering, followYaw, yaw, bank, close, pressure, wide, checkSide, fov;
   function resetRide() {
@@ -2223,7 +2226,7 @@ export async function create(mode = "auto", initial = 0, progress) {
     courseWind.value = race.wind ?? 0;
     if (!reduced.matches) flagClock.value += Math.min(0.1, dt);
     const p = race.p,
-      s = (focus = p.finishStation ?? p.s),
+      s = p.finishStation ?? p.s,
       n = Math.floor(s / 160);
     const rear = !!race.rear,
       sense = rear ? -1 : 1;
@@ -2281,15 +2284,6 @@ export async function create(mode = "auto", initial = 0, progress) {
       const glance = clamp(-(p.crossSpeed || 0) * 0.062, -0.1, 0.1);
       steerLean += (glance - steerLean) * (1 - Math.exp(-dt * 8));
     }
-    // Follow the bike's heading into the corner, with limited lateral swing.
-    const turn = steering(p, s, direct, dt);
-    const wanted = poses[playerSlot + 3] + turn.offset;
-    const lean = turn.lean;
-    // Stronger near-road parallax at normal climbing and bunch speeds.
-    const speed = clamp(p.v / (10 + p.v) * 1.4, 0, 1);
-    bank +=
-      (clamp(lean * 0.04, -0.02, 0.02) - bank) *
-      (1 - Math.exp(-dt * 6));
     const smooth = yaw === null ? 1 : 1 - Math.exp(-dt * 5);
     close += ((race.camera === "shoulder" ? 1 : 0) - close) * smooth;
     wide += ((race.camera === "pack" ? 1 : 0) - wide) * smooth;
@@ -2298,6 +2292,16 @@ export async function create(mode = "auto", initial = 0, progress) {
     const portrait = cam.aspect < 1;
     const chase = (race.camera === "track" || rear || reduced.matches)
       ? 0 : 1 - close - wide;
+    const traffic = nearbyTraffic(race, riders, chase >= 0.001, close > 0.01);
+    // Follow the bike's heading into the corner, with limited lateral swing.
+    const turn = steering(p, s, direct, dt, traffic.origin);
+    const wanted = poses[playerSlot + 3] + turn.offset;
+    const lean = turn.lean;
+    // Stronger near-road parallax at normal climbing and bunch speeds.
+    const speed = clamp(p.v / (10 + p.v) * 1.4, 0, 1);
+    bank +=
+      (clamp(lean * 0.04, -0.02, 0.02) - bank) *
+      (1 - Math.exp(-dt * 6));
     const rush = chase * clamp(p.v / 7, 0, 1);
     fov +=
       ((portrait ? 70 : 54) + speed * (portrait ? 7 : 12) +
@@ -2314,7 +2318,7 @@ export async function create(mode = "auto", initial = 0, progress) {
       (portrait ? 3.86 : 3.27) - close * (portrait ? 0.89 : 0.82) + wide * 1.25 -
       speed * (1 - close - wide) * (portrait ? 0.3 : 0.52) -
       rush * (portrait ? 0.38 : 0.49);
-    const blocked = close > 0.01 ? shoulderClearance(p, riders) : 0;
+    const blocked = traffic.pressure;
     pressure +=
       (blocked - pressure) * (1 - Math.exp(-dt * (blocked > pressure ? 9 : 3)));
     // Keep the rider in view near the outside rail and during a close pass.
@@ -2328,7 +2332,7 @@ export async function create(mode = "auto", initial = 0, progress) {
     const height = 1.93 - close * (0.49 - 0.24 * pressure) + wide * 0.86 -
       rush * (portrait ? 0.29 : 0.42) -
       (0.32 - 0.09 * close + 0.22 * (1 - close - wide)) * speed;
-    const lift = clearance(race, riders, dt, chase) * (2.54 - height);
+    const lift = clearance(traffic.lift, dt, chase) * (2.54 - height);
     // Aim slightly farther up the road when raised, keeping the rear
     // tyre in frame without moving the camera to either side of the rider.
     const pitch = lift ? Math.atan2(lift, back + 0.6) : 0;
@@ -2353,7 +2357,7 @@ export async function create(mode = "auto", initial = 0, progress) {
       bank,
       "YXZ",
     );
-    const trackSide = track(cam, race, dt);
+    const trackSide = track(cam, race, dt, traffic);
     if (rear) {
       // Cut directly to a leading camera. Keep tracking the forward
       // rig above so releasing the button restores the current line.
@@ -2415,11 +2419,14 @@ export async function create(mode = "auto", initial = 0, progress) {
       const helper = exchange.helper;
       sampleRoadPose(poses, helper.id * 4, helper.s, helper.x);
       visibleRiders.push(helper);
+      traffic.measure(helper);
       projected.bike[helper.id] = 0;
       lightHits[helper.id] = 1;
     }
     for (let i = riders.length - 1; i >= 0; i--) {
-      let r = riders[rear ? riders.length - 1 - i : i];
+      const index = rear ? riders.length - 1 - i : i;
+      const rider = riders[index];
+      let r = rider;
       if (r === exchange?.helper) continue;
       if (r.finish && r !== p) {
         if (rear || s < 64830) continue;
@@ -2427,10 +2434,13 @@ export async function create(mode = "auto", initial = 0, progress) {
         if (!r) continue;
       }
       const gap = sense * (r.s - s);
-      if (r !== p) closePass(bikes.closeArms, p, r, Math.abs(gap));
+      // Keep distant section ranges in stations. Only nearby wheels
+      // need physical gaps for clipping, close passes and model detail.
+      if (gap < (trackSide ? -10 : -2 * chaseRearLimit) || gap >= (rear ? 155 : 170)) continue;
+      const nearGap = r === p ? 0 : sense * traffic.measure(r, rider.finish ? -1 : index);
+      if (r !== p) closePass(bikes.closeArms, p, r, Math.abs(nearGap));
       if (
-        gap >= (rear ? -0.25 : trackSide ? -10 : -chaseRearLimit) &&
-        gap < (rear ? 155 : 170) &&
+        (trackSide || nearGap >= (rear ? -0.25 : -chaseRearLimit)) &&
         r.s >= (rear ? -29 : 0) &&
         riderInRange(visibleRiders, r, p, sense)
       ) {
@@ -2462,7 +2472,7 @@ export async function create(mode = "auto", initial = 0, progress) {
           !viewVolume.intersectsSphere(riderBounds)
         )
           continue;
-        if (r !== p && gap < detailRange + 0.65)
+        if (r !== p && nearGap < detailRange + 0.65)
           projected.project(
             r.id,
             riderBounds.center,
@@ -2497,8 +2507,8 @@ export async function create(mode = "auto", initial = 0, progress) {
     for (const r of visibleRiders) {
       if (r.id === targetId && r !== exchange?.helper) marked = r;
       bikes.inSun = lightHits[r.id];
-      const cast = shadows && Math.abs(r.s - s) < 16 ? shadows.batch : null;
-      rider(bikes, r, race, legs, arms, exchange, selected[r.id], cast, turn, poses, direct);
+      const cast = shadows && Math.abs(traffic.gaps[r.id]) < 16 ? shadows.batch : null;
+      rider(bikes, r, race, legs, arms, exchange, selected[r.id], cast, turn, poses, direct, traffic);
     }
     draw.impact = bikes.impact;
     if (shadows) shadows.render(renderer);

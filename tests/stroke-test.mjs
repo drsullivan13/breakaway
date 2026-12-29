@@ -109,10 +109,11 @@ for (const key of ["Space", "ArrowLeft", "ArrowRight"]) {
   assert.equal(r.followId, null);
   assert.equal(r.msg, "Wheel released");
 }
-const { shoulderClearance } = await import("../render/riders/rider-motion.js");
-const captain = { s: 1432, x: -0.55 };
+const { cameraTraffic } = await import("../tracking-camera.js");
+const sample = cameraTraffic();
+const captain = { id: 0, s: 1432, x: -0.55 };
 const pressureAt = (s, x) =>
-  shoulderClearance(captain, [captain, { s: captain.s + s, x: captain.x + x }]);
+  sample({ p: captain }, [captain, { id: 1, s: captain.s + s, x: captain.x + x }], false, true).pressure;
 assert.equal(pressureAt(-1.3, 0.7), 1);
 assert.equal(pressureAt(-1.3, -0.7), 0);
 assert.equal(pressureAt(1, 0.7), 0);

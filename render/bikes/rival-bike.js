@@ -10,7 +10,7 @@ export function bikeSelection() {
       id = -1;
     for (const q of visible) {
       if (q === p || !selected[q.id]) continue;
-      const gap = (q.s - p.s) * sense;
+      const gap = (view ? view.gaps[q.id] : q.s - p.s) * sense;
       if (gap > 3.3 + (previous === q.id ? 0.4 : 0)) continue;
       const dx = q.x - p.x - shoulder * 0.68;
       const score =

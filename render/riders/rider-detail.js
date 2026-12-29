@@ -20,7 +20,7 @@ export function detailSelection(capacity, range) {
       const q = visible[i];
       if (q === player) continue;
       const held = chosen[q.id],
-        gap = sense * (q.s - player.s);
+        gap = sense * (view ? view.gaps[q.id] : q.s - player.s);
       if (q !== helper && gap >= range + held * 0.65) continue;
       const side = q.x - player.x - shoulder * 0.45;
       const score =
@@ -84,7 +84,7 @@ export function riderProjection() {
       0.49 * p[5],
     );
   }
-  return { body, bike, project };
+  return { body, bike, project, gaps: new Float64Array(176) };
 }
 
 // A wheel can drift across a distance threshold repeatedly while drafting.

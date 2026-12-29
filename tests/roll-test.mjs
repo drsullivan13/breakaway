@@ -2,7 +2,19 @@ import { fetchAsset } from "./assets.mjs";
 import assert from "node:assert/strict";
 global.fetch = fetchAsset;
 import { doubleFile } from "./descent-scenario.mjs";
-const { race, rollBend } = await import("../race.js");
+const { race, rollBend, roadBend, stationAfter } = await import("../race.js");
+// Check the fast local walk against independent distance lookups.
+for (const s of [2, 3420, 16617, 16728.3, 25525, 64980]) {
+  for (const v of [4, 12, 25]) {
+    const d = Math.max(2.5, Math.min(5, v * 0.3));
+    const expected = [1, 4, 6, 4, 1].reduce(
+      (sum, weight, i) =>
+        sum + weight * roadBend(stationAfter(s, 0.12 * v + (i - 2) * d)),
+      0,
+    );
+    assert(Math.abs(rollBend(s, 0, v, 3) - expected / 16) < 1e-8);
+  }
+}
 for (const start of [15820, 16617, 25525]) {
   const sim = doubleFile(race, 0, start),
     log = new Map(),

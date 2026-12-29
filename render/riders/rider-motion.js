@@ -230,22 +230,6 @@ export function bendElbow(
     .addScaledVector(pole, Math.sqrt(Math.max(0, a * a - along * along)));
 }
 
-// Move inward and up as a rider on the right enters the sightline from
-// behind. Anticipate the pass before the rider reaches the near camera.
-export function shoulderClearance(player, group) {
-  let pressure = 0;
-  for (const q of group) {
-    if (q === player || q.finish) continue;
-    const behind = player.s - q.s,
-      right = q.x - player.x;
-    if (behind < -0.3 || behind > 4.25 || right < 0 || right > 1.72) continue;
-    const near = smooth(behind, -0.3, 0.85) * (1 - smooth(behind, 2.3, 4.25));
-    const across = smooth(right, 0, 0.38) * (1 - smooth(right, 0.98, 1.72));
-    pressure = Math.max(pressure, near * across);
-  }
-  return pressure;
-}
-
 // Work in the current bike frame. Both hands reference the item's
 // centre, so ownership can change mid-pass without moving the item.
 const item = new Vector3(), aim = new Vector3(), grasp = new Vector3();

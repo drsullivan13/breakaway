@@ -1,19 +1,26 @@
 import { fetchAsset } from "./assets.mjs";
 import assert from "node:assert/strict";
+import { bikeSelection } from "../render/bikes/rival-bike.js";
+import { detailSelection, riderProjection } from "../render/riders/rider-detail.js";
 import { Matrix4, PerspectiveCamera, Vector3 } from "three";
 global.fetch = fetchAsset;
-const { at, direction, shoulder } = await import("../race.js");
-const { trackingCamera } = await import("../tracking-camera.js");
+const { at, courseMetres, direction, shoulder, stationAfter } = await import("../race.js");
+const { trackingCamera, cameraTraffic, chaseClearance, chaseRearLimit } =
+  await import("../tracking-camera.js");
+function trackingRig() {
+  const nearby = cameraTraffic(), track = trackingCamera();
+  return (cam, race, dt) => track(cam, race, dt, nearby(race, race.group, false, false));
+}
 for (const aspect of [390 / 844, 1, 16 / 9]) {
   const cam = new PerspectiveCamera(aspect < 1 ? 70 : 54, aspect, 0.1, 9000);
-  const p = { s: 0, x: 0 },
+  const p = { id: 0, s: 0, x: 0 },
     r = { p, group: [p], camera: "track" };
   let maximum = 0,
     worst,
     vertical = 0;
   const v = new Vector3();
   for (const lane of [-1, 0, 1]) {
-    const track = trackingCamera();
+    const track = trackingRig();
     for (let s = 0; s <= 65000; s += 2) {
       p.s = s;
       p.x = lane * Math.min(2.68, shoulder(s) - 0.61);
@@ -56,11 +63,11 @@ for (const aspect of [390 / 844, 1, 16 / 9]) {
   }
   console.log({ aspect, maximum, vertical, worst });
   assert(maximum < 1 && vertical < 1);
-  const track = trackingCamera();
+  const track = trackingRig();
   p.x = 0;
   p.s = 64700;
   let reads = 0;
-  const q = { get s() { reads++; return p.s; }, x: 1.25 };
+  const q = { id: 1, get s() { reads++; return p.s; }, x: 1.25 };
   r.group.push(q);
   assert.equal(track(cam, r, 1), -1);
   assert.equal(reads, 1, "camera entry must scan the field once");
@@ -132,13 +139,20 @@ console.log("Lateral tracking blur and radial chase reset passed");
 
 // An aligned wheel or a close pass raises the chase view equally on
 // both sides. It should stay low on an open road and ignore finishers.
-const { chaseClearance, chaseRearLimit } = await import("../tracking-camera.js");
-const p = { x: 0, v: 16, s: 14610, previous: 14609.6 };
+function chaseRig() {
+  const nearby = cameraTraffic(), spring = chaseClearance();
+  return (race, riders, dt, chase) =>
+    spring(chase ? nearby(race, riders, true, false).lift : 0, dt, chase);
+}
+const p = { id: 0, x: 0, v: 16, s: 14610, previous: 14609.6 };
 const scene = { p };
-const wheel = (gap, x) => ({ s: p.s + gap, v: p.v, x, previous: p.s + gap - 0.4 });
+const wheel = (gap, x) => {
+  const s = stationAfter(p.s, gap);
+  return { id: gap < 0 ? 2 : 1, s, v: p.v, x, previous: s - 0.4 };
+};
 for (const side of [-1, 1]) {
   const q = wheel(-1, side * 0.66);
-  const follow = chaseClearance();
+  const follow = chaseRig();
   assert.equal(follow(scene, [p, q], 0.01, 1), 1);
   assert.equal(follow(scene, [p, q], 0.01, 0.5), 0.5);
   assert.equal(follow(scene, [p, q], 0.01, 0), 0);
@@ -152,7 +166,7 @@ for (const side of [-1, 1]) {
 for (const gap of [-2.2, -chaseRearLimit - 0.01]) {
   for (const closing of [-2, 0]) {
     const follower = { ...wheel(gap, 0), v: p.v + closing };
-    assert.equal(chaseClearance()(scene, [p, follower], 0.1, 1), 0);
+    assert.equal(chaseRig()(scene, [p, follower], 0.1, 1), 0);
   }
 }
 
@@ -161,7 +175,7 @@ for (const gap of [-2.2, -chaseRearLimit - 0.01]) {
 for (const hz of [8, 24, 60, 120]) {
   for (const closing of [2, 4, 6]) {
     for (const side of [-0.66, 0.66]) {
-      const camera = chaseClearance();
+      const camera = chaseRig();
       let height = 0;
       for (let step = -hz; step <= 0; step++) {
         const rider = wheel(-chaseRearLimit + closing * step / hz, side);
@@ -179,7 +193,7 @@ for (const hz of [8, 24, 60, 120]) {
 // Test the analytic spring at the same elapsed times, including a
 // half-second opening in the line that should not drop the camera fully.
 for (const hz of [8, 24, 60, 120]) {
-  const follow = chaseClearance(), dt = 1 / hz;
+  const follow = chaseRig(), dt = 1 / hz;
   const group = [wheel(2.4, 0), p];
   follow(scene, [p], dt, 1);
   let height = 0;
@@ -210,9 +224,66 @@ const counted = new Proxy(group, {
     return array[prop];
   },
 });
-const follow = chaseClearance();
+const follow = chaseRig();
 assert.equal(follow({ p, maxAdvance: 4 }, counted, 0.1, 0), 0);
 assert.equal(reads, 0);
 assert.equal(follow({ p, maxAdvance: 4 }, counted, 0.1, 1), 1);
 assert(reads < 16);
 console.log("Chase lift, camera return, frame rates and field window passed", { reads });
+
+
+// Verify the conservative station window and its exact physical cutoffs.
+// Move the same formation through a compressed hairpin and stretched road.
+for (let s = 0; s < 65000; s += 5)
+  assert(courseMetres(s + 5) - courseMetres(s) > 2.5);
+const view = riderProjection();
+const sample = cameraTraffic(view.gaps);
+for (const s of [16035, 16732, 25668, 35275, 41860, 57070]) {
+  p.s = s;
+  p.previous = s - 0.4;
+  const field = [wheel(5.25, -0.66), p, wheel(-1.3, 0.7)];
+  const row = sample({ p, maxAdvance: 0.4 }, field, true, true);
+  assert.equal(row.first, 0);
+  assert.equal(row.end, field.length);
+  assert(Math.abs(row.gaps[1] - 5.25) < 1e-9);
+  assert(Math.abs(row.gaps[2] + 1.3) < 1e-9);
+  assert(Math.abs(row.lift - 0.5) < 1e-9);
+  assert.equal(row.pressure, 1);
+  // Sample a different camera and a shorter field using the same buffers.
+  const next = sample({ p, camera: "track", maxAdvance: 0.4 }, [p, wheel(-1, -1)], false, false);
+  assert.equal(next, row);
+  assert.equal(next.lift + next.pressure + next.right, 0);
+  assert.equal(next.end, 2);
+  assert.equal(next.left, 1);
+  const clean = sample({ p, maxAdvance: 0.4 }, [p], true, false);
+  assert.equal(clean.lift + clean.left + clean.pressure + clean.right, 0);
+}
+console.log("Camera and close-pass spacing matched in road metres");
+
+// Three actual metres qualify for both detailed models, even when the
+// two riders span more than four stage metres. Test both camera directions.
+p.s = 16732;
+p.previous = p.s - 0.4;
+for (const sense of [1, -1]) {
+  const q = wheel(3 * sense, 0);
+  const riders = sense > 0 ? [q, p] : [p, q];
+  const index = sense > 0 ? 0 : 1;
+  let reads = 0;
+  const station = q.s;
+  assert(Math.abs(station - p.s) > 3.3);
+  Object.defineProperty(q, "s", { get() { reads++; return station; } });
+  const traffic = sample({ p, maxAdvance: 0.4 }, riders, sense > 0, false);
+  const gap = traffic.measure(q, index);
+  assert(Math.abs(gap - 3 * sense) < 1e-9);
+  const chosen = detailSelection(1, 4.35)(riders, p, null, 0, 1, sense, view);
+  assert(chosen[q.id]);
+  assert.equal(bikeSelection()(riders, p, sense, 0, chosen, view), q.id);
+  assert.equal(reads, 1, "nearby riders share their road sample");
+  // Reuse the bib in another frame, outside the camera search window.
+  const far = wheel(18 * sense, 0);
+  riders[index] = far;
+  const next = sample({ p, maxAdvance: 0.4 }, riders, false, false);
+  assert(Math.abs(next.measure(far, index) - 18 * sense) < 1e-9);
+  assert(!detailSelection(1, 4.35)(riders, p, null, 0, 1, sense, view)[far.id]);
+}
+console.log("Both camera directions share model selection distances");

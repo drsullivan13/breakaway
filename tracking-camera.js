@@ -1,6 +1,6 @@
 import { bikeHeading } from "./handling.js";
 import { riderWindow } from "./field-order.js";
-import { at, direction, shoulder, clamp, angle, rollBend } from "./race.js";
+import { at, courseMetres, direction, shoulder, clamp, angle, rollBend, stationAfter } from "./race.js";
 import { Vector3 } from "three";
 
 // Wheel speed is the magnitude of travel, so the lateral fraction is
@@ -43,7 +43,7 @@ const smooth = (x) => {
 export function chaseSteering() {
   const view = { offset: 0, heading: 0, curve: 0, lean: 0 };
   let blend;
-  return function update(p, s, direct, dt) {
+  return function update(p, s, direct, dt, metres) {
     view.heading = p.finishHeading ?? riderHeading(p);
     const target = direct ? clamp(view.heading, -0.16, 0.16) : 0;
     const assisted = direct ? 0 : 1;
@@ -61,7 +61,7 @@ export function chaseSteering() {
     // before blending so a fast bend cannot saturate it on the first frame.
     if (blend > 0) {
       const weight = smooth(blend);
-      const curve = rollBend(s, p.x, p.v, p.id);
+      const curve = rollBend(s, p.x, p.v, p.id, metres);
       view.curve = weight * curve;
       view.lean = weight * clamp(Math.atan(curve * p.v * p.v / 9.81), -0.48, 0.48);
     } else view.curve = view.lean = 0;
@@ -79,38 +79,79 @@ function rearApproach(gap, closing) {
   return smooth((gap + chaseRearLimit + lead) / (chaseRearLimit - 1 + 0.35 * lead));
 }
 
-// Look over the nearest wheel or the shoulders of an approaching rider.
-// Work from the same bounded slice as the HUD, including overtakes during
-// the last simulation step. Keep the lens centred when both sides are busy.
-export function chaseClearance() {
+// Every five-metre survey interval on this route covers more than
+// 2.5 m of road. Double the search window in station coordinates, then
+// do the camera and close-pass tests in metres along the rendered road.
+export function cameraTraffic(gaps = new Float64Array(176)) {
   const range = {};
-  let amount, rate = 0;
-  return function clearance(race, riders, dt, chase) {
-    if (chase < 0.001) {
-      // Rear and tracking views can be held through an entire overtake.
-      // Reacquire the current gap on return instead of a stale height.
-      amount = undefined;
-      rate = 0;
-      return 0;
-    }
-    const p = race.p;
-    riderWindow(race, riders, -4, 7, range);
-    let target = 0;
-    for (let i = range.first; i < riders.length; i++) {
+  const frame = {
+    first: 0, end: 0, origin: 0, gaps, measure,
+    lift: 0, pressure: 0, left: 0, right: 0,
+  };
+  // The nearest models, their shadows and reflections all use this
+  // buffer, indexed by bib so sorting visible riders cannot reorder it.
+  function measure(q, index = -1) {
+    if (index >= frame.first && index < frame.end) return gaps[q.id];
+    const gap = courseMetres(q.s) - frame.origin;
+    gaps[q.id] = gap;
+    return gap;
+  }
+  return function sample(race, riders, chase, close) {
+    const p = race.p, track = race.camera === "track";
+    const s = p.finishStation ?? p.s;
+    frame.origin = courseMetres(s);
+    gaps[p.id] = 0;
+    // Include 1.35 m on either side for arm clearance in every view.
+    const back = track ? -4.5 : close ? -4.25 : chase ? -4 : -1.35;
+    const front = chase ? 7 : track ? 3 : 1.35;
+    // At the line the front tyre has finished but the bike centre
+    // is still behind the station used for sorting.
+    const offset = s - p.s;
+    riderWindow(race, riders, offset + 2 * back, offset + 2 * front, range);
+    frame.first = range.first;
+    let i = range.first, lift = 0, pressure = 0, left = 0, right = 0;
+    for (; i < riders.length; i++) {
       const q = riders[i];
       if (q.previous < range.back) break;
       if (q === p || q.finish) continue;
-      const gap = q.s - p.s;
-      if (gap <= -4 || gap >= 7) continue;
-      const side = Math.abs(q.x - p.x);
-      if (side >= 1.45) continue;
-      const near = gap < 0
-        ? rearApproach(gap, q.v - p.v)
-        : smooth((7 - gap) / 3.5);
-      if (!near) continue;
-      const across = smooth((1.45 - side) / 0.76);
-      target = Math.max(target, near * across);
-      if (target === 1) break;
+      const gap = measure(q);
+      if (gap <= back || gap >= front) continue;
+      const dx = q.x - p.x;
+      if (chase && lift < 1 && Math.abs(dx) < 1.45) {
+        const near = gap < 0
+          ? rearApproach(gap, q.v - p.v)
+          : smooth((7 - gap) / 3.5);
+        if (near) lift = Math.max(lift, near * smooth((1.45 - Math.abs(dx)) / 0.76));
+      }
+      if (close && dx > 0 && dx < 1.72) {
+        // Pull the shoulder camera in before a pass on the right.
+        const near = smooth((0.3 - gap) / 1.15) * smooth((4.25 + gap) / 1.95);
+        const across = smooth(dx / 0.38) * smooth((1.72 - dx) / 0.74);
+        pressure = Math.max(pressure, near * across);
+      }
+      if (track) {
+        left = Math.max(left, obstruction(gap, -dx));
+        right = Math.max(right, obstruction(gap, dx));
+      }
+    }
+    frame.end = i;
+    frame.lift = lift;
+    frame.pressure = pressure;
+    frame.left = left;
+    frame.right = right;
+    return frame;
+  };
+}
+
+// Keep the lens centred when both sides are busy.
+export function chaseClearance() {
+  let amount, rate = 0;
+  return function clearance(target, dt, chase) {
+    if (chase < 0.001) {
+      // Reacquire the current gap when returning from another view.
+      amount = undefined;
+      rate = 0;
+      return 0;
     }
     if (amount === undefined ||
         (Math.abs(amount - target) < 0.0001 && Math.abs(rate) < 0.001)) {
@@ -142,25 +183,16 @@ export function trackingCamera() {
   const aim = new Vector3();
   let side = 0,
     retreat = 0;
-  return function track(cam, race, dt) {
+  return function track(cam, race, dt, traffic) {
     if (race.camera !== "track") {
       side = 0;
       return 0;
     }
-    const { p, group } = race;
-    const s = p.s;
+    const { p } = race;
+    const { left, right } = traffic;
+    const s = p.finishStation ?? p.s;
     const entry = !side;
-    // Compare both sides in one pass on entry. Keep the chosen side
-    // through overtakes so the apparent direction of travel stays stable.
-    let left = 0, right = 0;
-    for (const q of group) {
-      if (q === p || q.finish) continue;
-      const gap = q.s - s;
-      if (gap < -6 || gap > 3) continue;
-      const across = q.x - p.x;
-      if (side <= 0) left = Math.max(left, obstruction(gap, -across));
-      if (side >= 0) right = Math.max(right, obstruction(gap, across));
-    }
+    // Keep the chosen side through overtakes.
     if (entry) side = left - right >= p.x * 0.38 ? 1 : -1;
     const room = Math.max(0, shoulder(s) - 0.68 - side * p.x);
     const bend = Math.abs(angle(direction(s + 5) - direction(s - 5)));
@@ -178,11 +210,11 @@ export function trackingCamera() {
     const back = Math.sqrt(distance * distance - offset * offset);
     // The lens follows the road at its own station, so it stays on the
     // inside of the barriers even when the rider takes a different line.
-    const tail = Math.max(0, s - back);
+    const tail = stationAfter(s, -back);
     const d = direction(tail);
     const bound = shoulder(tail) - 0.61;
     const x = clamp(p.x + offset, -bound, bound);
-    const extra = back - (s - tail);
+    const extra = tail ? 0 : Math.max(0, back - courseMetres(s));
     cam.position.set(
       at(tail, 0) + x * Math.cos(d) + extra * Math.sin(d),
       at(tail) + 1.23 + 1.64 * retreat,
