@@ -3,7 +3,7 @@ import { groundCover } from "./ground-cover.js";
 import { bendSigns, chevrons } from "./bend-signs.js";
 import { markingAt, pavementVertex, scanOrigin } from "./road-markings.js";
 import { carbonTyre, raceTyre } from "./bike-fit.js";
-import { edgeShift, urban } from "./road-layout.js";
+import { delineatorAt, edgeShift, urban } from "./road-layout.js";
 import { cutMountains } from "./mountain-cut.js";
 import { cameraOffset } from "./camera-road.js";
 import { armKit } from "./render/riders/arm-kit.js";
@@ -81,7 +81,7 @@ import { cutting } from "./cutting.js";
 import { balance, brakeHand, grip, gripPitch, topGrip } from "./cycling-motion.js";
 import { flagClock, courseWind, flags } from "./flags.js";
 import { spectatorZone } from "./summit.js";
-import { buildVillage, lampAt, pavement, streetLamp } from "./village.js";
+import { buildVillage, delineator, lampAt, pavement, streetLamp } from "./village.js";
 import {
   coarse,
   contour,
@@ -1416,7 +1416,7 @@ function* segment(n) {
   const { frame, edge: edgeAt } = sectionFrames(
     start, base.matrix, roadFrame, shoulder,
   );
-  pavement(
+  const kerbs = pavement(
     batch,
     start,
     frame,
@@ -1426,6 +1426,7 @@ function* segment(n) {
     shadeWindow.verge,
     street,
     edgeShift,
+    delineatorAt,
   );
   cutting(batch, start, frame, edgeAt, materials, soft);
   yield batch;
@@ -1514,7 +1515,7 @@ function* segment(n) {
       const metres = side ? 0 : courseMetres(s);
       const roadV = metres / 5;
       if (!side && s === begin) origin = scanOrigin(roadV);
-      const marking = side ? 0 : markingAt(markings, metres);
+      const marking = side ? 0 : markingAt(markings, metres, kerbs?.[(s - start) / 2]);
       const spread = side && 0.47 + 0.53 * clamp((s - 770) / 120, 0, 1);
       const dip = side && 0.065 * Math.cos(s / 41);
       const ring = side && roundabout(s);
@@ -1666,8 +1667,11 @@ function* segment(n) {
       const x = side * (edge - 0.24);
       if (fans) {
         shape("box", black, x, 0.51, 0, 0.08, 1.04, 0.065);
-      } else if (side === 1 && lampAt(s) && urban(s)) {
+      } else if (side === 1 && lampAt(s) && kerbs?.[(s - start) / 2]) {
         streetLamp(shape, base.matrix, edge, edgeShift.get(s));
+        frame(s);
+      } else if (kerbs?.[(s - start) / 2] && delineatorAt(s, side)) {
+        delineator(shape, base.matrix, edge, edgeShift.get(side * s), side);
         frame(s);
       } else if (
         (!town || (side === -1 && s >= 460 && s < 904)) &&
@@ -1708,14 +1712,6 @@ function* segment(n) {
       } else if (!town && s % 40 === 0 && slope < 0.08) {
         shape("bar", white, x + side * 0.81, 0.43, 0, 0.095, 0.94, 0.095);
         shape("bar", 0xc22514, x + side * 0.81, 0.75, 0, 0.098, 0.15, 0.098);
-      }
-      // Red-banded mountain delineators give the exposed downhill edge
-      // a regular scale between the lamps at Peyragudes.
-      if (town && s >= 16608 && s < 17040 && s % 12 === 0 &&
-          slope < -0.12 && !(side === 1 && lampAt(s))) {
-        const post = side * (edge + 0.29);
-        shape("bar", white, post, 0.44, 0, 0.11, 1.12, 0.11);
-        shape("bar", 0xc22514, post, 0.79, 0, 0.115, 0.19, 0.115);
       }
       // Low hedgerows behind the left rail along the exposed cutting.
       if (side === -1 && s >= 510 && s < 810) {

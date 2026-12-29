@@ -49,9 +49,12 @@ export function markingProfile({ bends, roadDistances }) {
 }
 
 // Continue the end markings along the launch area and finish runout.
-export function markingAt(styles, metres) {
+// Store the kerb flag above the three paint styles in the existing
+// vertex component. Decode before interpolation so paint stays continuous.
+export const kerbFlag = 4;
+export function markingAt(styles, metres, kerb = 0) {
   const cell = Math.floor(metres / cycleMetres);
-  return styles[Math.max(0, Math.min(cell, styles.length - 1))];
+  return styles[Math.max(0, Math.min(cell, styles.length - 1))] + kerb * kerbFlag;
 }
 
 const centreHalfWidth = 0.06;

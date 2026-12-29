@@ -611,15 +611,26 @@ export function lampAt(s) {
 
 // Use the section's existing cylinder and box batches. Take the upright
 // from gravity, retaining the road heading and the smoothed kerb offset.
-export function streetLamp(shape, frame, edge, shift) {
+function postFrame(frame, edge, shift, sign) {
   const e = frame.elements;
-  const x = edge + lampInset;
+  const x = sign * (edge + lampInset);
   const y = lampHeight;
   const px = e[12] + x * e[0] + y * e[4] + (shift?.x ?? 0);
   const py = e[13] + y * e[5];
   const pz = e[14] + x * e[2] + y * e[6] + (shift?.z ?? 0);
   // The lateral axis is already horizontal. Reuse it for the yaw.
   frame.set(e[0], 0, -e[2], px, 0, 1, 0, py, e[2], 0, e[0], pz, 0, 0, 0, 1);
+}
+
+export function delineator(shape, frame, edge, shift, sign) {
+  postFrame(frame, edge, shift, sign);
+  shape("bar", 0x414347, 0, 0.01, 0, 0.137, 0.10, 0.137);
+  shape("bar", 0xf5f2ea, 0, 0.46, 0, 0.11, 0.88, 0.11);
+  shape("bar", 0xc22514, 0, 0.69, 0, 0.115, 0.19, 0.115);
+}
+
+export function streetLamp(shape, frame, edge, shift) {
+  postFrame(frame, edge, shift, 1);
   const steel = 0x505860;
   shape("bar", 0x34393c, 0, 0.01, 0, 0.148, 0.092, 0.148);
   shape("bar", 0x434b50, 0, 0.36, 0, 0.096, 0.64, 0.096);
@@ -643,7 +654,17 @@ export function pavement(
   shade,
   street,
   edgeShift,
+  delineatorAt,
 ) {
+  // Both pavements and the asphalt share the same 81 survey rows.
+  // Rural sections can skip all pavement buffers and the second walk.
+  let rows;
+  for (let i = 0; i <= 80; i++) {
+    if (!urban(start + 2 * i)) continue;
+    rows ??= new Uint8Array(81);
+    rows[i] = 1;
+  }
+  if (!rows) return;
   const pos = [],
     colors = [],
     lampDistance = [],
@@ -664,9 +685,10 @@ export function pavement(
   for (const sign of [-1, 1]) {
     let prev = false;
     for (let s = start; s <= start + 160; s += 2) {
-      const next = urban(s);
+      const next = rows[(s - start) / 2];
       if (!prev && !next) continue;
-      const distance = sign > 0 && next && lampAt(s) ? 0 : 2;
+      const post = next && ((sign > 0 && lampAt(s)) || delineatorAt(s, sign));
+      const distance = post ? 0 : 2;
       const frame = frameAt(s),
         edge = edgeAt(s);
       const light = 1 - 0.57 * shade(s, sign * (edge + 0.7));
@@ -699,7 +721,7 @@ export function pavement(
       prev = next;
     }
   }
-  if (!indices.length) return;
+  if (!indices.length) return rows;
   const g = new T.BufferGeometry();
   g.setAttribute("position", new T.Float32BufferAttribute(pos, 3));
   g.setAttribute("color", new T.Float32BufferAttribute(colors, 3));
@@ -710,6 +732,7 @@ export function pavement(
   const m = new T.Mesh(g, material);
   m.receiveShadow = true;
   batch.add(m);
+  return rows;
 }
 
 export function pavingMaterial(grain) {

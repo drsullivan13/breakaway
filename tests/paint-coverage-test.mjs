@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { launchBrowser } from "./browser.mjs";
-import { markingShader, scanOrigin } from "../road-markings.js";
+import { markingAt, markingShader, scanOrigin } from "../road-markings.js";
 import { fetchAsset } from "./assets.mjs";
 global.fetch = fetchAsset;
 const { canopyCoordinates } = await import("../canopy.js");
@@ -30,10 +30,13 @@ for (const [period, stroke] of [[13, 3], [13 / 3, 3], [2, 0.55]]) {
     }
   }
 }
+const styles = [0, 1, 2];
+const codes = [-1, ...[0, 1].flatMap((flag) =>
+  styles.map((i) => markingAt(styles, i * 13, flag)))];
 const browser = await launchBrowser();
 try {
   const page = await browser.newPage();
-  const pixels = await page.evaluate(({ probes, canopyCoordinates, markingShader }) => {
+  const pixels = await page.evaluate(({ probes, canopyCoordinates, markingShader, codes }) => {
     const canvas = document.createElement("canvas");
     canvas.width = probes.length;
     canvas.height = 1;
@@ -52,13 +55,16 @@ try {
       out float paintMetres;
       out vec2 aggregateShift;
       out vec3 params;
+      out float decoded;
       void main(){
         vec2 uv=vec2(0.,coord.x);
-        vec4 roadPlace=vec4(0.,0.,0.,coord.y);
-        float pavementMetres, markingStyle, edgeInset;
+        const float codes[7]=float[7](${codes.map((x) => x.toFixed(1)).join(",")});
+        vec4 roadPlace=vec4(0.,0.,codes[gl_VertexID%7],coord.y);
+        float pavementMetres, markingStyle, edgeInset, kerb;
         vec3 chalkPlace=vec3(0.),vChalk;
         vec2 canopyUV;
         ${canopyCoordinates}
+        decoded=(markingStyle+1.+3.*kerb)/6.;
         params=shape;
         gl_Position=vec4((float(gl_VertexID)+.5)*2./${probes.length}.-1.,0.,0.,1.);
         gl_PointSize=1.;
@@ -67,10 +73,11 @@ try {
       in float paintMetres;
       in vec2 aggregateShift;
       in vec3 params;
+      in float decoded;
       out vec4 pixel;
       ${markingShader}
       void main(){
-        pixel=vec4(paintCoverage(paintMetres,params.x,params.y,params.z),.5+2.*aggregateShift,1.);
+        pixel=vec4(paintCoverage(paintMetres,params.x,params.y,params.z),.5+2.*aggregateShift,decoded);
       }`);
     gl.linkProgram(program);
     if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program));
@@ -85,13 +92,13 @@ try {
     const data = new Uint8Array(probes.length * 4);
     gl.readPixels(0, 0, probes.length, 1, gl.RGBA, gl.UNSIGNED_BYTE, data);
     return [...data];
-  }, { probes, canopyCoordinates, markingShader });
+  }, { probes, canopyCoordinates, markingShader, codes });
   // Both road sections must sample the same stone where the local
   // origin changes. Neither axis should lock to the 5 m scan period.
   const shifts = new Map();
   let worst = 0;
   for (const [i, probe] of probes.entries()) {
-    assert.equal(pixels[4 * i + 3], 255);
+    assert(Math.abs(pixels[4 * i + 3] / 255 - (i % 7) / 6) < 0.004);
     const shift = pixels.slice(4 * i + 1, 4 * i + 3);
     if (shifts.has(probe[0])) assert.deepEqual(shift, shifts.get(probe[0]));
     shifts.set(probe[0], shift);

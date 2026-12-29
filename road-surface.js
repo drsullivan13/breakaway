@@ -99,6 +99,22 @@ export function roadSurface(map, uv, color) {
       pavementColor=mix(pavementColor,vec3(.88,.875,.84),line*pigment);
     }
     float shoulder=smoothstep(3.28,3.83,3.7-edgeInset+grain*.56+grit*.16)*(1.-circular);
-    ${color}=mix(pavementColor,vec3(.30,.24,.165)*(1.+grit),shoulder);
+    pavementColor=mix(pavementColor,vec3(.30,.24,.165)*(1.+grit),shoulder*(1.-kerb));
+    // A 15 cm drainage course between the paint and the raised kerb.
+    // Match the kerbstone joints in survey coordinates. Fade subpixel
+    // seams into the channel without another texture or geometry pass.
+    if(kerb>0. && edgeInset<.19+.5*px){
+      float d=edgeInset-.15+.013*grit+.009*(wear.g-.5);
+      float channel=clamp(.5-d/px,0.,1.);
+      float seal=clamp(.5+(.009-abs(d))/px,0.,min(1.,.018/px));
+      float joint=abs(fract(station+.5)-.5);
+      float mortar=clamp(.5+(.006-joint)/ringWidth,0.,min(1.,.012/ringWidth));
+      float shade=1.-smoothstep(.0,.13,edgeInset);
+      vec3 concrete=vec3(.26,.245,.22)*(.91+grit+.38*(wear.g-.5)-.42*mortar);
+      pavementColor=mix(pavementColor,concrete,kerb*channel);
+      pavementColor*=1.-kerb*(.67*shade+.62*seal);
+      waterFilm=max(waterFilm,step(.5,weather)*kerb*channel*(.58+.34*wear.g));
+    }
+    ${color}=pavementColor;
   `;
 }

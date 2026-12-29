@@ -3,10 +3,10 @@ import { streets } from "../street.js";
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import * as T from "three";
-import { village, pavement, streetLamp, lampAt } from "../village.js";
+import { village, pavement, delineator, streetLamp, lampAt } from "../village.js";
 global.fetch = fetchAsset;
 const { places, at, direction, shoulder, roadSlope } = await import("../race.js");
-const { urban, edgeShift } = await import("../road-layout.js");
+const { urban, edgeShift, delineatorAt } = await import("../road-layout.js");
 const { terrainHeight } = await import("../woodland.js");
 const surface = terrainHeight(new Uint16Array(readFileSync("near.bin").buffer));
 const texture = readFileSync("hamlet.ktx2");
@@ -19,7 +19,7 @@ for (const soft of [true, false]) {
     maxTriangles = 0,
     segments = 0;
   const frame = new T.Object3D();
-  const posts = new Set();
+  const posts = new Set(), markers = new Set();
   function roadFrame(s) {
     frame.position.set(at(s, 0), at(s), at(s, 1));
     frame.rotation.set(Math.atan(roadSlope(s)), direction(s), 0, "YXZ");
@@ -50,7 +50,7 @@ for (const soft of [true, false]) {
     churches += homes.filter((x) => x[7]).length;
     if (homes.length) assert.equal(batch.children.length, 2);
     else assert(batch.children.length <= 1);
-    pavement(
+    const kerbs = pavement(
       batch,
       n * 160,
       roadFrame,
@@ -60,7 +60,10 @@ for (const soft of [true, false]) {
       () => 0,
       street,
       edgeShift,
+      delineatorAt,
     );
+    for (let row = 0; row <= 80; row++)
+      assert.equal(!!kerbs?.[row], urban(n * 160 + 2 * row));
     if (batch.children.length) segments++;
     let total = 0;
     for (const mesh of batch.children) {
@@ -87,10 +90,17 @@ for (const soft of [true, false]) {
         for (let i = 0; i < pos.count; i++) {
           if (lampDistance.getX(i) || Math.abs(uv.getX(i) - 0.175) > 1e-6) continue;
           const s = uv.getY(i) * 2;
-          assert(lampAt(s) && urban(s));
-          posts.add(s);
+          assert(urban(s));
+          const side = i < pos.count / 2 ? -1 : 1;
           const matrix = roadFrame(s);
-          streetLamp(() => {}, matrix, shoulder(s), edgeShift.get(s));
+          if (side === 1 && lampAt(s)) {
+            posts.add(s);
+            streetLamp(() => {}, matrix, shoulder(s), edgeShift.get(s));
+          } else {
+            assert(delineatorAt(s, side));
+            markers.add(side * s);
+            delineator(() => {}, matrix, shoulder(s), edgeShift.get(side * s), side);
+          }
           const up = new T.Vector3().setFromMatrixColumn(matrix, 1);
           assert.deepEqual(up.toArray(), [0, 1, 0]);
           const point = new T.Vector3().fromBufferAttribute(pos, i);
@@ -121,6 +131,10 @@ for (const soft of [true, false]) {
   for (let s = 972; s < 65000; s += 36)
     assert.equal(posts.has(s), urban(s), "lamp coverage at " + s);
   assert(posts.size > 100);
+  assert(markers.size > 0);
+  for (let s = 16608; s < 17040; s += 12)
+    for (const side of [-1, 1])
+      assert.equal(markers.has(s * side), urban(s) && delineatorAt(s, side) && !(side === 1 && lampAt(s)));
   assert.equal(churches, 11);
   assert(maxTriangles <= (soft ? 6600 : 8500), "village triangle budget");
   console.log({ soft, buildings, churches, segments, maxTriangles });
