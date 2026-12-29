@@ -13,6 +13,7 @@ import {
   brakeLimit,
   approachGuard,
   bikeHeading,
+  maxCrossFraction,
   cornerBrake,
   dragArea,
 } from "./handling.js";
@@ -2566,7 +2567,7 @@ export function race(saved, start = "rolling") {
       // Apply the midpoint speed to the heading change before any hard
       // traffic cap. At walking pace steering is itself speed-limited.
       if (freeSteer && contact.speedResponse && v >= 3.5 && r.v >= 3.5 && r.crossSpeed) {
-        const maxAcross = 0.38 * v;
+        const maxAcross = maxCrossFraction * v;
         r.crossSpeed = clamp(
           r.crossSpeed + ((travelSpeed - v) / v) * contact.speedResponse,
           -maxAcross, maxAcross,
@@ -2894,7 +2895,9 @@ function airflowAt(i, t, v, wind, out, lateral) {
   out.along = along;
   // The wake follows the road, but a rider changing line faces a
   // different apparent wind. Rotate the world wind into the bike axes.
-  const sin = lateral && v > 0 ? clamp(lateral / v, -0.26, 0.26) : 0;
+  const sin = lateral && v > 0
+    ? clamp(lateral / v, -maxCrossFraction, maxCrossFraction)
+    : 0;
   const cos = sin ? Math.sqrt(1 - sin * sin) : 1;
   const axial = v + head * cos - side * sin;
   const across = side * cos + head * sin;

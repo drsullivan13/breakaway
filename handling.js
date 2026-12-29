@@ -16,6 +16,9 @@ export function steeringLimit(speed, grip, lateralLoad, braking) {
   );
 }
 
+// Lateral wheel speed as a fraction of total speed, i.e. sin(heading).
+// Steering, heading and apparent wind share this physical bound.
+export const maxCrossFraction = 0.38;
 const steeringStep = 1 / 120;
 const squeeze = 0.07, release = 0.05;
 const squeezeStep = -Math.expm1(-steeringStep / squeeze);
@@ -256,7 +259,7 @@ export function steerBike(r, steer, held, low, high, grip, curve, wind, brake, d
   let offset = varying ? ramp.offset : 0;
   const maximum = Math.min(4.5 * grip * grip, speed * 1.3);
   const speedSquared = speed * speed;
-  const max = speed * 0.38;
+  const max = speed * maxCrossFraction;
   let steerLoad = r.steerLoad ?? 0;
   let speedResponse = 0;
   contact.edgeSpeed = contact.edgeLoss = 0;
@@ -370,6 +373,6 @@ export function steerBike(r, steer, held, low, high, grip, curve, wind, brake, d
 // Wheel speed includes lateral motion. Fade yaw at walking pace.
 export function bikeHeading(crossSpeed, speed, rival = false) {
   const fraction = (crossSpeed || 0) / Math.max(3, speed);
-  const limit = rival ? Math.sin(0.26) : 0.38;
+  const limit = rival ? Math.sin(0.26) : maxCrossFraction;
   return -Math.asin(Math.max(-limit, Math.min(limit, fraction)));
 }
