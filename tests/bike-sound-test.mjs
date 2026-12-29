@@ -4,6 +4,65 @@ const browser = await launchBrowser({ webgl: false });
 try {
   const page = await browser.newPage();
   await page.goto("http://localhost:3000");
+  // Count one-shot sounds separately from the continuously running loops.
+  // Drive an actual shift through the solver, including frames shorter
+  // than the mix interval and longer than the whole transfer dip.
+  const events = await page.evaluate(async () => {
+    const { bikeSound } = await import("../bike-sound.js");
+    const { race } = await import("../race.js");
+    const { autoGear, gears, wheelRadius } = await import("../gearing.js");
+    const results = [];
+    for (const hz of [8, 30, 60, 144]) {
+      const ctx = new OfflineAudioContext(1, 48000, 48000);
+      const mix = bikeSound(ctx);
+      const create = ctx.createBufferSource.bind(ctx);
+      const sounds = [];
+      ctx.createBufferSource = () => {
+        const source = create();
+        sounds.push(source);
+        return source;
+      };
+      const r = race();
+      r.group.splice(1);
+      const p = r.p;
+      Object.assign(p, {
+        s: 28205, v: 9, x: 0, gear: 8, phase: 1, drive: 1,
+        watts: 320, pedalPower: 320,
+        rpm: 9 * 30 / (Math.PI * wheelRadius * gears[8].ratio),
+      });
+      r.power = 720;
+      mix.update(r, 0);
+      r.tick(1 / hz);
+      mix.update(r, 1 / hz);
+      const first = sounds.length;
+      mix.update(r, 0.2);
+      // Selecting a new gear without load must not reuse the last
+      // shift's duration, even if pedalling resumes before the mix.
+      p.rpm = 0;
+      p.shiftWait = 0;
+      autoGear(p, 6);
+      p.rpm = 60;
+      mix.update(r, 0.3);
+      const coast = sounds.length;
+      p.shiftWait = 0;
+      autoGear(p, 12);
+      mix.update(r, 0.4);
+      mix.quiet(0.5);
+      p.shiftWait = 0;
+      autoGear(p, 6);
+      mix.update(r, 0.6);
+      results.push({ first, coast, rates: sounds.map(s => s.playbackRate.value) });
+    }
+    return results;
+  });
+  console.log("Shift sounds at 8, 30, 60 and 144 Hz", events);
+  for (const { first, coast, rates } of events) {
+    assert.equal(first, 1);
+    assert.equal(coast, 1);
+    assert.equal(rates.length, 2);
+    assert.equal(rates[0], 1);
+    assert(Math.abs(rates[1] - 0.78) < 1e-6);
+  }
   const counts = await page.evaluate(async () => {
     const { bikeSound } = await import("../bike-sound.js");
     const { race } = await import("../race.js");

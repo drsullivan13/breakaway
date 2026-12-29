@@ -164,10 +164,20 @@ export function bikeSound(ctx) {
     running = false;
   const state = {};
   function update(r, now = ctx.currentTime, impact = 0, riders, rate = 1) {
+    // Trigger once on the first frame showing a loaded gear change.
+    // Its entire transfer dip can fit between two audio updates.
+    const p = r.p, shifts = p.shifts || 0;
+    if (running && shifts > previous && p.shiftDuration > 0) {
+      const change = ctx.createBufferSource();
+      change.buffer = shift;
+      change.playbackRate.value = p.shiftDuration >= 0.23 ? 0.78 : 1;
+      change.connect(master);
+      change.start(now);
+    }
+    previous = shifts;
     if (now < next) return;
     next = now + 1 / 40;
-    const p = r.p,
-      v = p.v,
+    const v = p.v,
       moving = unit(v / 2),
       fast = unit(v / 22);
     const relative = r.wind
@@ -191,18 +201,10 @@ export function bikeSound(ctx) {
     const gear = gears[p.gear],
       rpm = p.rpm || 0,
       driven = rpm > 0 && p.watts > 1;
-    const shifts = p.shifts || 0;
     if (!running) {
       master.gain.setTargetAtTime(0.85, now, 0.018);
       running = true;
-    } else if (shifts > previous && driven && p.shiftRemaining > 0) {
-      const change = ctx.createBufferSource();
-      change.buffer = shift;
-      change.playbackRate.value = p.shiftDuration >= 0.23 ? 0.78 : 1;
-      change.connect(master);
-      change.start(now);
     }
-    previous = shifts;
     breathing(p, now, rate);
     if (riders) passingWheels(r, riders, now);
     wind.level(windGain * exposedAir, now, 0.09);

@@ -46,6 +46,9 @@ export function autoGear(r, target) {
       r.shiftDuration = (ring ? 0.23 : 0.115) + extra * 0.025;
       r.shiftRemaining = r.shiftDuration;
       r.shiftDepth = (ring ? 0.15 : 0.055) + 0.1 * load;
+    } else if (r.shiftDuration) {
+      // A freewheel change supersedes any previous loaded shift.
+      r.shiftDuration = r.shiftRemaining = 0;
     }
     r.shiftWait = 0.65;
     if (!r.id) r.shifts = (r.shifts || 0) + 1;
