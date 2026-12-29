@@ -1,7 +1,8 @@
 {
   "name": "breakaway",
   "version": "1.0.0",
-  "description": "A single-stage cycling simulator for desktop and mobile browsers",
+  "description": "A realistic browser cycling game inspired by Tour de France footage. Race 175 rivals across 65 km of the Pyrenees on desktop or mobile.",
+  "homepage": "https://breakaway-4im.pages.dev/",
   "scripts": {
     "lint": "oxlint --deny-warnings .",
     "test": "node tests/test.mjs",

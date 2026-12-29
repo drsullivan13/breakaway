@@ -17,7 +17,7 @@ The comparison uses Chromium with WebGL 2 software rendering and a 900 × 576 vi
 
 Counts refer to triangles submitted in WebGL draw calls, including shadow passes. The benchmark does not measure GPU time or device frame rate. High detail saves more work because it renders a directional shadow map. Performance uses a separate simplified rider silhouette and already submits fewer triangles.
 
-To reproduce, extract engine.js from Breakaway-simulation.zip to a separate location. Run tests/field-view.mjs against that file and then against this build as described in README.md. The source of each simulated rider and the terrain textures stay the same.
+To reproduce, extract engine.js from Breakaway-simulation.zip to a separate location. Run tests/field-view.mjs against that file and then against this build as described in the [development guide](docs/development.md). The source of each simulated rider and the terrain textures stay the same.
 
 ## Terrain clipping
 
