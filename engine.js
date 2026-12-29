@@ -5194,12 +5194,21 @@ vec3 mountainAir(vec3 colour, vec2 m, float h, float depth, float storm){
 vec3 woodLight(vec2 m,float h,float up,float depth,float storm,vec3 aerial){
   float mask=smoothstep(125.,380.,depth)*(1.-smoothstep(2800.,4900.,depth))
     *(1.-smoothstep(1550.,1930.,h))*smoothstep(.46,.77,up);
+  // Keep mip selection tied to the survey footprint. Evaluate derivatives
+  // before skipping open terrain, including pixels on a forest boundary.
+  vec2 p=vec2(m.x,-m.y)+h*vec2(-.35,.42);
+  vec2 dx=dFdx(p),dy=dFdy(p);
   if(mask<=0. || storm>1.5)return vec3(1.);
   float light=dot(aerial,vec3(.213,.715,.072));
   float trees=(1.-smoothstep(.063,.179,light))*smoothstep(-.006,.013,aerial.g-aerial.r);
-  vec2 p=vec2(m.x,-m.y)+h*vec2(-.35,.42);
-  float tops=texture2D(woodMap,p/285.,-.62).r-.502;
-  float group=texture2D(woodMap,mat2(.6,-.8,.8,.6)*p/493.,-.48).r-.502;
+  if(trees<=0.)return vec3(1.);
+  // Displace the two stands in opposite directions over hundreds of
+  // metres. The offsets change slowly enough to retain individual crowns.
+  vec2 bend=14.*sin(mat2(.013,.008,-.010,.016)*p);
+  mat2 rotate=mat2(.6,-.8,.8,.6);
+  const float small=exp2(-.62)/285.,large=exp2(-.48)/493.;
+  float tops=textureGrad(woodMap,(p+bend)/285.,dx*small,dy*small).r-.502;
+  float group=textureGrad(woodMap,rotate*(p-bend)/493.,rotate*dx*large,rotate*dy*large).r-.502;
   float detail=clamp(tops*1.87+group*1.48,-.64,1.12);
   vec3 crowns=vec3(1.04,1.18,.84)+detail*vec3(1.1,1.31,.62);
   return mix(vec3(1.),crowns,mask*trees*(storm>.5?.52:1.));
