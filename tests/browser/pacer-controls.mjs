@@ -51,7 +51,6 @@ try {
     assert(label.y >= profile.y + profile.height);
   }
   await page.screenshot({ path: "../scratch/pacer-" + (desktop ? "wide" : "phone") + ".jpg", quality: 95 });
-  await page.tap("#pad-menu");
   await page.tap("[data-code=KeyW]");
   await step();
   assert.equal(await page.locator("[data-code=KeyW]").innerText(), "#2");

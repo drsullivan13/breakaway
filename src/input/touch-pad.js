@@ -17,6 +17,7 @@ export function touchPad(hud, crosswind, onTap) {
   get("#pad-stats").prepend(get("#speed"));
   get("#pad-back").append(get("#rear"));
   get("#pad-tuck").prepend(get("[data-code=KeyT]"));
+  get("#pad-wheel").prepend(get("[data-code=KeyW]"));
   options.append(get("[data-code=KeyD]"), get("[data-code=KeyF]"));
   team.append(meters, get("#raceboard"));
   if (crosswind) guide.append(get("#draft-host"), get("#course-info"));

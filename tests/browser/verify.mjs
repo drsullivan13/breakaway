@@ -20,8 +20,7 @@ try {
   await page.reload();
   await page.tap("#start");
   await page.waitForSelector("#speed");
-  const wheel = page.locator("[data-code=KeyW]");
-  await page.tap("#pad-menu");
+  const wheel = page.locator("#pad-wheel button");
   await wheel.tap();
   await page.waitForSelector("[data-code=KeyW][aria-pressed=true]", {
     state: "attached",

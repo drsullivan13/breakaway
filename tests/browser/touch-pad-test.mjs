@@ -57,10 +57,10 @@ try {
     "Look Back",
     "Fuel",
     "Tuck",
+    "Wheel",
   ]);
-  for (const control of ["#actions [data-code=KeyW]", "#pad-tuck button"]) {
+  for (const control of ["#pad-wheel button", "#pad-tuck button"]) {
     for (const active of ["true", "false"]) {
-      if (control.startsWith("#actions")) await page.tap("#pad-menu");
       await page.tap(control);
       await frame();
       assert.equal(await page.getAttribute(control, "aria-pressed"), active);
@@ -141,7 +141,8 @@ try {
   await page.tap("#pad-menu");
   await frame();
   assert(await page.isVisible("#radio-open"));
-  assert(await page.isVisible("#actions [data-code=KeyW]"));
+  assert.equal(await page.locator("#actions [data-code=KeyW]").count(), 0);
+  assert(await page.isVisible("#actions [data-code=KeyR]"));
   assert(await page.isVisible("#pad-drawer #meters"));
   await page.tap("#rate");
   assert.equal(await page.getAttribute("#pad-menu", "data-rate"), "4×");
@@ -178,7 +179,7 @@ try {
 
   await start("?practice=finish");
   assert(await page.isVisible("#stick"));
-  assert.equal(await page.locator("#pad-keys button:visible").count(), 3);
+  assert.equal(await page.locator("#pad-keys button:visible").count(), 4);
   await start("?practice=wind");
   assert(await page.isVisible("#pad-wind .draft-scale"));
   assert(await page.isVisible("#pad-wind .wind"));
@@ -218,6 +219,13 @@ try {
         keys = box("#pad-keys");
       if (!fits(stick) || !fits(keys) || stick.right >= keys.left)
         issues.push("overlap");
+      const wheel = box("#pad-wheel button");
+      if (
+        !fits(wheel) ||
+        Math.abs(wheel.x - box("#pad-back button").x) > 1 ||
+        wheel.y <= box("#pad-tuck button").y
+      )
+        issues.push("Wheel must sit at the bottom of the diamond");
       for (const button of document.querySelectorAll(
         "#pad-keys button, #stick",
       )) {

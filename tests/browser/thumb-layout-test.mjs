@@ -39,7 +39,7 @@ try {
       assert.equal(await page.isVisible("#actions"), !mobile);
       assert.equal(
         await page.locator("#pad-keys button:visible").count(),
-        mobile ? 3 : 0,
+        mobile ? 4 : 0,
       );
       if (mobile) assert.equal(await page.locator("#bottom button").count(), 0);
     }

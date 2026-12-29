@@ -64,7 +64,7 @@ The [2018 Stage 17 grid](https://www.cyclingweekly.com/news/racing/tour-de-franc
 
 On mobile, drag the yellow circle in the bottom left. Move it left or right to steer, up to pedal harder or down to ease off. The farther you move it, the stronger the response. Push all the way up to sprint or pull all the way down to brake. Drag diagonally to steer at the same time. Lift your thumb to centre the stick and release the brakes. A sprint returns you to your previous effort. The bar below your speed shows sprint reserve.
 
-Use your right thumb to tap **Fuel** for a drink or gel, tap **Tuck** to get low or sit up, or hold **Look Back** for the rear camera. Release to face forward again. Tap **•••** for Wheel, team radio, race details, time controls and other actions.
+Use your right thumb to tap **Fuel** for a drink or gel, tap **Tuck** to get low or sit up, or hold **Look Back** for the rear camera. Release to face forward again. Tap **Wheel** at the bottom of the diamond to follow a rider. The button shows their bib number until you tap again, steer or brake to release. Tap **•••** for team radio, race details, time controls and other actions.
 
 On desktop, drag the road sideways with a mouse or pen to steer. Drag down to brake. Pressure increases between 24 and 120 pixels of travel. The white marker shows steering input and the yellow dot tracks the bike across the road. Lift to release the bars and brake.
 

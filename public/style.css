@@ -1445,7 +1445,7 @@ dialog.finished {
 #stick.braking i {background:#ff947d;border-color:#ffdfd1}
 #stick.sprinting i {box-shadow:0 0 0 5px #ffdf465e,0 0 20px #ffdf46}
 #pad-keys {right:calc(var(--right) + 4px)}
-/* Three face buttons around a translucent diamond. */
+/* Four face buttons around a translucent diamond. */
 #pad-keys::before {
   content:""; position:absolute; inset:12%; transform:rotate(45deg);
   border-radius:23%; background:#09152485; border:1px solid #ffffff4d;
@@ -1458,6 +1458,7 @@ dialog.finished {
 #pad-keys #pad-back {top:20%; color:#bbdcff}
 #pad-keys #pad-fuel {left:20%; color:#75e4d0}
 #pad-keys #pad-tuck {left:80%; color:var(--y)}
+#pad-keys #pad-wheel {top:80%; color:#ffb78f}
 #pad-keys button {
   height:100%; width:100%; padding:36% 0 0; border-radius:50%;
   backdrop-filter:none; color:inherit;
@@ -1529,7 +1530,6 @@ dialog.finished {
 }
 #pad-drawer #raceboard div:last-child {display:flex}
 #pad-drawer #actions {position:static;transform:none;display:grid;grid-template-columns:1fr 1fr;gap:6px;width:100%}
-#pad-drawer #actions button:first-child {grid-column:1/-1}
 #pad-drawer #actions button,#pad-drawer #bridge,#pad-drawer #rate {
   margin:0; width:100%; height:44px; min-height:44px; padding:4px; font-size:13px;
   position:static; transform:none; backdrop-filter:none;
