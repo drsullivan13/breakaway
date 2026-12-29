@@ -1,3 +1,4 @@
+import { draftPercent, shelterTarget } from "./drafting.js";
 import { airflow, at, grade, length } from "./race.js";
 import { gears } from "./gearing.js";
 import { finalDistance } from "./stage-profile.js";
@@ -26,6 +27,9 @@ export function raceReadouts(numbers, progress, speed, meters, clock) {
   ratio.title = "Automatic gearing";
   const road = speed.appendChild(document.createElement("small"));
   const terrain = field(road);
+  const draftLabel = road.appendChild(document.createElement("span"));
+  const reduction = field(draftLabel);
+  let lastDraft;
   const wind = document.createElement("small");
   wind.className = "wind";
   wind.innerHTML =
@@ -81,9 +85,13 @@ export function raceReadouts(numbers, progress, speed, meters, clock) {
       } else ratio.remove();
     }
     const altitude = at(p.s);
-    terrain(
-      `${(grade(p.s) * 100).toFixed(1)}% · ${Math.round(altitude)} m · Draft ${Math.round((p.draft ?? 0) * 100)}%`,
-    );
+    terrain(`${(grade(p.s) * 100).toFixed(1)}% · ${Math.round(altitude)} m · `);
+    const percentDraft = draftPercent(p.draft);
+    if (percentDraft !== lastDraft) {
+      lastDraft = percentDraft;
+      reduction(`Draft ${percentDraft}%`);
+      draftLabel.classList.toggle("sheltered", p.draft >= shelterTarget);
+    }
     if (r.wind) {
       airflow(p.s, p.v, r.wind, air);
       r.shelterBand = r.draftGuide(air, riders);
@@ -94,8 +102,7 @@ export function raceReadouts(numbers, progress, speed, meters, clock) {
         lastAngle = angle;
         arrow.style.transform = "rotate(" + angle + "deg)";
       }
-      let hint = r.windHint(air, r.shelterBand);
-      if (p.draft >= 0.3 && hint.startsWith("Sit ")) hint = "Sheltered";
+      const hint = r.windHint(air, r.shelterBand);
       windText(
         `Wind ${Math.round(3.6 * Math.hypot(air.head, air.side))} km/h · ${hint}`,
       );

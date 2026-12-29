@@ -1,3 +1,4 @@
+import { draftPercent } from "./drafting.js";
 import { bib } from "./teams.js";
 import { nutritionPanel } from "./nutrition.js";
 import { gears } from "./gearing.js";
@@ -191,7 +192,7 @@ export function radioPanel(r) {
     (gear
       ? `<p class="ratio-readout">Auto · ${gear.front}×${gear.rear} · ${r.p.spinningOut ? "Coasting" : Math.round(r.p.rpm || 0) + " rpm"}</p>`
       : "") +
-    `<p class="draft-power">Draft · ${Math.round(100 * (r.p.draft || 0))}% less drag · ≈${Math.round(r.p.draftWatts || 0)} W at this speed</p>` +
+    `<p class="draft-power">Draft · ${draftPercent(r.p.draft)}% less drag · ≈${Math.round(r.p.draftWatts || 0)} W at this speed</p>` +
     surfaceLine(r) +
     reserveLine(r) +
     nutritionPanel(r) +

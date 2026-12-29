@@ -936,6 +936,11 @@ kbd {
   }
 }
 
+#speed .sheltered {
+  color: #35e8c5;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
 #speed .cadence {
   font-size: .78em;
   color: #ffda16;

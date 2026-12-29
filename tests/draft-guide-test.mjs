@@ -6,6 +6,29 @@ global.fetch = fetchAsset;
 const { race, airflow } = await import("../race.js");
 const guide = (r) => r.draftGuide(airflow(r.p.s, r.p.v, r.wind));
 for (const wind of [-1, 1]) {
+  // Crossing the wake reverses the correction even though the wind
+  // direction is unchanged. Neither cue may steer on the player's behalf.
+  {
+    const sim = windLine(race, wind);
+    sim.direct = true;
+    const air = airflow(sim.p.s, sim.p.v, wind);
+    const band = guide(sim);
+    for (const [x, hint] of [
+      [band.low - 0.2, "Move right"],
+      [band.high + 0.2, "Move left"],
+      [band.centre, "Hold line"],
+    ]) {
+      sim.p.x = x;
+      const before = sim.checkpoint();
+      assert.equal(sim.windHint(air, guide(sim)), hint);
+      assert.equal(sim.checkpoint(), before);
+    }
+    sim.p.draft = 0.3;
+    assert.equal(sim.windHint(air, guide(sim)), "Sheltered");
+    sim.p.draft = 0;
+    sim.group[0].s = sim.p.s + 8;
+    assert.equal(sim.windHint(air, guide(sim)), "Close gap");
+  }
   for (const gap of [2.4, 3, 4, 5, 6.5]) {
     const r = windLine(race, wind);
     const q = r.group[0];

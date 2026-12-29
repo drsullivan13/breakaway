@@ -49,7 +49,13 @@ try {
   await shot("desktop");
   await page.tap("[data-code=KeyW]");
   await step(120);
-  assert.match(await page.innerText(".wind"), /Sit right/i);
+  // Releasing Wheel returns manual control but leaves the rider in
+  // the same wake. Wait for actual exposure before suggesting a move.
+  assert.equal(await page.locator("[data-code=KeyW].active").count(), 0);
+  assert.match(await page.innerText(".wind"), /Sheltered/i);
+  const draft = await page.innerText("#speed .sheltered");
+  assert(parseInt(draft.match(/\d+/)[0], 10) >= 30);
+  await shot("manual");
   assert.deepEqual(errors, []);
 } finally {
   await browser.close();

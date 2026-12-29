@@ -1,3 +1,4 @@
+import { shelterTarget } from "./drafting.js";
 import { practiceOrder } from "./field-order.js";
 import { timedPractice } from "./descent-practice.js";
 export const windStart = 14490;
@@ -25,7 +26,7 @@ export function windPractice(r, wind = 1) {
   r.coverTime = r.manualCover = r.dragTotal = 0;
   return timedPractice(r, (r, dt) => {
     r.dragTotal += dt * r.p.draft;
-    if (r.p.draft >= 0.3) {
+    if (r.p.draft >= shelterTarget) {
       r.coverTime += dt;
       if (r.followId == null && r.bridgeId == null) r.manualCover += dt;
     }

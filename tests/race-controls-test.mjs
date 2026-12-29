@@ -124,6 +124,13 @@ try {
     refresh(r, 0);
     r.direct = true;
     refresh(r, 0);
+    const actual = get("#speed small span");
+    const reductions = [];
+    for (const value of [0.2999, 0.3, 0.44, 0.12]) {
+      r.p.draft = value;
+      refresh(r, 0);
+      reductions.push([actual.textContent, actual.classList.contains("sheltered")]);
+    }
     const calmBand = !get(".wind") && get(".draft-scale") === scale &&
       r.shelterBand?.centre === r.group[0].x;
     observer.takeRecords();
@@ -178,6 +185,7 @@ try {
       rear,
       reused,
       calm,
+      reductions,
     };
   });
   assert.deepEqual(readouts.shared, {
@@ -188,6 +196,10 @@ try {
     progress: "50%",
     absorbing: true,
   });
+  assert.deepEqual(readouts.reductions, [
+    ["Draft 29%", false], ["Draft 30%", true],
+    ["Draft 44%", true], ["Draft 12%", false],
+  ]);
   assert(readouts.uptake);
   assert.match(readouts.label, /^#9 /);
   assert.match(readouts.gap, /^#9 Close gap 8\.1 m$/);

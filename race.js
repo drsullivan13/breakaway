@@ -1,3 +1,4 @@
+import { shelterTarget } from "./drafting.js";
 import { clearExit, helperSide, raceNotice } from "./team-support.js";
 import { bib } from "./teams.js";
 import { orderField, riderWindow } from "./field-order.js";
@@ -437,7 +438,17 @@ export function race(saved, start = "rolling") {
     windHint(air, guide) {
       if (guide?.status === "Traffic") return "Traffic";
       if (air.along <= 0) return "No wake";
-      if (Math.abs(air.slope) < 0.085) return "Sit behind";
+      const sheltered = p.draft >= shelterTarget;
+      // In manual riding, give a correction from the player's position.
+      // The reachable band already accounts for the verge and other bikes.
+      if (state.direct && state.followId == null && guide) {
+        if (sheltered) return "Sheltered";
+        if (guide.status) return guide.status;
+        if (p.x < guide.low) return "Move right";
+        if (p.x > guide.high) return "Move left";
+        return "Hold line";
+      }
+      if (Math.abs(air.slope) < 0.085) return sheltered ? "Sheltered" : "Sit behind";
       const q = byId[state.followId];
       if (q && !q.finish && q.s > p.s) {
         if (p.draft < 0.32) {
@@ -453,10 +464,11 @@ export function race(saved, start = "rolling") {
           row &&
           row.line.at(row.off < 0 ? -1 : -2) === q.id &&
           Math.abs(row.step) > 0.2 &&
-          p.draft > 0.3
+          sheltered
         )
           return "Echelon";
       }
+      if (sheltered) return "Sheltered";
       return air.slope > 0 ? "Sit right" : "Sit left";
     },
   };
