@@ -38,4 +38,4 @@ for (let i = 0; i < result.length; i++) {
   result[i] =
     128 - east * 1.35 + up * 1.52 + face * 0.63 + (ao[i] - 233) * 1.38;
 }
-writeFileSync("crags.bin", result);
+writeFileSync("assets/stage/crags.bin", result);

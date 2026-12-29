@@ -21,4 +21,4 @@ def light(asset):
     value = albedo + .78*normals
     return np.clip(128+47*(value-value.mean())/value.std(),0,255).round().astype('u1')
 
-np.stack([light('aerial_grass_rock'),light('aerial_rocks_02')],axis=-1).tofile('pasture.bin')
+np.stack([light('aerial_grass_rock'),light('aerial_rocks_02')],axis=-1).tofile('assets/stage/pasture.bin')

@@ -2,7 +2,7 @@
   "env": {
     "browser": true
   },
-  "ignorePatterns": ["engine.js", "basis/**"],
+  "ignorePatterns": ["dist/**", "public/basis/**", "scratch/**"],
   "rules": {
     "no-undef": "error",
     "no-unused-vars": [

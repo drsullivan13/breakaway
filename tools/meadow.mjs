@@ -7,6 +7,12 @@ const b = await chromium.launch({
 try {
   const page = await b.newPage();
   page.on("console", (m) => console.log(m.text().slice(0, 140)));
+  for (const file of ["three.module.js", "three.core.js"]) {
+    const path = "node_modules/three/build/" + file;
+    await page.route("**/" + path, (route) =>
+      route.fulfill({ path: "../" + path, contentType: "text/javascript" }),
+    );
+  }
   await page.route("**/scans/**", (r) =>
     r.fulfill({ path: "." + new URL(r.request().url()).pathname }),
   );
@@ -140,7 +146,7 @@ try {
     }
     return renderer.domElement.toDataURL().split(",")[1];
   });
-  fs.writeFileSync("../meadow.png", Buffer.from(png, "base64"));
+  fs.writeFileSync("../assets/textures/meadow.png", Buffer.from(png, "base64"));
 } finally {
   await b.close();
 }

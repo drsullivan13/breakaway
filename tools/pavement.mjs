@@ -75,5 +75,5 @@ for (let j = 0; j < h; j++)
     data[k + 1] = Math.max(0, Math.min(15, Math.round(15 * low))) * 17;
   }
 const bytes = gzipSync(data, { level: 9 });
-writeFileSync("pavement.pack", bytes);
+writeFileSync("dist/pavement.pack", bytes);
 console.log(bytes.length);

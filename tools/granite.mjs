@@ -62,4 +62,4 @@ for (const lod of [360, 64])
       Buffer.from(new Uint16Array(faces).buffer),
     );
   }
-fs.writeFileSync("../granite.bin", Buffer.concat(data));
+fs.writeFileSync("../assets/stage/granite.bin", Buffer.concat(data));

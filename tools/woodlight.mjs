@@ -9,7 +9,7 @@ const scan = execFileSync("ffmpeg", [
   "-v",
   "error",
   "-i",
-  "valley/41-16.jpg",
+  "public/valley/41-16.jpg",
   "-vf",
   "crop=576:576:160:291",
   "-pix_fmt",
@@ -46,4 +46,4 @@ const base = low(low(field, 1), size);
 const detail = field.map((v, i) => (v - base[i]) / Math.max(24, base[i]));
 const rms = Math.sqrt(detail.reduce((a, v) => a + v * v, 0) / detail.length);
 const result = Uint8ClampedArray.from(detail, (v) => 128 + (v * 47) / rms);
-writeFileSync("woodlight.bin", result);
+writeFileSync("assets/stage/woodlight.bin", result);

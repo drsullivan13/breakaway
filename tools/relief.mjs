@@ -2,7 +2,7 @@
 // survey so the road cut does not cast a second shadow on valley walls.
 import { readFileSync, writeFileSync } from "node:fs";
 import { basinSampler } from "./basin.mjs";
-const dem = new Int16Array(readFileSync("dem.bin").buffer);
+const dem = new Int16Array(readFileSync("assets/source/dem.bin").buffer);
 const w = 2048,
   h = 1024,
   pitch = 28.06;
@@ -52,4 +52,4 @@ for (let y = 0; y < h; y++)
       0.1 + 0.5 * sky * open + 0.92 * diffuse * visibility * (0.5 + 0.5 * open);
     result[y * w + x] = Math.round(255 * clamp(light / 1.6));
   }
-writeFileSync("relief.bin", result);
+writeFileSync("assets/stage/relief.bin", result);

@@ -8,8 +8,8 @@ from scipy.ndimage import map_coordinates
 
 path = Path(sys.argv[1] if len(sys.argv) > 1 else "../scratch/ign-local")
 path.mkdir(exist_ok=True, parents=True)
-tiles = np.fromfile("near.bin","<u2").reshape(-1,2403)[:,:2].astype(int)
-road = np.fromfile("road.bin","<f4").reshape(-1,3)
+tiles = np.fromfile("assets/stage/near.bin","<u2").reshape(-1,2403)[:,:2].astype(int)
+road = np.fromfile("assets/stage/road.bin","<f4").reshape(-1,3)
 tree = cKDTree(road[:,:2])
 groups = sorted({(x//4,z//4) for x,z in tiles})
 step = 20037508.342789244 / 2048
@@ -28,7 +28,7 @@ def fetch(x,z,image):
     fmt = "image/jpeg" if image else "image/x-bil;bits=32"
     url = ("https://data.geopf.fr/wms-r/wms?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap"
            f"&LAYERS={layer}&STYLES=&CRS=EPSG:3857&BBOX={box}&WIDTH={size}&HEIGHT={size}&FORMAT={fmt}")
-    dest = (Path("valley") if image else path)/f"{x}-{z}.{'jpg' if image else 'bil'}"
+    dest = (Path("public/valley") if image else path)/f"{x}-{z}.{'jpg' if image else 'bil'}"
     if dest.exists():return
     data=subprocess.check_output(["curl","-fsSL","--retry","2","--max-time","50",url])
     if image:
@@ -44,7 +44,7 @@ def download(g):
 def manifest():
     import json
     keys = [int(x)*1000+int(z) for x,z in groups]
-    Path('valley-blocks.js').write_text("export const blocks="+json.dumps(keys)+";\n")
+    Path('src/render/terrain/valley-blocks.js').write_text("export const blocks="+json.dumps(keys)+";\n")
 
 def bake():
     from scipy.ndimage import gaussian_filter1d
@@ -66,7 +66,7 @@ def bake():
     assert np.isfinite(centre).all()
     correction=gaussian_filter1d(road[:,2]-centre,5)
     print('Road minus IGN (metres)',np.percentile(road[:,2]-centre,[0,5,50,95,100]))
-    coarse = np.fromfile('terrain.bin','<i2').reshape(-1,1280)
+    coarse = np.fromfile('assets/stage/terrain.bin','<i2').reshape(-1,1280)
     def smooth(x):
         x=np.clip(x,0,1)
         return x*x*(3-2*x)
@@ -146,10 +146,10 @@ def bake():
         h=graded[z:z+49,x:x+49]
         assert np.isfinite(h).all()
         out.append(np.r_[a,b,np.round(h.ravel()*20)])
-    np.asarray(out,dtype='<u2').tofile('near.bin')
+    np.asarray(out,dtype='<u2').tofile('assets/stage/near.bin')
 
 if __name__=='__main__':
-    Path("valley").mkdir(exist_ok=True)
+    Path("public/valley").mkdir(exist_ok=True)
     with ThreadPoolExecutor(3) as pool:list(pool.map(download,groups))
     manifest()
     bake()

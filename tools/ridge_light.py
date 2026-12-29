@@ -75,7 +75,7 @@ def shading(h):
 
 def bake(index):
     src = cache / f"{index}.jpg"
-    output = Path(f"ridges/{index}.jpg")
+    output = Path(f"public/ridges/{index}.jpg")
     if not src.exists():
         download(index, cache)
     gain = shading(elevation(index))

@@ -5,12 +5,13 @@ import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 import os from "node:os";
-const root = fileURLToPath(new URL("../d618/", import.meta.url));
+const root = fileURLToPath(new URL("../public/d618/", import.meta.url));
 const dir = process.argv[2] || fs.mkdtempSync(path.join(os.tmpdir(), "route-"));
 for (const line of fs
-  .readFileSync(root + "sources.txt", "utf8")
+  .readFileSync(root + "credits.txt", "utf8")
   .trim()
-  .split("\n")) {
+  .split("\n")
+  .filter((row) => /^\d+ https:/.test(row))) {
   const [id, url] = line.split(" ");
   const source = path.join(dir, id + ".jpg");
   if (!fs.existsSync(source))

@@ -31,4 +31,4 @@ if __name__ == '__main__':
     Path('scans/textures').mkdir(exist_ok=True, parents=True)
     with ThreadPoolExecutor(4) as pool:
         list(pool.map(load, models))
-    Path('../granite.jpg').write_bytes(fetch('https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/rock_face_03/rock_face_03_diff_1k.jpg'))
+    Path('../assets/textures/granite.jpg').write_bytes(fetch('https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/rock_face_03/rock_face_03_diff_1k.jpg'))

@@ -9,33 +9,8 @@ node_modules/
 *.zip
 playwright-report/
 test-results/
-# Local diagnostic captures and experiments
-/diag.mjs
-/ab.mjs
-/side-view.js
-/three.core.js
-/lighting.html
-/contact.html
-/check-bend.mjs
-/bike-lod.mjs
-/verge.html
-/peloton.html
-/bike-lod.bin
-/side.mjs
-/ab-view.js
-/simclip.mjs
-/three.module.js
-/debug.mjs
-/ankle-probe.mjs
-/panos/
 __pycache__/
 *.pyc
-# Unused local prototypes and alternative texture exports
-/bike.glb
-/grass_path_2.ktx2
-/rocky_terrain_02.ktx2
-/village.ktx2
-/village.png
-
-# Cloudflare Pages build output
+.ruff_cache/
+/scratch/
 /dist/

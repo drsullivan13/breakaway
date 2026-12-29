@@ -1,9 +1,9 @@
 // World positions already occupied by the roadside and woodland passes.
 import fs from "node:fs";
-global.fetch = async (p) => new Response(fs.readFileSync(p));
-const { treeAt, terrainHeight } = await import("../woodland.js");
+import "./node-stage.mjs";
+const { treeAt, terrainHeight } = await import("../src/render/scenery/woodland.js");
 const ground = terrainHeight(
-  new Uint16Array(fs.readFileSync("near.bin").buffer),
+  new Uint16Array(fs.readFileSync("assets/stage/near.bin").buffer),
 );
 const list = [];
 for (let s = 0; s < 65000; s += 4)
@@ -11,7 +11,7 @@ for (let s = 0; s < 65000; s += 4)
     const t = treeAt(s, side, ground);
     if (t) list.push([t.x, t.z]);
   }
-const f = fs.readFileSync("groves.bin");
+const f = fs.readFileSync("assets/stage/groves.bin");
 for (let i = 0; i < f.length;) {
   const x = f.readUInt16LE(i) * 192,
     z = f.readUInt16LE(i + 2) * 192,

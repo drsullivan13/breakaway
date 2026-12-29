@@ -12,10 +12,10 @@ def smooth(t):
 
 
 def field():
-    stage = np.fromfile("road.bin", "<f4").reshape(-1, 3)
+    stage = np.fromfile("assets/stage/road.bin", "<f4").reshape(-1, 3)
     # Off the graded road, terrain.bin originally sampled every other DEM cell.
-    regional = np.fromfile("dem.bin", "<i2").reshape(1280, 2560)[::2, ::2]
-    current = np.fromfile("terrain.bin", "<i2").reshape(640, 1280)
+    regional = np.fromfile("assets/source/dem.bin", "<i2").reshape(1280, 2560)[::2, ::2]
+    current = np.fromfile("assets/stage/terrain.bin", "<i2").reshape(640, 1280)
     result = current.copy()
     z, x = np.mgrid[100:380, 380:1060] * 56.12
     dst = np.s_[100:380, 380:1060]
@@ -51,4 +51,4 @@ def field():
 
 
 if __name__ == "__main__":
-    field().astype("<i2").tofile("terrain.bin")
+    field().astype("<i2").tofile("assets/stage/terrain.bin")

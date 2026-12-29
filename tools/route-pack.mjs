@@ -1,11 +1,11 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { gzipSync, gunzipSync } from "node:zlib";
 import assert from "node:assert/strict";
-import { restoreRoute } from "../stage-route.js";
+import { restoreRoute } from "../src/stage/stage-route.js";
 
-const road = readFileSync("road.bin");
-const verge = readFileSync("verge.bin");
-const places = readFileSync("places.json");
+const road = readFileSync("assets/stage/road.bin");
+const verge = readFileSync("assets/stage/verge.bin");
+const places = readFileSync("assets/stage/places.json");
 const encoded = Buffer.concat([road, verge, places]);
 const words = new Int32Array(
   encoded.buffer,
@@ -19,5 +19,5 @@ const decoded = restoreRoute(Uint8Array.from(gunzipSync(packed)).buffer);
 assert(road.equals(Buffer.from(decoded.road.buffer)));
 assert(verge.equals(Buffer.from(decoded.verge.buffer)));
 assert.deepEqual(decoded.places, JSON.parse(places));
-writeFileSync("route.pack", packed);
+writeFileSync("dist/route.pack", packed);
 console.log("route", encoded.length, packed.length);

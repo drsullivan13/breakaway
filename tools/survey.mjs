@@ -1,9 +1,9 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { gzipSync, gunzipSync } from "node:zlib";
 import assert from "node:assert/strict";
-import { surveys, restoreSurvey, blockSize } from "../survey.js";
+import { surveys, restoreSurvey, blockSize } from "../src/render/terrain/survey.js";
 for (const [name, { Type, stride, size, pack }] of Object.entries(surveys)) {
-  const src = readFileSync(name + ".bin");
+  const src = readFileSync("assets/stage/" + name + ".bin");
   const values = new Type(src.buffer, src.byteOffset, size);
   assert.equal(src.length, values.byteLength);
   const words = Type.BYTES_PER_ELEMENT === 2;
@@ -27,6 +27,6 @@ for (const [name, { Type, stride, size, pack }] of Object.entries(surveys)) {
   const packed = gzipSync(bytes, { level: 9 });
   const decoded = Uint8Array.from(gunzipSync(packed));
   assert(src.equals(Buffer.from(restoreSurvey(name, decoded.buffer))));
-  writeFileSync(pack, packed);
+  writeFileSync("dist/" + pack, packed);
   console.log(name, src.length, packed.length);
 }

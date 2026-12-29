@@ -1,9 +1,9 @@
-import { gardenTrees } from "../gardens.js";
+import { gardenTrees } from "../src/render/scenery/gardens.js";
 import { shadeVillage } from "./building-shade.mjs";
 import fs from "node:fs";
 import { execFileSync } from "node:child_process";
 import { gzipSync } from "node:zlib";
-global.fetch = async (path) => new Response(fs.readFileSync(path));
+import "./node-stage.mjs";
 const {
   treeAt,
   treeEdges,
@@ -13,9 +13,9 @@ const {
   rows,
   span,
   sections,
-} = await import("../woodland.js");
-const { at, direction } = await import("../race.js");
-const terrain = new Uint16Array(fs.readFileSync("near.bin").buffer);
+} = await import("../src/render/scenery/woodland.js");
+const { at, direction } = await import("../src/race.js");
+const terrain = new Uint16Array(fs.readFileSync("assets/stage/near.bin").buffer);
 const heights = terrainHeight(terrain);
 const occlusion = new Map();
 // Measured on the shared 4 m terrain lattice. Samples on two adjacent
@@ -42,7 +42,7 @@ function crown(x, z, radius) {
     }
   }
 }
-const forest = fs.readFileSync("groves.bin");
+const forest = fs.readFileSync("assets/stage/groves.bin");
 for (let i = 0; i < forest.length;) {
   const x = forest.readUInt16LE(i) * 192,
     z = forest.readUInt16LE(i + 2) * 192,
@@ -53,7 +53,7 @@ for (let i = 0; i < forest.length;) {
 }
 const mask = execFileSync(
   "convert",
-  ["forest.png", "-alpha", "extract", "-depth", "8", "gray:-"],
+  ["assets/textures/forest.png", "-alpha", "extract", "-depth", "8", "gray:-"],
   { maxBuffer: 2048 * 1024 },
 );
 if (mask.length !== 1536 * 1024) throw Error("Unexpected atlas size");
@@ -67,7 +67,7 @@ for (let s = 0; s < 65000; s += 4)
     addPlanes(t);
   }
 for (const group of gardenTrees(
-  fs.readFileSync("gardens.bin").buffer,
+  fs.readFileSync("assets/stage/gardens.bin").buffer,
   heights,
 ).values()) {
   for (const t of group) {
@@ -142,7 +142,7 @@ for (let row = 0; row < rows * sections; row++) {
   }
 }
 shadeVillage({
-  homes: JSON.parse(fs.readFileSync("places.json")).homes,
+  homes: JSON.parse(fs.readFileSync("assets/stage/places.json")).homes,
   at,
   direction,
   heights,
@@ -165,5 +165,5 @@ for (let tile = 0; tile < terrain.length; tile += 2403) {
   }
 }
 const result = gzipSync(Buffer.concat([bits, ground]), { level: 9 });
-fs.writeFileSync("canopy.bin", result);
+fs.writeFileSync("assets/stage/canopy.bin", result);
 console.log({ planes: planes.length, count, size: result.length });

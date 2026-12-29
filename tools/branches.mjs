@@ -196,7 +196,7 @@ try {
     }
     return atlas.canvas.toDataURL().split(",")[1];
   });
-  fs.writeFileSync("branches.png", Buffer.from(result, "base64"));
+  fs.writeFileSync("assets/textures/branches.png", Buffer.from(result, "base64"));
 } finally {
   await browser.close();
 }
@@ -205,6 +205,8 @@ execFileSync("node_modules/basisu/bin/linux/x64/basisu", [
   "-mipmap",
   "-q",
   "210",
+  "-output_path",
+  "assets/textures",
   "-file",
-  "branches.png",
+  "assets/textures/branches.png",
 ]);

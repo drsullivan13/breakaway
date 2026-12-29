@@ -4,16 +4,16 @@ import { mkdirSync, readdirSync, statSync } from "node:fs";
 import { promisify } from "node:util";
 import { execFile } from "node:child_process";
 const convert = promisify(execFile);
-mkdirSync("compact", { recursive: true });
+mkdirSync("public/compact", { recursive: true });
 // Preserve all the texels in the near-field scans. The regional imagery
 // lies behind the higher resolution ridge and valley photographs.
 const jobs = [
-  ["hero.png", "hero.webp", null, 85],
-  ["france.jpg", "compact/france.webp", "3072x1536", 84],
-  ["sky.jpg", "compact/sky.webp", "2048x1024", 91],
+  ["assets/source/hero.png", "public/hero.webp", null, 85],
+  ["assets/textures/france.jpg", "public/compact/france.webp", "3072x1536", 84],
+  ["assets/textures/sky.jpg", "public/compact/sky.webp", "2048x1024", 91],
   ...["granite", "grass_path_2", "rocky_terrain_02"].map((name) => [
-    name + ".jpg",
-    "compact/" + name + ".webp",
+    "assets/textures/" + name + ".jpg",
+    "public/compact/" + name + ".webp",
     null,
     90,
   ]),
@@ -24,12 +24,12 @@ if (!process.argv.includes("--base"))
     ["ridges", "1024x1280"],
     ["valley", "768x768"],
   ]) {
-    mkdirSync("compact/" + dir, { recursive: true });
-    for (const name of readdirSync(dir).filter((n) =>
+    mkdirSync("public/compact/" + dir, { recursive: true });
+    for (const name of readdirSync("public/" + dir).filter((n) =>
       /\.(jpg|webp)$/.test(n),
     )) {
       const file = dir + "/" + name;
-      jobs.push([file, "compact/" + file, dimensions, 90]);
+      jobs.push(["public/" + file, "public/compact/" + file, dimensions, 90]);
     }
   }
 let source = 0,

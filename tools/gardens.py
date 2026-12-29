@@ -47,7 +47,7 @@ def heights(i, j):
 
 homes = [
     h
-    for group in json.load(open("places.json"))["homes"].values()
+    for group in json.load(open("assets/stage/places.json"))["homes"].values()
     for h in group
     if 950 < h[0] < 50500
 ]
@@ -63,7 +63,7 @@ tiles = sorted(
 
 def peaks(tile):
     a, b = tile
-    photo = Path(f"valley/{a}-{b}.jpg")
+    photo = Path(f"public/valley/{a}-{b}.jpg")
     if not photo.exists():
         return []
     raw = heights(a, b)
@@ -85,7 +85,7 @@ def peaks(tile):
 
 
 def bake():
-    road = np.fromfile("road.bin", "<f4").reshape(-1, 3)[:, :2]
+    road = np.fromfile("assets/stage/road.bin", "<f4").reshape(-1, 3)[:, :2]
     route = cKDTree(road)
     buildings = []
     for _, x, z, _, w, d, yaw, _ in homes:
@@ -104,7 +104,7 @@ def bake():
             run(["node", "tools/planted.mjs"], check=True, capture_output=True).stdout
         )
     )
-    near = set(map(tuple, np.fromfile("near.bin", "<u2").reshape(-1, 2403)[:, :2]))
+    near = set(map(tuple, np.fromfile("assets/stage/near.bin", "<u2").reshape(-1, 2403)[:, :2]))
     with ThreadPoolExecutor(3) as pool:
         data = np.array([p for group in pool.map(peaks, tiles) for p in group])
     xy = data[:, :2]
@@ -137,7 +137,7 @@ def bake():
     keep.sort()
     print("Total", len(keep), "near km 48.1", sum(47950 < s < 48250 for s, *_ in keep))
     assert len(keep) > 250
-    Path("gardens.bin").write_bytes(b"".join(struct.pack("<HHHBB", *p) for p in keep))
+    Path("assets/stage/gardens.bin").write_bytes(b"".join(struct.pack("<HHHBB", *p) for p in keep))
 
 
 if __name__ == "__main__":

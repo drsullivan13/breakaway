@@ -9,7 +9,7 @@ NORTH = [7300, 7900, 9000, 9700, 9800, 10500, 10400, 10600]
 TILE_SIZE = 20037508.342789244 / 2048
 
 
-def download(index, directory=Path("ridges")):
+def download(index, directory=Path("public/ridges")):
     x = 22400 + 4000 * index
     z = NORTH[index]
     scale = 28.06 * 256
@@ -38,6 +38,6 @@ def download(index, directory=Path("ridges")):
 
 
 if __name__ == "__main__":
-    Path("ridges").mkdir(exist_ok=True)
+    Path("public/ridges").mkdir(exist_ok=True)
     with ThreadPoolExecutor(2) as pool:
         list(pool.map(download, range(len(NORTH))))

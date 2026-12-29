@@ -4,10 +4,10 @@ import numpy as np
 from scipy.spatial import cKDTree
 from ridge_light import elevation, NORTH
 
-stage = np.fromfile("road.bin", "<f4").reshape(-1, 3)
+stage = np.fromfile("assets/stage/road.bin", "<f4").reshape(-1, 3)
 tree = cKDTree(stage[:, :2])
-original = np.fromfile("dem.bin", "<i2").reshape(1280, 2560)[::2, ::2]
-updated = np.fromfile("terrain.bin", "<i2").reshape(640, 1280)
+original = np.fromfile("assets/source/dem.bin", "<i2").reshape(1280, 2560)[::2, ::2]
+updated = np.fromfile("assets/stage/terrain.bin", "<i2").reshape(640, 1280)
 
 
 def sample(grid, step, alternating):
