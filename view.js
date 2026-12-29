@@ -2181,7 +2181,7 @@ export async function create(mode = "auto", initial = 0, progress) {
     );
   }
   const initialFov = cam.fov;
-  let track, clearance, steering, yaw, bank, close, pressure, wide, checkSide, fov;
+  let track, clearance, steering, followYaw, yaw, bank, close, pressure, wide, checkSide, fov;
   function resetRide() {
     bikes.surface.reset();
     bikes.features = riderFeatures(soft);
@@ -2190,6 +2190,7 @@ export async function create(mode = "auto", initial = 0, progress) {
     track = trackingCamera();
     clearance = chaseClearance();
     steering = chaseSteering();
+    followYaw = chaseHeading();
     yaw = null;
     bank = close = pressure = wide = checkTurn = steerLean = 0;
     checkSide = 1;
@@ -2300,7 +2301,7 @@ export async function create(mode = "auto", initial = 0, progress) {
       cam.fov = fov;
       cam.updateProjectionMatrix();
     }
-    yaw = chaseHeading(yaw, wanted, dt);
+    yaw = followYaw(wanted, dt);
     const yawSin = Math.sin(yaw), yawCos = Math.cos(yaw);
     alignRoadPose(base, poses, playerSlot, s, 0, slope);
     const back =

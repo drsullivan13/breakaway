@@ -9,10 +9,24 @@ export function riderHeading(r) {
   return bikeHeading(r.crossSpeed, r.v, !!r.id);
 }
 
-// Limit camera lag independently of alternating pedal rock and bar motion.
-export function chaseHeading(previous, wanted, dt) {
-  if (previous === null) return wanted;
-  return wanted + clamp(angle(previous - wanted) * Math.exp(-dt * 16), -0.024, 0.024);
+// Integrate the moving heading over the frame. Treating the new heading
+// as fixed for the whole interval makes a long frame catch up too early.
+// Preserve the previous steady-turn lag at 60 Hz.
+const yawResponse = 60 * Math.expm1(16 / 60);
+export function chaseHeading() {
+  let target, lag = 0;
+  return function follow(wanted, dt) {
+    if (target !== undefined) {
+      const delta = wanted - target;
+      const sweep = Math.abs(delta) > Math.PI ? angle(delta) : delta;
+      const span = dt * yawResponse;
+      const gain = -Math.expm1(-span);
+      const trail = span ? gain / span : 1;
+      lag = clamp(lag * (1 - gain) - sweep * trail, -0.024, 0.024);
+    }
+    target = wanted;
+    return wanted + lag;
+  };
 }
 export function chaseAim(lean, bank, back) {
   const roll = clamp(lean, -0.48, 0.48) + (bank || 0);

@@ -42,8 +42,8 @@ for (const weather of [0, 1, 2])
       Object.assign(p, { s: 28205, x: 0, v: 12 });
       r.weather = weather;
       r.brake = 1;
+      const follow = chaseHeading();
       let brake = 0,
-        yaw = null,
         peak = 0,
         counter = 0;
       for (let i = 0; i < 2 * hz; i++) {
@@ -53,7 +53,7 @@ for (const weather of [0, 1, 2])
         peak = Math.max(peak, -steer * p.bank);
         counter = Math.max(counter, steer * p.bank);
         const wanted = direction(p.s);
-        yaw = chaseHeading(yaw, wanted, 1 / hz);
+        const yaw = follow(wanted, 1 / hz);
         lag = Math.max(lag, Math.abs(angle(yaw - wanted)));
         const lean = Math.atan(
           (rollBend(p.s, p.x, p.v, p.id) * p.v * p.v) / 9.81,
@@ -79,9 +79,10 @@ for (const weather of [0, 1, 2])
     assert(straight > left && straight > right);
     if (hz === 60) console.log({ weather, straight, left, right });
   }
-for (let yaw = null, s = 0; s < 65000; s += 0.5) {
+const followRoad = chaseHeading();
+for (let s = 0; s < 65000; s += 0.5) {
   const wanted = direction(s);
-  yaw = chaseHeading(yaw, wanted, 1 / 30);
+  const yaw = followRoad(wanted, 1 / 30);
   lag = Math.max(lag, Math.abs(angle(yaw - wanted)));
 }
 console.log({ lag, priorError, error });
