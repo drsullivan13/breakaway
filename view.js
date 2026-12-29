@@ -1,7 +1,7 @@
 import { precipitation } from "./precipitation.js";
 import { groundCover } from "./ground-cover.js";
 import { bendSigns, chevrons } from "./bend-signs.js";
-import { markingProfile, markingAt, pavementVertex, scanOrigin } from "./road-markings.js";
+import { markingAt, pavementVertex, scanOrigin } from "./road-markings.js";
 import { carbonTyre, raceTyre } from "./bike-fit.js";
 import { edgeShift, urban } from "./road-layout.js";
 import { cutMountains } from "./mountain-cut.js";
@@ -141,7 +141,7 @@ import {
   at,
   roadXZ,
   courseMetres,
-  finishStage,
+  markings,
   roundabout,
   roadSlope,
   rollBend,
@@ -836,7 +836,6 @@ const texture = async (name) => {
   return t;
 };
 let shadeWindow;
-const markings = markingProfile(finishStage.profiles);
 const asphalt = new T.MeshPhongMaterial({
   specular: 0x34302e,
   shininess: 11,

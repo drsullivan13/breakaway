@@ -1,3 +1,4 @@
+import { wetPaintScale, markingProfile, paintReach } from "./road-markings.js";
 import { shelterTarget } from "./drafting.js";
 import { clearExit, helperSide, raceNotice } from "./team-support.js";
 import { bib } from "./teams.js";
@@ -165,6 +166,7 @@ const profiles =
   });
 const { roadDistances, pitches, bends, windHead, windSide, tightTurn, bendProfiles, descentLines } =
   profiles;
+export const markings = markingProfile(profiles);
 export const finishStage = { road, widths, profiles, module: stage.module };
 // The final five survey stations form a straight chord. The rendered
 // road frame still rotates along it, so the two lanes reach the gate
@@ -1135,7 +1137,7 @@ export function race(saved, start = "rolling") {
   const leverRamp = {};
   const lane = { low: 0, high: 0, limit: 0 };
   // Reuse the scan result. The caller consumes it before the next rider.
-  const contact = { speedResponse: 0, sideLoad: 0, brakeGrip: 1, edgeSpeed: 0, edgeLoss: 0 };
+  const contact = { paint: null, metres: 0, speedResponse: 0, sideLoad: 0, brakeGrip: 1, edgeSpeed: 0, edgeLoss: 0 };
   const traffic = {
     draft: 0,
     limit: 0,
@@ -2371,20 +2373,29 @@ export function race(saved, start = "rolling") {
           state.trafficLane = lane;
         }
       }
-      const ramp = freeSteer && (intent || state.steerTiming) && !traffic.emergency ? leverRamp : undefined;
+      const wetLine = state.weather === 1 && Math.abs(startX) < paintReach + v * maxCrossFraction * dt;
+      const ramp = freeSteer && (intent || state.steerTiming || wetLine) && !traffic.emergency
+        ? leverRamp : undefined;
       const pressure = !me ? 0 : timedBrake
         ? leverRamp.pressure
         : advanceLever(r, Number(brakeInput), dt, ramp);
+      // Direct steering samples each wheel at 120 Hz below. Other
+      // riders need one estimate only when solving steering or braking.
+      const grip = wetLine && !freeSteer && (manual || pressure || traffic.emergency)
+        ? traction * wetPaintScale(markings, r.s, entryMetres[r.id], startX, v, prior, dt)
+        : traction;
       const straight = pressure || traffic.emergency
-        ? traffic.straightLimit ?? brakeLimit(traction, r.tuck ? r.posture : 0)
+        ? (grip === traction ? traffic.straightLimit : undefined) ?? brakeLimit(grip, r.tuck ? r.posture : 0)
         : 0;
       const requestedBrake = manual && straight
         ? Math.max(pressure * straight, Math.min(straight, traffic.emergency))
         : 0;
       if (freeSteer) {
+        contact.paint = wetLine ? markings : null;
+        contact.metres = entryMetres[r.id];
         x = steerBike(
           r, intent, held, Math.max(-lateral, low), Math.min(lateral, high),
-          traction, laneBend(bend, startX + 0.5 * dt * prior), crossLoad,
+          grip, laneBend(bend, startX + 0.5 * dt * prior), crossLoad,
           requestedBrake, dt, contact, lateral, ramp, state.steerTiming,
         );
         vergeContact(state, x, lateral, state.steerTiming?.value ?? intent, v, contact.edgeSpeed);
@@ -2399,7 +2410,7 @@ export function race(saved, start = "rolling") {
           held,
           Math.max(-lateral, low),
           Math.min(lateral, high),
-          traction,
+          grip,
           ridingBend(r.s, r.x) * v * v + crossLoad,
           requestedBrake,
           dt,
@@ -2475,7 +2486,7 @@ export function race(saved, start = "rolling") {
       const capacity = manual
         ? straight * contact.brakeGrip
         : straight
-          ? cornerBrake(straight, traction, ridingBend(r.s, r.x) * v * v + crossLoad)
+          ? cornerBrake(straight, grip, ridingBend(r.s, r.x) * v * v + crossLoad)
           : 0;
       const brake = Math.max(
         automatic,

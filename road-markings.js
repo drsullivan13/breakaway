@@ -1,3 +1,5 @@
+import { halfWheelbase, maxCrossFraction, carbonTyre } from "./bike-fit.js";
+
 // Survey stations for the paved roundabout and its asphalt transitions.
 export const ringCentre = 16010, ringInner = 26, ringOuter = 34;
 
@@ -50,6 +52,48 @@ export function markingProfile({ bends, roadDistances }) {
 export function markingAt(styles, metres) {
   const cell = Math.floor(metres / cycleMetres);
   return styles[Math.max(0, Math.min(cell, styles.length - 1))];
+}
+
+const centreHalfWidth = 0.06;
+export const paintReach = halfWheelbase * maxCrossFraction + centreHalfWidth + carbonTyre;
+
+// Average the stripe under each tyre over a physics step. At the
+// longest race step the footprint can span both ends of a T3 gap.
+function tyrePaint(styles, metres, x, travel, sweep) {
+  const across = Math.abs(x);
+  const width = Math.max(2 * carbonTyre, sweep);
+  if (across >= centreHalfWidth + width / 2) return 0;
+  const overlap = Math.min(1, 2 * centreHalfWidth / width, 0.5 + (centreHalfWidth - across) / width);
+  const style = markingAt(styles, metres);
+  if (style === 2) return overlap;
+  const period = cycleMetres / (style ? 3 : 1);
+  const span = Math.max(0.04, travel);
+  const start = metres + (strokeMetres - span) / 2;
+  const a = start - period * Math.floor(start / period);
+  const b = a + span;
+  const cycles = Math.floor(b / period);
+  const painted = cycles * strokeMetres + Math.min(b - cycles * period, strokeMetres)
+    - Math.min(a, strokeMetres);
+  return overlap * Math.min(1, Math.max(0, painted / span));
+}
+
+export function wetPaintScale(styles, station, metres, x, speed, across, dt) {
+  const sweep = Math.abs(across) * dt;
+  // A 1.02 m wheelbase at the maximum steering yaw reaches 19.4 cm
+  // either side of the bike centre. Most riders miss the stripe.
+  if (Math.abs(x) >= paintReach + sweep) return 1;
+  const ring = Math.abs(station - ringCentre);
+  if (ring <= ringInner) return 1;
+  const t = Math.min(1, (ring - ringInner) / (ringOuter - ringInner));
+  const sin = Math.max(-maxCrossFraction, Math.min(maxCrossFraction, across / Math.max(3, speed)));
+  const dx = halfWheelbase * sin;
+  const ds = halfWheelbase * Math.sqrt(1 - sin * sin);
+  const travel = speed * dt;
+  const mid = metres + travel / 2;
+  const lane = x + across * dt / 2;
+  const front = tyrePaint(styles, mid + ds, lane + dx, travel, sweep);
+  const rear = tyrePaint(styles, mid - ds, lane - dx, travel, sweep);
+  return 1 - 0.09 * 0.5 * (front + rear) * t * t * (3 - 2 * t);
 }
 
 // Origins are constant over a whole mesh. Remove complete paint cycles

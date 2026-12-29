@@ -1,3 +1,5 @@
+import { maxCrossFraction } from "./bike-fit.js";
+import { wetPaintScale } from "./road-markings.js";
 import { brakeBrace, chestRise, stanceWeight, tuckAngle } from "./cycling-motion.js";
 
 // Grip is a speed multiplier used by the stage's corner planner.
@@ -16,9 +18,7 @@ export function steeringLimit(speed, grip, lateralLoad, braking) {
   );
 }
 
-// Lateral wheel speed as a fraction of total speed, i.e. sin(heading).
-// Steering, heading and apparent wind share this physical bound.
-export const maxCrossFraction = 0.38;
+export { maxCrossFraction };
 const steeringStep = 1 / 120;
 const squeeze = 0.07, release = 0.05;
 const squeezeStep = -Math.expm1(-steeringStep / squeeze);
@@ -264,6 +264,7 @@ export function steerBike(r, steer, held, low, high, grip, curve, wind, brake, d
   const start = timing?.elapsed ?? 0;
   if (timing) timing.elapsed += dt;
   let direction, boundary, magnitude;
+  const paint = contact.paint;
   const tyre = 7.8 * grip * grip;
   const baseGrip = brake ? brakeFraction(tyre, wind) : 1;
   let gripChange = 0;
@@ -304,18 +305,26 @@ export function steerBike(r, steer, held, low, high, grip, curve, wind, brake, d
     let weight = 1;
     // Advance pressure through neutral intervals too. A correction
     // can start halfway through a squeeze.
-    if (varying && ramp.tau && (active || timing)) {
+    if (varying && ramp.tau && (active || timing || paint)) {
       const fraction = h === steeringStep ? ramp.step : -Math.expm1(-h / ramp.tau);
       const change = offset * fraction;
       weight = ramp.target + change * (ramp.tau / h);
       offset -= change;
     }
+    if (split) weight *= ramp.mean / meanPressure;
+    // Rain is grip-limited at the lever and at the tyre. Scale the
+    // former linearly and the latter quadratically, including coasting
+    // through a stripe while the rider releases the lever.
+    const scale = paint && (active || brake)
+      ? wetPaintScale(paint, r.s, contact.metres + speed * t, x, speed, across, h)
+      : 1;
+    const available = tyre * scale * scale;
     if (active) {
-      if (split) weight *= ramp.mean / meanPressure;
-      if (varying || changed) {
-        const braking = Math.min(tyre, 0.8 * brake * weight);
-        const room = Math.max(0, Math.sqrt(tyre * tyre - braking * braking) + direction * wind);
-        drive = Math.min(room, maximum) * magnitude;
+      if (varying || changed || paint) {
+        const braking = Math.min(available, 0.8 * brake * weight * scale);
+        const room = Math.max(0, Math.sqrt(available * available - braking * braking) + direction * wind);
+        const response = scale === 1 ? maximum : Math.min(4.5 * grip * grip * scale * scale, speed * 1.3);
+        drive = Math.min(room, response) * magnitude;
         limit = room * magnitude;
       }
       // Evaluate damping at the midpoint of the lateral speed change.
@@ -333,9 +342,9 @@ export function steerBike(r, steer, held, low, high, grip, curve, wind, brake, d
       // Damping scales with lateral speed, so it cancels when computing
       // the change in heading. At the grip limit the whole force is fixed.
       if (command) force = request < limit && boundary >= roadLimit ? direction * drive : command;
-      if (brake && command)
-        gripChange += h * weight * (brakeFraction(tyre, wind - command) - baseGrip);
     }
+    if (brake && (command || scale !== 1))
+      gripChange += h * weight * (scale * brakeFraction(available, wind - command) - baseGrip);
     impulse += command * h;
     // The road turns under the wheels at the forward component of
     // speed. Sample that component halfway through a correction too.

@@ -1,3 +1,5 @@
+import { halfWheelbase } from "../../bike-fit.js";
+
 // Fit the wheelbase to the actual road triangles. An inside line on a
 // climbing hairpin can be substantially steeper than the centreline.
 function roadHeight(chunks, section, current, row, x, z, contact) {
@@ -20,7 +22,7 @@ export function fitWheels(base, s, chunks, surface) {
     cos = Math.cos(base.rotation.y);
   let pitch = base.rotation.x;
   for (let i = 0; i < 5; i++) {
-    const half = 0.51 * Math.cos(pitch),
+    const half = halfWheelbase * Math.cos(pitch),
       dx = half * sin,
       dz = half * cos;
     const f = roadHeight(chunks, section, current, row, x - dx, z - dz, surface?.front);
