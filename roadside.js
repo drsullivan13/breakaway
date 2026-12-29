@@ -1,3 +1,4 @@
+import { plantRocks } from "./plant-rocks.js";
 import { stageTexture } from "./stage-texture.js";
 import * as T from "three";
 import { flagClock, courseWind } from "./flags.js";
@@ -143,14 +144,15 @@ export function meadowMaterial(map, low = false) {
 export function understory(start, soft, shade) {
   // Keep the first 10 cm mown. High mode also needs the maximum
   // displacement of the vertex shader's gust, ripple and crosswind.
-  const margin = 0.1 + (soft ? 0 : 0.022 + 0.011 + 0.048);
+  const gust = soft ? 0 : 0.022 + 0.011 + 0.048;
+  const margin = 0.1 + gust;
+  let reach = 0, rocks;
   let seed = start + 47381;
   const rand = () =>
     (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
   const vertices = [],
     colors = [],
     uv = [],
-    faces = [],
     ranges = [],
     roots = [],
     pt = new T.Vector3();
@@ -261,7 +263,8 @@ export function understory(start, soft, shade) {
         );
         uv.push(u + (sign > 0 ? 0.247 : 0.003), v + (up ? 0.493 : 0.007));
       }
-      faces.push(base, base + 1, base + 2, base + 2, base + 1, base + 3);
+      const tilt = outer ? 0 : Math.max(Math.abs(frame.elements[4]), Math.abs(frame.elements[6]));
+      reach = Math.max(reach, w * 0.5 + h * tilt);
     }
     if (saved !== undefined) seed = saved;
   }
@@ -306,28 +309,64 @@ export function understory(start, soft, shade) {
         ground.colors[i * 3 + 2] *= 1 - 0.77 * shadeAt[i];
       }
   }
+  // Rocks are placed after both shoulders have been fitted.
+  function excludeRock(world) {
+    if (vertices.length) (rocks ??= plantRocks(reach, gust)).add(world);
+  }
   function finish(batch, mat) {
-    if (!faces.length) return;
+    if (!vertices.length) return;
+    ranges.push(vertices.length);
+    // At most 42 cards per side per row, across 80 rows. Gather the
+    // survivors once and write their attributes straight to GPU buffers.
+    const cards = new Uint16Array(vertices.length / 12);
+    let kept = 0, row = 0;
+    for (let i = 0; i <= vertices.length; i += 12) {
+      // Several empty rows can share the same offset.
+      while (ranges[row] === i) ranges[row++] = kept * 6;
+      if (i < vertices.length && !rocks?.blocked(vertices, i))
+        cards[kept++] = i / 12;
+    }
+    if (!kept) return;
+    const faces = new Uint16Array(kept * 6);
+    const position = new Float32Array(kept * 12);
+    const tint = new Float32Array(kept * 12);
+    const tex = new Float32Array(kept * 8);
+    for (let i = 0; i < kept; i++) {
+      const from = cards[i];
+      for (let j = 0; j < 12; j++) {
+        position[i * 12 + j] = vertices[from * 12 + j];
+        tint[i * 12 + j] = colors[from * 12 + j];
+      }
+      for (let j = 0; j < 8; j++) tex[i * 8 + j] = uv[from * 8 + j];
+      const k = i * 6, base = i * 4;
+      faces[k] = base;
+      faces[k + 1] = faces[k + 4] = base + 1;
+      faces[k + 2] = faces[k + 3] = base + 2;
+      faces[k + 5] = base + 3;
+    }
     const g = new T.BufferGeometry();
-    g.setAttribute("position", new T.Float32BufferAttribute(vertices, 3));
-    g.setAttribute("color", new T.Float32BufferAttribute(colors, 3));
-    g.setAttribute("uv", new T.Float32BufferAttribute(uv, 2));
-    g.setIndex(faces);
+    g.setAttribute("position", new T.BufferAttribute(position, 3));
+    g.setAttribute("color", new T.BufferAttribute(tint, 3));
+    g.setAttribute("uv", new T.BufferAttribute(tex, 2));
+    g.setIndex(new T.BufferAttribute(faces, 1));
     const m = new T.Mesh(g, mat);
-    ranges.push(faces.length);
-    batch.updatePlants = (s, rear = false) => {
-      const range = soft ? 40 : 66;
-      const a = Math.max(0, Math.floor((s - start - (rear ? range : 7)) / 2));
-      const b = Math.min(
-        ranges.length - 1,
-        Math.ceil((s - start + (rear ? 7 : range)) / 2),
-      );
-      m.visible = b > a && ranges[b] > ranges[a];
-      if (m.visible) g.setDrawRange(ranges[a], ranges[b] - ranges[a]);
-    };
+    batch.updatePlants = plantVisibility(m, ranges, start, soft ? 40 : 66);
     batch.add(m);
   }
-  return { add, finish, groundRoots, mark: () => ranges.push(faces.length) };
+  return { add, finish, groundRoots, excludeRock, mark: () => ranges.push(vertices.length) };
+}
+
+// Keep only the mesh and row offsets alive during the ride.
+function plantVisibility(m, ranges, start, range) {
+  return (s, rear = false) => {
+    const a = Math.max(0, Math.floor((s - start - (rear ? range : 7)) / 2));
+    const b = Math.min(
+      ranges.length - 1,
+      Math.ceil((s - start + (rear ? 7 : range)) / 2),
+    );
+    m.visible = b > a && ranges[b] > ranges[a];
+    if (m.visible) m.geometry.setDrawRange(ranges[a], ranges[b] - ranges[a]);
+  };
 }
 
 // W-section galvanised steel. Section coordinates are in metres, measured

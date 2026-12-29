@@ -1616,7 +1616,6 @@ function* segment(n) {
     batch.add(ribbonMesh);
   }
   yield batch;
-  plants.finish(batch, materials.meadow);
   bank.finish(batch, soft ? materials.bank : grass);
   yield batch;
   // Low detail shares the verge scan. Keep the high-detail transforms
@@ -1626,7 +1625,7 @@ function* segment(n) {
   base.updateMatrix();
   const key = soft ? "scan1" : "scree";
   scree(start, groundAtBank, soft, (x, y, z, w, h, d, pitch, yaw, roll, tint) =>
-    batch.shape(key, tint, x, y, z, w, h, d, pitch, yaw, roll),
+    plants.excludeRock(batch.shape(key, tint, x, y, z, w, h, d, pitch, yaw, roll)),
   );
   if (batch.parts.scree) {
     const rocks = batch.parts.scree;
@@ -1647,6 +1646,7 @@ function* segment(n) {
     );
     if (y == null) return;
     m[13] = y;
+    plants.excludeRock(world);
     batch.addPart(k, c, world);
   }
   for (let s = start; s < Math.min(start + 160, roadEnd); s += 4) {
@@ -1940,6 +1940,8 @@ function* segment(n) {
     chevrons(shape, sign.arrow);
   }
   if (start === 16000) resort(batch, base, asphalt, dryGrass ?? grass, soft);
+  yield batch;
+  plants.finish(batch, materials.meadow);
   yield batch;
   batch.renderOrder = -2;
   batch.finish();

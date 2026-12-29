@@ -58,6 +58,8 @@ Grass and scrub use the road canopy mask at both ends of each nearby patch. Tall
 
 Run `node tests/verge-height-test.mjs` for root contact and shadow limits and `node tests/tree-wind-test.mjs` for synchronized wind and reduced motion. Use `VERGE=1 node tests/treeline-view.mjs` with the local server to capture dry and wet roads in both modes.
 
+When a 160 m section loads, a temporary four-metre grid groups the rock scans. Each grass card checks nearby oriented rock bounds with room for wind sway. Only surviving cards enter the mesh. The check is conservative around irregular rocks and limited to rocks in the same section. Run `node tests/plant-rocks-test.mjs` for wind clearance, overlapping switchbacks and forward and rear draw ranges.
+
 Run `node tests/roadside-test.mjs` for plant placement on a slope, missing heights, both rock meshes and the guardrail. With Chromium and the server running, `STATIONS=14430,61300,63970 node tests/valley-view.mjs` captures the Peyragudes approach and two views on the Portet climb. The last Performance view uses snow.
 
 Run `node tests/valley-test.mjs` to check terrain seams, road clearance and texture streaming. With the server running, use `STATIONS=52611,52710,61300 node tests/valley-view.mjs` to capture the two sides of a switchback and a view of the final climb in Chromium in both graphics modes.
