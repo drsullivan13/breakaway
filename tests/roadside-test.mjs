@@ -17,6 +17,29 @@ for (const soft of [false, true]) {
     assert(Math.max(...g.index.array) < g.attributes.position.count);
     assert(g.attributes.position.data.array.every(Number.isFinite));
     assert.equal(materials[key], materials.stone);
+    const { position } = g.attributes;
+    assert.equal(position.data.stride, 6);
+    assert(g.index.array instanceof Uint16Array);
+    assert.equal(g.index.array.buffer, position.data.array.buffer);
+    // Most of the underside is buried. Preserve enough of the visible
+    // crown to avoid a single spike above the grass on uphill banks.
+    let crown = 0;
+    for (let i = 0; i < position.count; i++)
+      if (position.getY(i) > 0.25) crown++;
+    assert(crown >= position.count / 3);
+    // The welded surface should be closed and consistently wound.
+    const edges = new Set();
+    const indices = g.index.array;
+    for (let i = 0; i < indices.length; i++) {
+      const a = indices[i], b = indices[i % 3 === 2 ? i - 2 : i + 1];
+      assert.notEqual(a, b);
+      edges.add(a * position.count + b);
+    }
+    assert.equal(edges.size, indices.length);
+    for (const edge of edges) {
+      const a = Math.floor(edge / position.count), b = edge % position.count;
+      assert(edges.has(b * position.count + a));
+    }
   }
   const chunk = new T.Group(),
     plants = understory(160, soft);

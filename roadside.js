@@ -42,6 +42,9 @@ export async function granite(geo, materials, soft) {
       float ambient=.48+.52*smoothstep(-.24,.57,rockPosition.w);
       float grain=texture2D(map,rockPosition.xz*3.+rockPosition.y*.8).g;
       vec3 stone=face*vec3(.69,.94,1.23)*(.77+2.5*grain);
+      // Reuse the rock scan to break up lichen around the buried edge.
+      float moss=1.-smoothstep(.23,.72,rockPosition.w+2.6*(grain-.12)+.13*faceNormal.y);
+      stone=mix(stone,vec3(.83,.93,.42)*(.036+grain),.68*moss);
       if(rockWeather>.5)stone*=.64;
       if(rockWeather>1.5)stone=mix(stone,vec3(.79,.86,.94),
         smoothstep(.29,.68,faceNormal.y+grain*.65));
@@ -57,15 +60,14 @@ export async function granite(geo, materials, soft) {
     if (i >= 3 === soft || i === 4) {
       const g = new T.BufferGeometry();
       const v = new T.InterleavedBuffer(
-        new Float32Array(data, pos * 4, count * 8),
-        8,
+        new Float32Array(data, pos * 4, count * 6),
+        6,
       );
       g.setAttribute("position", new T.InterleavedBufferAttribute(v, 3, 0));
       g.setAttribute("normal", new T.InterleavedBufferAttribute(v, 3, 3));
-      g.setAttribute("uv", new T.InterleavedBufferAttribute(v, 2, 6));
       g.setIndex(
         new T.BufferAttribute(
-          new Uint16Array(new Uint32Array(data, (pos + count * 8) * 4, length)),
+          new Uint16Array(data, (pos + count * 6) * 4, length),
           1,
         ),
       );
@@ -75,7 +77,7 @@ export async function granite(geo, materials, soft) {
       } else geo["scan" + (i % 3)] = g;
       materials["scan" + (i % 3)] = materials.stone;
     }
-    pos += count * 8 + length;
+    pos += count * 6 + length / 2;
   }
 }
 

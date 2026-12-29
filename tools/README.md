@@ -11,7 +11,7 @@ cd ..
 node_modules/basisu/bin/linux/x64/basisu -ktx2 -mipmap -q 210 meadow.png
 ```
 
-The geometry bake decimates three mossy rocks with texture coordinates weighted during simplification. The browser bake makes an orthographic atlas of plant clumps using the diffuse and opacity maps of seven glTF models. Both detail levels share the same textures. The uncompressed atlas is the fallback for devices without Basis support. Plant species and placement are illustrative. See the game README for asset credits.
+The granite bake welds coincident positions on three rock scans and reduces the weight of the buried underside during simplification. The final positions retain the original proportions within each normalized axis. Each mesh starts with two 32-bit counts for vertices and indices, followed by six floats per vertex for position and normal, then 16-bit indices. Keep the index count even to align the next header. The shader projects the rock texture in world space. The browser bake makes an orthographic atlas of plant clumps using the diffuse and opacity maps of seven glTF models. Both detail levels share the same textures. The uncompressed atlas is the fallback for devices without Basis support. Plant species and placement are illustrative. See the game README for asset credits.
 
 ## Canopy shadows
 
