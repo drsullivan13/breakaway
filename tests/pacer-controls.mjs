@@ -49,7 +49,7 @@ try {
   assert.equal(await marker.getAttribute("aria-label"), "Your pacer, rider 2");
   if (!desktop) {
     const label = await marker.locator("span").boundingBox();
-    const profile = await page.locator("#raceboard").boundingBox();
+    const profile = await page.locator("#top").boundingBox();
     assert(label.y >= profile.y + profile.height);
   }
   await page.screenshot({ path: "../scratch/pacer-" + (desktop ? "wide" : "phone") + ".jpg", quality: 95 });

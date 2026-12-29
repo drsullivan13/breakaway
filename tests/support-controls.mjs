@@ -30,6 +30,7 @@ try {
   );
   await page.goto("http://localhost:3000");
   await page.tap("#continue");
+  await page.tap("#pad-menu");
   const button = page.locator("[data-code=KeyB]");
   await page.waitForSelector("[data-code=KeyB][aria-pressed=true]");
   assert.equal(await button.innerText(), "Cancel");

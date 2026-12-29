@@ -12,9 +12,11 @@ function edgeGain(room, travel) {
   return Math.max(0, travel + 7 - reach) / ((reach - 14) ** 2);
 }
 
-export function lineControl(hud, guide, current, timing, thumbBrake, thumbEffort, thumbSprint) {
+export function lineControl(hud, guide, current, timing, thumbBrake, thumbEffort, thumbSprint, stick) {
   let id = null,
     touch,
+    onStick = false,
+    radius,
     effort = 0,
     braking = 0,
     releasingBrake = false,
@@ -44,6 +46,7 @@ export function lineControl(hud, guide, current, timing, thumbBrake, thumbEffort
     pending = false;
     return pulse;
   }
+  const knob = stick?.querySelector("i");
   const dot = guide.querySelector("i"),
     marker = guide.querySelector("b"),
     band = guide.querySelector("em");
@@ -61,6 +64,11 @@ export function lineControl(hud, guide, current, timing, thumbBrake, thumbEffort
     if (race) race.pointerSteer = null;
     race = null;
     guide.hidden = true;
+    if (onStick) {
+      onStick = false;
+      knob.style.transform = "";
+      stick.classList.remove("held");
+    }
     if (pointer !== null && hud.hasPointerCapture(pointer))
       hud.releasePointerCapture(pointer);
   }
@@ -69,7 +77,7 @@ export function lineControl(hud, guide, current, timing, thumbBrake, thumbEffort
   function positionGuide() {
     const boxes = [
       ...hud.querySelectorAll(
-        "#top, #raceboard, #navigation, #notice, #mark, .panel, #actions, #drive, #turn-guide",
+        "#top, #raceboard, #navigation, #notice, #mark, .panel, #actions, #drive, #turn-guide, #stick, #pad-keys",
       ),
     ]
       .map((el) => el.getBoundingClientRect())
@@ -122,7 +130,7 @@ export function lineControl(hud, guide, current, timing, thumbBrake, thumbEffort
   const edges = trafficEdges(guide);
   let left, width, target, position;
   function update() {
-    if (!race || race.pointerSteer === null) return;
+    if (!race || onStick || race.pointerSteer === null) return;
     const limit = Math.min(2.68, shoulder(race.p.s) - 0.61);
     const zone = race.shelterBand;
     const lane = race.rear ? null : race.trafficLane;
@@ -145,13 +153,27 @@ export function lineControl(hud, guide, current, timing, thumbBrake, thumbEffort
   hud.addEventListener("pointerdown", (event) => {
     // Ignore controls, labels and the gaps between buttons. Only open
     // space in the race view can acquire the steering pointer.
-    if (id !== null || event.target !== hud || event.button !== 0) return;
+    if (id !== null || event.button !== 0) return;
+    if (event.target !== hud && event.target !== stick) return;
     race = current();
     if (!race) return;
     pending = false;
     id = event.pointerId;
     touch = event.pointerType === "touch";
     if (touch) event.preventDefault();
+    hud.setPointerCapture(id);
+    onStick = event.target === stick;
+    if (onStick) {
+      // Keep the origin fixed across both axes. Read geometry before
+      // changing styles and never query layout during a drag.
+      const bounds = stick.getBoundingClientRect();
+      startX = bounds.left + bounds.width / 2;
+      startY = bounds.top + bounds.height / 2;
+      radius = bounds.width * .31;
+      stick.classList.add("held");
+      move(event);
+      return;
+    }
     startX = event.clientX;
     startY = event.clientY;
     const width = innerWidth;
@@ -164,12 +186,15 @@ export function lineControl(hud, guide, current, timing, thumbBrake, thumbEffort
     const full = touch ? clamp(Math.floor(innerHeight - startY) - 24, 52, 132) : 120;
     brakeStart = touch ? Math.round(full * 0.7) : 24;
     brakeTravel = full - brakeStart;
-    hud.setPointerCapture(id);
   });
-  function move(event) {
-    const dx = event.clientX - startX,
-      dy = event.clientY - startY;
-    const sideways = Math.abs(dx), vertical = Math.abs(dy);
+  function setEffort(next, time) {
+    if (next > 0 && effort <= 0) pace = race.power;
+    if (next && Math.sign(next) !== Math.sign(effort))
+      race.action(next > 0 ? "ArrowUp" : "ArrowDown");
+    if (next !== effort) thumbEffort?.(next, time);
+    effort = next;
+  }
+  function dragEffort(event, dy, sideways, vertical) {
     // Leave room to ease off with a thumb before engaging the lever.
     // A mouse or pen has no vertical effort control.
     const pressure = clamp((dy - brakeStart) / brakeTravel, 0, 1);
@@ -197,27 +222,41 @@ export function lineControl(hud, guide, current, timing, thumbBrake, thumbEffort
       const next = releasingBrake || releasingSprint
         ? 0
         : -Math.sign(dy) * clamp((vertical - neutral) / (84 - neutral), 0, 1);
-      if (next > 0 && effort <= 0) pace = race.power;
-      if (next && Math.sign(next) !== Math.sign(effort))
-        race.action(next > 0 ? "ArrowUp" : "ArrowDown");
       // A sprint restores the pre-push pace. Discard any pending
       // effort from crossing that zone since the last display frame.
-      if (next !== effort) thumbEffort?.(next, sprint && effort > 0 ? undefined : event.timeStamp);
-      effort = next;
+      setEffort(next, sprint && effort > 0 ? undefined : event.timeStamp);
+    }
+  }
+  function move(event, paint = true) {
+    const dx = event.clientX - startX,
+      dy = event.clientY - startY;
+    const sideways = Math.abs(dx), vertical = Math.abs(dy);
+    if (onStick) {
+      // A shallow dead zone rejects resting-thumb drift. Keep the axes
+      // independent so the player can turn fully while applying power.
+      if (paint) {
+        const scale = radius / Math.max(radius, Math.hypot(dx, dy));
+        knob.style.transform = "translate3d(" + Math.round(dx * scale) + "px," +
+          Math.round(dy * scale) + "px,0)";
+      }
+      const neutral = Math.min(16, 8 + sideways * .15);
+      setEffort(-Math.sign(dy) * clamp((vertical - neutral) / (radius - neutral), 0, 1), event.timeStamp);
+    } else {
+      dragEffort(event, dy, sideways, vertical);
     }
     if (race.pointerSteer === null) {
-      // Ignore small lateral drift on a vertical pull. Once steering
-      // starts, preserve the normal seven-pixel centre for fine control.
+      // Ignore incidental drift on a vertical drag. The fixed stick
+      // always uses the same seven-pixel centre on the steering axis.
       if (sideways <= 7) return;
-      if (touch ? sideways <= Math.min(14, vertical / 6) : sideways < vertical) return;
+      if (!onStick && (touch ? sideways <= Math.min(14, vertical / 6) : sideways < vertical)) return;
       race.action(dx > 0 ? "ArrowRight" : "ArrowLeft");
-      positionGuide();
+      if (!onStick) positionGuide();
     }
     // A progressive response leaves room for small corrections and
     // reaches the same maximum steering force as a held key.
-    const gain = dx < 0 ? leftGain : rightGain;
+    const gain = onStick ? 0 : dx < 0 ? leftGain : rightGain;
     const extra = gain && sideways > 14 ? gain * (sideways - 14) ** 2 : 0;
-    const amount = clamp((sideways + extra - 7) / travel, 0, 1);
+    const amount = clamp((sideways + extra - 7) / (onStick ? radius - 7 : travel), 0, 1);
     race.pointerSteer = Math.sign(dx) * amount * (0.45 + 0.55 * amount);
     timing?.change(race.pointerSteer, event.timeStamp);
   }
@@ -228,7 +267,7 @@ export function lineControl(hud, guide, current, timing, thumbBrake, thumbEffort
     const samples = race.direct && event.getCoalescedEvents?.();
     if (samples?.length > 1) {
       const first = Math.max(0, samples.length - inputCapacity);
-      for (let i = first; i < samples.length - 1; i++) move(samples[i]);
+      for (let i = first; i < samples.length - 1; i++) move(samples[i], false);
     }
     move(event);
     update();

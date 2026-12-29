@@ -15,6 +15,7 @@ const descending = drill === "descent",
   practice = descending || crosswind || drill === "finish";
 import { nutritionCue } from "./nutrition.js";
 import { results } from "./results.js";
+import { touchPad } from "./touch-pad.js";
 import { lineControl } from "./line-control.js";
 import { radioPanel } from "./radio.js";
 import { pursuitMarker, pursuitTracker } from "./pursuit.js";
@@ -36,7 +37,7 @@ let r,
 const keys = raceInputs();
 const line = lineControl($("#hud"), $("#line-guide"), () =>
   playing && !keys.has("ArrowLeft") && !keys.has("ArrowRight") ? r : null,
-  keys.timing, keys.thumbBrake, keys.thumbEffort, keys.thumbSprint,
+  keys.timing, keys.thumbBrake, keys.thumbEffort, keys.thumbSprint, $("#stick"),
 );
 const view = import("./engine.js");
 // Report a preload failure when Start or Continue is selected.
@@ -89,17 +90,22 @@ $("#full").onclick = () =>
     ? document.exitFullscreen()
     : document.documentElement.requestFullscreen?.();
 if (!document.fullscreenEnabled) $("#full").hidden = true;
+const refreshReadouts = raceReadouts(
+  $("#numbers"), $("#progress"), $("#speed"), $("#meters"), clock,
+);
 const layout = $("#touch-layout");
 const touchDevice = navigator.maxTouchPoints > 0;
-function applyLayout() {
-  $("#drive").hidden = touchDevice && layout.value === "thumb";
-}
+const pad = touchDevice ? touchPad($("#hud"), crosswind, onTap) : null;
+if (!matchMedia("(pointer: coarse)").matches) layout.value = "both";
 try {
-  if (localStorage.getItem("breakaway-touch") === "thumb") layout.value = "thumb";
+  const saved = localStorage.getItem("breakaway-touch");
+  if (saved === "pad" || saved === "thumb" || saved === "both") layout.value = saved;
 } catch {}
-applyLayout();
+pad?.layout(layout.value);
 layout.onchange = () => {
-  applyLayout();
+  line.reset();
+  pad?.layout(layout.value);
+  if (dlg.open && !r?.p.finish) showPause();
   try {
     localStorage.setItem("breakaway-touch", layout.value);
   } catch {}
@@ -201,6 +207,7 @@ function suspend() {
   autosave.stop();
   save();
   playing = false;
+  pad?.close();
   line.reset();
   keys.clear();
   if (r) r.sprinting = false;
@@ -218,7 +225,7 @@ function closeRadio() {
   radio.close();
   run();
 }
-$("#radio-open").onclick = openRadio;
+onTap($("#radio-open"), openRadio);
 $("#back-to-race").onclick = closeRadio;
 radio.oncancel = (event) => {
   event.preventDefault();
@@ -254,6 +261,10 @@ function showPause() {
   if (finished && crosswind) $("#info").innerHTML = windResult(r);
   else if (finished && descending) $("#info").innerHTML = descentResult(r);
   else if (finished) closeResults = results($("#info"), r, report(r, clock));
+  else if (pad?.enabled)
+    $("#info").innerHTML = `<div class="pad-help"><p><b>Left stick</b> Steer left or right. Push up to add effort or down to ease off. Release to keep the new effort.</p>
+    <p><b>Right buttons</b> Hold Brake or Sprint. Tap Wheel to follow or release a rider. Tap Tuck for a lower position.</p>
+    <p>The bar below your speed shows sprint reserve. Tap ••• for drinks, gels, team radio, race details and time controls.</p></div>`;
   else
     $("#info").innerHTML = `
  ${crosswind ? "Keep the yellow dot inside the teal band to get at least 30% draft. Try steering first, then use Wheel to compare." : descending ? "Brake before the hairpin. Steer with A/D or the arrows. Hold W or ↑ to accelerate. Q selects a wheel to follow." : practice ? "Use + and − to adjust effort. Save enough energy to pass before the line." : "On the standing grid, use + and − to set your effort before the countdown ends. The clock starts at GO."} Drag left or right to steer. Drag farther to lean harder. Return to the starting point or lift to release the bars. The white marker shows steering input and the yellow dot shows your road position. On touchscreens, slide up to raise effort. Push farther up and hold to sprint. Lift to return to your previous effort. Slide down to ease off or pull farther down to brake. The brake pull shortens near the bottom of the screen. Slide back to the starting point to release the brake without cutting effort. With a mouse, drag down to brake. A longer pull applies more pressure. Lift to release the brake and hold your effort setting.<p>Steer <kbd>A D · ← →</kbd></p><p>Adjust effort <kbd>W S · ↑ ↓</kbd></p><p>Sprint <kbd>Hold Shift</kbd></p><p>Light brake <kbd>X</kbd></p><p>Full brake <kbd>Space</kbd></p><p>Follow or release a wheel <kbd>Q</kbd></p><p>Bridge or cancel a chase <kbd>E</kbd></p><p>Aero tuck · 220 W cap <kbd>T</kbd></p><p>Drink / Eat gel <kbd>H / F</kbd></p><p>Call or release pacer <kbd>R</kbd></p><p>Request or cancel supplies <kbd>B</kbd></p><p>Team radio <kbd>G</kbd></p><p>Pause <kbd>Esc</kbd></p>
@@ -284,29 +295,33 @@ function showPause() {
       ? "Stage menu"
       : exitLabel();
   $("#quit").hidden = !r;
-  dlg.showModal();
+  if (!dlg.open) dlg.showModal();
   dlg.scrollTop = 0;
 }
 $("#help").onclick = stop;
-const pause = $("#pause");
-// Touch browsers may suppress or retarget a click after a drag. Require
-// the same finger to press and release within the Pause button.
-pause.onpointerdown = (event) => {
-  if (event.pointerType === "touch") pause.setPointerCapture(event.pointerId);
-};
-pause.onpointerup = (event) => {
-  if (event.pointerType !== "touch" || !pause.hasPointerCapture(event.pointerId))
-    return;
-  if (pause.contains(document.elementFromPoint(event.clientX, event.clientY)))
-    stop();
-};
-pause.onclick = (event) => {
-  const touchClick =
-    event.pointerType === "touch" ||
-    event.sourceCapabilities?.firesTouchEvents ||
-    (!event.pointerType && touchDevice);
-  if (playing && (!event.detail || !touchClick)) stop();
-};
+// A mobile browser can suppress or retarget clicks after a drag, or
+// while the steering thumb is down. Match the release to its own press.
+// Native scrolling cancels the pointer and releases capture automatically.
+function onTap(button, action, enabled = () => true) {
+  button.addEventListener("pointerdown", (event) => {
+    if (event.pointerType === "touch" && enabled())
+      button.setPointerCapture(event.pointerId);
+  });
+  button.addEventListener("pointerup", (event) => {
+    if (event.pointerType !== "touch" || !button.hasPointerCapture(event.pointerId) || !enabled())
+      return;
+    if (button.contains(document.elementFromPoint(event.clientX, event.clientY)))
+      action(event);
+  });
+  button.onclick = (event) => {
+    const touchClick =
+      event.pointerType === "touch" ||
+      event.sourceCapabilities?.firesTouchEvents ||
+      (!event.pointerType && touchDevice);
+    if ((!event.detail || !touchClick) && enabled()) action(event);
+  };
+}
+onTap($("#pause"), stop, () => playing);
 dlg.oncancel = (e) => {
   e.preventDefault();
   if (r?.p.finish) return;
@@ -344,9 +359,11 @@ $("#discard").onclick = () => {
 function setRate(value) {
   rate = value;
   $("#rate").textContent = rate + "×";
+  pad?.setRate(rate);
 }
-$("#rate").onclick = () =>
-  setRate(rate === 1 ? 4 : rate === 4 ? 12 : rate === 12 ? 30 : 1);
+onTap($("#rate"), () =>
+  setRate(rate === 1 ? 4 : rate === 4 ? 12 : rate === 12 ? 30 : 1),
+);
 function press(source, code, expected, time) {
   if (!playing || !keys.press(source, code, time)) return;
   if (
@@ -390,15 +407,22 @@ window.onkeyup = (e) => keys.release(e.code, e.timeStamp);
 const buttons = [...document.querySelectorAll("[data-code]")];
 const refreshControls = raceControls(buttons, $("#notice"));
 for (let b of buttons) {
+  const code = b.dataset.code;
+  const target = () => b.id === "bridge" ? Number(b.dataset.target) : undefined;
+  const inMenu = () => pad?.enabled && b.closest("#pad-drawer");
   b.onpointerdown = (e) => {
+    // Let the browser distinguish taps from scrolling the race menu.
+    if (inMenu()) return;
     b.setPointerCapture(e.pointerId);
-    press(
-      e.pointerId,
-      b.dataset.code,
-      b.id === "bridge" ? Number(b.dataset.target) : undefined,
-      e.timeStamp,
-    );
+    press(e.pointerId, code, target(), e.timeStamp);
   };
+  if (pad && (b.closest("#actions") || b.id === "bridge")) {
+    onTap(b, (e) => {
+      press(b, code, target(), e.timeStamp);
+      keys.release(b, e.timeStamp);
+      pad.close();
+    }, inMenu);
+  }
   b.onlostpointercapture =
     b.onpointercancel =
     b.onpointerup =
@@ -439,9 +463,6 @@ async function waitForVisibility() {
     );
   }
 }
-const refreshReadouts = raceReadouts(
-  $("#numbers"), $("#progress"), $("#speed"), $("#meters"), clock,
-);
 const mark = $("#mark");
 const displayPursuit = pursuitMarker(mark);
 let trackPursuit = pursuitTracker();
@@ -515,13 +536,15 @@ function frame(now) {
   }
   const p = r.p;
   const refresh = now >= next || p.finish;
-  const reading = refresh && refreshReadouts(r, line.effort, riders);
+  const reading = refresh && refreshReadouts(r, line.effort, riders, pad?.enabled);
   line.update();
   sound.update(r, draw.impact, riders, rate);
   if (refresh) {
     next = now + 80;
-    updateNavigation(r, now, riders);
-    telemetry(r, now, team, reading);
+    const compact = pad?.compact;
+    if (pad?.enabled) pad.update(r);
+    updateNavigation(r, now, riders, compact);
+    if (!compact) telemetry(r, now, team, reading);
     const nutrition = nutritionCue(r, team, reading.stores);
     const message = raceNotice(r, team, nutrition) || (saveError ? "Unsaved ride · Pause for details" : "");
     refreshControls(r, keys, target, team, nutrition, message);

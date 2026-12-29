@@ -42,6 +42,7 @@ try {
     ([pack, lone]) => localStorage.setItem("breakaway-stage17-v1", location.search === "?solo" ? lone : pack),
     [r.checkpoint(), solo],
   );
+  await page.addInitScript(() => localStorage.setItem("breakaway-touch", "both"));
   await page.goto("http://localhost:3000");
   // Hold the offer during screenshots. The solo reload below restores
   // real time for the chase, pause, resume and catch.

@@ -48,10 +48,15 @@ try {
     );
   const open = async () => {
     if (desktop) await page.keyboard.press("g");
-    else await page.tap("#radio-open");
+    else {
+      if (await page.isHidden("#radio-open")) await page.tap("#pad-menu");
+      await page.tap("#radio-open");
+    }
     await page.waitForSelector("#radio[open]");
   };
   await page.tap("#continue");
+  await page.waitForSelector("#hud");
+  if (await page.isVisible("#pad-menu")) await page.tap("#pad-menu");
   await page.waitForSelector("#radio-open");
   await page.waitForFunction(
     () => !!document.querySelector("#raceboard b")?.textContent,

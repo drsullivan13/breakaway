@@ -40,6 +40,7 @@ Run commands from the project root after `npm ci`. Node 22.12 or newer is recomm
 | `node tests/checkpoint-controls.mjs` | Check quota recovery and protect another tab’s save during exit |
 | `node tests/manual-descent-replay.mjs` | Render nine seconds at 1× with the same keyboard inputs as the 3D distance regression test. Requires Chromium, the local server and FFmpeg. |
 | `node tests/desktop-controls.mjs` | Desktop steering, effort and sprint in Chromium |
+| `node tests/touch-pad-test.mjs` | Check two-finger steering, sprint and brake holds, cancellation, layout switching and hit targets at seven viewport sizes |
 | `node tests/line-controls.mjs --wind` | Exercise touch effort, braking and steering with a crosswind at fixed 250 ms intervals |
 | `node tests/clock-controls.mjs` | Replay slow frames, pause, resume and time acceleration with rendering disabled |
 | `node tests/race-controls-test.mjs` | Check for redundant HUD writes, one inventory read per field across meters and warnings, matching practice distances and overlapping minimap markers by colour |
@@ -49,6 +50,8 @@ Browser checks need a running `npm start` on port 3000. Set `CHROMIUM_PATH` if C
 Simulation tests import the local file adapter from `assets.mjs` before dynamically loading the race. Browser tests use `browser.mjs` to start Chromium. Reuse shared race setups in the `*-scenario.mjs` files.
 
 ## Live race performance
+
+Run `node tests/paired-render.mjs path/to/reference/engine.js` to alternate completed GPU draws on matched hairpin, forest and rain scenes. The default uses phone dimensions and Performance graphics. Add `--high` for desktop. The readback forces the browser to finish each draw, so use the medians to compare renderers and the live test below for play speed.
 
 With the server running, use `node tests/perf.mjs` to measure the opening grid in Chromium. The script waits until the race clock is running, discards four frames, then compares 20 browser frame intervals with the time the rider experienced at 1×. A clock ratio of 1 means the race kept up with elapsed time. Frame rate and clock ratio can vary independently. The renderer name identifies software rendering. Use `--mobile` for a 390 × 844 touch viewport with a device scale factor of two and `--descent` for descent practice. Both options work together. The current build is checked against independently measured intervals and stage time over the same 20 frames. `node tests/clock-controls.mjs` checks the report with fixed stalls, a pause and changing playback speed. `node tests/grid-controls.mjs` checks that the countdown stays out of the sample. To compare an earlier build, supply a directory containing its app.js and engine.js. Both versions load the remaining modules from the current server.
 

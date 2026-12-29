@@ -16,6 +16,7 @@ try {
     if (m.type() === "error") errors.push(m.text().slice(0, 350));
   });
   await page.addInitScript(manualRaceFrames);
+  await page.addInitScript(() => localStorage.setItem("breakaway-touch", "both"));
   await page.goto("http://localhost:3000");
   await page.evaluate(async () => {
     const { race } = await import("../race.js");

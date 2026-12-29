@@ -16,16 +16,25 @@ function field(parent) {
 export function raceReadouts(numbers, progress, speed, meters, clock) {
   const rank = numbers.appendChild(document.createElement("span"));
   rank.style.color = "#ffda16";
-  const distance = field(numbers);
-  const elapsed = field(numbers);
+  const remainingLabel = numbers.appendChild(document.createElement("span"));
+  remainingLabel.className = "remaining";
+  const distance = field(remainingLabel);
+  const timer = numbers.appendChild(document.createElement("span"));
+  timer.className = "elapsed";
+  const elapsed = field(timer);
 
   const velocity = field(speed);
+  const watts = speed.appendChild(document.createElement("span"));
+  watts.className = "watts";
+  const output = field(watts);
   const cadence = speed.appendChild(document.createElement("span"));
   cadence.className = "cadence";
   const ratio = document.createElement("span");
   ratio.className = "ratio";
   ratio.title = "Automatic gearing";
-  const road = speed.appendChild(document.createElement("small"));
+  const course = speed.appendChild(document.createElement("div"));
+  course.id = "course-info";
+  const road = course.appendChild(document.createElement("small"));
   const terrain = field(road);
   const draftLabel = road.appendChild(document.createElement("span"));
   const reduction = field(draftLabel);
@@ -46,10 +55,12 @@ export function raceReadouts(numbers, progress, speed, meters, clock) {
   const cue = document.createElement("b");
   const power = field(meters);
   const powerNode = meters.lastChild;
-  const draft = draftMeter(meters);
+  const draftHost = meters.appendChild(document.createElement("div"));
+  draftHost.id = "draft-host";
+  const draft = draftMeter(draftHost);
   let lastSecond, lastRank, lastGear, lastRpm, lastAngle, lastProgress;
 
-  return function refresh(r, effort, riders = r.group) {
+  return function refresh(r, effort, riders = r.group, pad = false) {
     const p = r.p;
     if (lastRank !== r.rank) {
       lastRank = r.rank;
@@ -57,7 +68,7 @@ export function raceReadouts(numbers, progress, speed, meters, clock) {
     }
     reading.finalDistance = finalDistance(r);
     const remaining = reading.finalDistance || ((length - p.s) / 1000).toFixed(1) + " km";
-    distance("　" + remaining + " left　");
+    distance(" " + remaining + " left ");
     const second = Math.floor(r.time);
     if (lastSecond !== second) {
       lastSecond = second;
@@ -70,7 +81,10 @@ export function raceReadouts(numbers, progress, speed, meters, clock) {
       progress.style.width = percent + "%";
     }
 
-    velocity((p.v * 3.6).toFixed(1) + " km/h　" + Math.round(p.watts) + " W");
+    velocity((p.v * 3.6).toFixed(1) + " km/h ");
+    // Confirm the requested effort immediately, even before the grid starts.
+    const setting = pad && (r.countdown > 0 || (effort && !r.brake && !r.sprinting));
+    output(Math.round(setting ? r.power : p.watts) + " W");
     const rpm = Math.round(p.rpm ?? 0);
     if (lastRpm !== rpm) {
       lastRpm = rpm;
@@ -81,7 +95,7 @@ export function raceReadouts(numbers, progress, speed, meters, clock) {
       lastGear = gear;
       if (gear) {
         ratio.textContent = "　" + gear.front + "×" + gear.rear;
-        if (!ratio.parentNode) road.before(ratio);
+        if (!ratio.parentNode) cadence.after(ratio);
       } else ratio.remove();
     }
     const altitude = at(p.s);
@@ -106,7 +120,7 @@ export function raceReadouts(numbers, progress, speed, meters, clock) {
       windText(
         `Wind ${Math.round(3.6 * Math.hypot(air.head, air.side))} km/h · ${hint}`,
       );
-      if (!wind.parentNode) speed.append(wind);
+      if (!wind.parentNode) course.append(wind);
     } else {
       // In calm air the wake is straight behind the wheel. Share one
       // guide with the thumb indicator and leave solo riding uncluttered.

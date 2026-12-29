@@ -931,12 +931,12 @@ kbd {
   }
 }
 @media (max-width: 370px) and (min-height: 541px) {
-  #hud:has(#bridge:not([hidden])) #notice {
+  #hud:not(.pad):has(#bridge:not([hidden])) #notice {
     max-width: calc(100vw - 180px);
   }
 }
 
-#speed .sheltered {
+#course-info .sheltered {
   color: #35e8c5;
   text-decoration: underline;
   text-underline-offset: 2px;
@@ -960,7 +960,7 @@ main:has(#continue[hidden]) #start,
   background: linear-gradient(to right, var(--y) var(--progress), #dfc664 var(--progress));
 }
 
-#speed .wind {
+#course-info .wind {
   display: flex;
   align-items: center;
   gap: 5px;
@@ -972,7 +972,7 @@ main:has(#continue[hidden]) #start,
 }
 .wind svg {width: 14px; height: 14px; fill: currentColor;}
 @media(max-width: 760px),(max-height:540px) {
-  #speed .wind {font-size: 10px;}
+  #course-info .wind {font-size: 10px;}
 }
 #rear[aria-pressed="true"] { background:var(--y);color:#091220; }
 @media (max-width:410px){
@@ -990,12 +990,12 @@ main:has(#continue[hidden]) #start,
 /* On upright phones keep the chase action by the other thumb controls.
    The space just above the bunch is reserved for the rider label. */
 @media (max-width:760px) and (min-height:541px) and (orientation:portrait) {
-  #bridge, #hud:has(#bridge:not([hidden])) #notice {
+  #bridge, #hud:not(.pad):has(#bridge:not([hidden])) #notice {
     top: auto;
     bottom: calc(max(18px, env(safe-area-inset-bottom)) + 194px);
     margin: 0;
   }
-  #hud:has(#bridge:not([hidden])) #notice {
+  #hud:not(.pad):has(#bridge:not([hidden])) #notice {
     max-width: calc(100vw - 181px);
     padding: 8px;
     font-size: 11px;
@@ -1085,8 +1085,8 @@ main:has(#continue[hidden]) #start,
   #turn-guide em {font-size:21px;}
 }
 @media(max-width:760px) and (min-height:541px) {
-  #hud:has(#turn-guide:not([hidden])) #notice {top:192px;}
-  #hud:has(#turn-guide:not([hidden])):has(#bridge:not([hidden])) #notice {top:auto;}
+  #hud:not(.pad):has(#turn-guide:not([hidden])) #notice {top:192px;}
+  #hud:not(.pad):has(#turn-guide:not([hidden])):has(#bridge:not([hidden])) #notice {top:auto;}
 }
 @media(max-height:540px) {
   #turn-guide {margin-top:4px;padding:4px 0 0;gap:5px;border-top:1px solid #fff3;
@@ -1115,7 +1115,7 @@ main:has(#continue[hidden]) #start,
   #bottom .panel:has(#turn-guide:not([hidden])) #meters {font-size:10px;}
 }
 @media (min-width:525px) and (max-width:590px) and (max-height:540px) {
-  #hud:has(#turn-guide:not([hidden])) #notice {
+  #hud:not(.pad):has(#turn-guide:not([hidden])) #notice {
     left:50%; transform:translateX(-50%); top:68px; max-width:calc(100vw - 360px);
     white-space:normal; text-align:center;
   }
@@ -1355,3 +1355,179 @@ dialog.finished {
 }
 .thumb-effort {color: var(--y);}
 .thumb-brake {color: #ffad8a;}
+
+#speed .watts {margin-left:.8em}
+#numbers .remaining {margin:0 .6em}
+#info .pad-help p {display:block}
+#info .pad-help b {color:var(--y)}
+/* Two-thumb race view. Keep the road between the controls unobstructed. */
+#hud.pad {
+  --left: max(12px, env(safe-area-inset-left));
+  --right: max(12px, env(safe-area-inset-right));
+  --cap: max(8px, env(safe-area-inset-top));
+  --heel: max(21px, calc(env(safe-area-inset-bottom) + 8px));
+  --pad-size: clamp(126px, min(37vw, 40vh), 162px);
+  --key: calc(var(--pad-size) * .368);
+  --glass: #081421d9;
+  padding: var(--cap) var(--right) 0 var(--left);
+  background: linear-gradient(#04101db3,transparent 24%,transparent 74%,#050d1a73);
+}
+#hud.pad #top {gap: 5px; height: 46px;}
+#hud.pad #top button {
+  width:44px; height:44px; min-width:44px; flex-shrink:0; padding:0;
+  border-radius:50%; background:var(--glass); backdrop-filter:none;
+}
+#hud.pad #top button:is(.active,[aria-expanded=true]) {background:var(--y);color:#101824}
+#hud.pad #pad-stats, #hud.pad #numbers {
+  height: 46px; border-radius: 12px; padding: 0 10px;
+  background: var(--glass); display:flex; flex-direction:column;
+  justify-content:center; white-space:nowrap;
+}
+#hud.pad #pad-stats {width:clamp(119px,calc(100vw - 256px),148px)}
+#hud.pad #speed {font:clamp(17px,4.7vw,21px)/1.1 Race; letter-spacing:-.25px; display:flex; align-items:baseline}
+#hud.pad #speed .watts {margin-left:auto; font-size:.88em; color:var(--y)}
+#hud.pad #speed :is(.cadence,.ratio), #hud.pad .elapsed {display:none}
+#hud.pad #numbers .remaining {margin:0}
+#reserve-bar {margin-top:4px; height:4px; background:#ffffff42; border-radius:2px; overflow:hidden}
+#reserve-bar i {display:block; height:100%; background:var(--y); transform-origin:left}
+#reserve-bar.low i {background:#ff875e}
+#hud.pad #numbers {
+  font:600 11px/1.2 Inter; letter-spacing:0; word-spacing:normal;
+  align-items:center; min-width:80px; padding:0 5px;
+}
+#hud.pad #numbers span:first-child {font:19px/1 Race; margin-bottom:3px}
+#hud.pad #track {height:2px;margin:6px 0 0}
+#hud.pad #bottom, #hud.pad #bottom .panel {display:contents}
+#hud.pad #navigation {left:var(--left); top:calc(var(--cap) + 62px)}
+#hud.pad #navigation:has(#turn-guide:not([hidden])) {top:calc(var(--cap) + 112px)}
+#hud.pad:not(.details) #navigation > :is(svg,span) {display:none}
+#hud.pad #turn-guide {
+  position:fixed; top:calc(var(--cap) + 61px); left:var(--left);
+  margin:0; padding:6px 9px; width:auto; height:44px;
+  border:0; border-radius:10px; background:var(--glass); gap:7px;
+}
+#hud.pad #turn-guide > div {display:block; text-align:left}
+#hud.pad #turn-guide svg {width:28px;height:28px}
+#hud.pad #turn-guide b, #hud.pad #turn-guide i {font-size:9px}
+#hud.pad #turn-guide em {font-size:18px}
+#hud.pad #notice {
+  position:fixed; inset:calc(var(--cap) + 61px) var(--right) auto auto;
+  transform:none; max-width:min(48%,240px); margin:0; padding:7px 10px;
+  white-space:normal; font:600 11px/1.35 Inter; border-radius:9px;
+}
+#hud.pad.details #top ~ #notice {
+  inset:auto auto var(--heel) 50%; transform:translateX(-50%);
+  max-width:calc(100vw - 2 * var(--pad-size) - var(--left) - var(--right) - 22px);
+  text-align:center;
+}
+@media(orientation:portrait) {
+  #hud.pad.details #top ~ #notice {
+    bottom:calc(var(--heel) + var(--pad-size) + 10px); max-width:85%;
+  }
+  #hud.pad.details #pad-drawer {
+    max-height:calc(100dvh - var(--cap) - var(--heel) - var(--pad-size) - 126px);
+  }
+}
+#hud.pad #stick, #pad-keys {
+  position:fixed; bottom:var(--heel); width:var(--pad-size); height:var(--pad-size);
+  -webkit-tap-highlight-color:transparent; touch-action:none;
+}
+#stick {
+  left:calc(var(--left) + 4px); border-radius:50%;
+  border:1.5px solid #ffffff98;
+  background:radial-gradient(circle,#14223561 33%,#0c172950 37%,#0611229e 94%);
+  box-shadow:0 2px 8px #0003, inset 0 0 0 4px #0b132741;
+}
+#pad-controls svg {
+  pointer-events:none; fill:none; stroke:currentColor; stroke-width:2;
+  stroke-linecap:round;stroke-linejoin:round;
+}
+#stick svg {width:100%;height:100%}
+#stick i {
+  pointer-events:none; position:absolute; inset:30%; border-radius:50%;
+  background:radial-gradient(circle at 50% 35%, #46596b, #132231 72%);
+  border:2px solid #ffdf46; box-shadow:0 4px 10px #0007, inset 0 0 0 3px #101b2c;
+}
+#stick i::after {content:"";position:absolute;inset:39%;background:var(--y);border-radius:50%}
+#stick.held {border-color:var(--y); background-color:#111e32a1}
+#stick.held i {background:var(--y)}
+#stick.held i::after {background:#152139}
+#pad-keys {right:calc(var(--right) + 4px)}
+#pad-keys > div {
+  position:absolute; width:var(--key); height:var(--key); top:50%; left:50%;
+  transform:translate(-50%, -50%); color:#f2f8ff;
+}
+#pad-keys #pad-tuck {top:18.4%; color:#75e4d0}
+#pad-keys #pad-brake {left:81.6%; color:#ff947d}
+#pad-keys #pad-wheel {left:18.4%; color:#a4d3ff}
+#pad-keys #pad-sprint {top:81.6%; color:var(--y)}
+#pad-keys button {
+  height:100%; width:100%; padding:36% 0 0; border-radius:50%;
+  pointer-events:auto; backdrop-filter:none; color:inherit;
+  background:#0b1729eb; border:1.5px solid currentColor;
+  box-shadow:0 3px 7px #0006, inset 0 0 0 3px #ffffff0a;
+  font:bold clamp(10px, calc(var(--pad-size) * .076), 12px) Inter;
+}
+#pad-keys svg {
+  position:absolute; width:42%; height:42%; left:29%; top:13%; color:inherit;
+}
+#pad-keys button:is(:active,.active) {background:var(--y); box-shadow:0 0 0 4px #ffffff54}
+#pad-keys button:is(:active,.active), #pad-keys button:is(:active,.active) + svg {
+  color:#081420; border-color:#fff;
+}
+#pad-brake button:is(:active,.active) {background:#ff947d}
+#pad-wheel button:is(:active,.active) {background:#a4d3ff}
+#pad-tuck button:is(:active,.active) {background:#75e4d0}
+#hud.pad #pad-drawer {
+  position:fixed; right:var(--right); top:calc(var(--cap) + 60px);
+  width: min(248px, 92vw); max-height:calc(100dvh - var(--cap) - var(--heel) - 65px);
+  background:#091424f5; border:1px solid #ffffff36; border-radius:16px;
+  padding:10px; z-index:5; overflow:auto; touch-action:pan-y;
+  display:flex; flex-direction:column; gap:8px; box-shadow:0 6px 24px #0004;
+}
+#pad-drawer > * {flex-shrink:0}
+#pad-drawer button {touch-action:pan-y}
+#pad-drawer #pad-team {order:-1}
+#pad-wind:not(:empty) {
+  position:fixed; top:calc(var(--cap) + 62px); left:var(--left);
+  background:var(--glass); border-radius:10px; padding:7px 10px;
+  width:min(255px, 85vw); pointer-events:none;
+}
+#pad-wind .draft-meter {margin:0 0 6px}
+#pad-wind #course-info small {margin:0;letter-spacing:0}
+#hud.pad:has(#pad-wind:not(:empty)) #navigation {display:none}
+@media(max-width:540px) {
+  #hud.pad:has(#pad-wind:not(:empty)) #notice {top:calc(var(--cap) + 154px)}
+}
+#pad-drawer #course-info small {font-size:11px; letter-spacing:0; text-align:center}
+:is(#pad-wind,#pad-drawer) #course-info .wind {white-space:normal; justify-content:center}
+#hud.pad #pad-menu[data-rate] svg {display:none}
+#hud.pad #pad-menu[data-rate]::before {content:attr(data-rate);font:bold 13px Inter}
+#hud.pad #pad-menu[data-rate]:not([aria-expanded=true]) {color:var(--y);border-color:var(--y)}
+#pad-drawer #pad-tools {display:flex;gap:6px}
+#pad-drawer #rate {flex:1}
+#pad-drawer #rate::before {content:"Time"}
+#pad-drawer #meters {font:12px/1.6 Inter; text-align:center; margin-bottom:5px}
+#pad-drawer #raceboard {
+  position:relative; inset:auto; width:100%; min-width:0; padding:5px 2px 0;
+  border-top:1px solid #ffffff30; border-radius:0; background:none;
+}
+#pad-drawer #raceboard div:last-child {display:flex}
+#pad-drawer #actions {position:static;transform:none;display:grid;grid-template-columns:1fr 1fr;gap:6px;width:100%}
+#pad-drawer #actions button,#pad-drawer #bridge,#pad-drawer #rate {
+  margin:0; width:100%; height:44px; min-height:44px; padding:4px; font-size:13px;
+  position:static; transform:none; backdrop-filter:none;
+}
+#pad-drawer #bridge::before {display:none}
+#hud.pad:has(#pad-drawer .needed) #pad-menu::after {
+  content:"";position:absolute;right:1px;top:0;width:10px;height:10px;
+  border-radius:50%;background:#ff995b;
+}
+#hud.pad #pad-menu {position:relative}
+@media (max-width:374px) {
+  #hud.pad {--left:max(6px,env(safe-area-inset-left));--right:max(6px,env(safe-area-inset-right))}
+  #hud.pad #top {gap:3px}
+  #hud.pad #pad-stats {width:calc(100vw - 224px);padding:0 6px}
+  #hud.pad #speed {font-size:clamp(14px,calc(10vw - 18px),18px)}
+  #hud.pad #numbers {font-size:10px;min-width:68px;padding:0 3px}
+}

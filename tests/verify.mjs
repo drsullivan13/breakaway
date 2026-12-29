@@ -17,6 +17,7 @@ try {
   page.setDefaultTimeout(12000);
   await page.goto("http://localhost:3000");
   await page.tap("#help");
+  await page.selectOption("#touch-layout", "both");
   await page.tap("#resume");
   await page.tap("#start");
   await page.waitForSelector("#speed");

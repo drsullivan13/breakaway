@@ -39,6 +39,7 @@ try {
     },
     [key, r.checkpoint()],
   );
+  await page.addInitScript(() => localStorage.setItem("breakaway-touch", "both"));
   await page.goto("http://localhost:3000");
   await page.tap("#continue");
   await page.waitForSelector("#hud");

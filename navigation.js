@@ -120,7 +120,7 @@ export function navigatorFor(host) {
     }
     return px + " " + py;
   }
-  return (r, now, riders = r.group) => {
+  return (r, now, riders = r.group, hideMap = false) => {
     if (now - last < 130) return;
     const elapsed = now - last;
     last = now;
@@ -135,7 +135,7 @@ export function navigatorFor(host) {
     // Ease back to the wider map on exit, even at low frame rates.
     zoom =
       targetZoom + Math.max(0, zoom - targetZoom) * Math.exp(-elapsed / 280);
-    if (compact.matches) return;
+    if (compact.matches || hideMap) return;
     const moved = station !== s;
     const redraw = moved || mapZoom !== zoom;
     if (moved) {
