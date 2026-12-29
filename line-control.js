@@ -4,6 +4,14 @@ import { inputCapacity } from "./input-timing.js";
 import { trafficEdges } from "./draft-meter.js";
 import { clamp, shoulder } from "./race.js";
 
+// Reserve 12 CSS pixels at the edge for thumb travel. Preserve the
+// centre response through the vertical gesture's 14 px drift allowance,
+// then add just enough quadratic gain to reach full lock at the margin.
+function edgeGain(room, travel) {
+  const reach = Math.max(28, room - 12);
+  return Math.max(0, travel + 7 - reach) / ((reach - 14) ** 2);
+}
+
 export function lineControl(hud, guide, current, timing, thumbBrake, thumbEffort, thumbSprint) {
   let id = null,
     touch,
@@ -16,6 +24,8 @@ export function lineControl(hud, guide, current, timing, thumbBrake, thumbEffort
     startX,
     startY,
     travel,
+    leftGain,
+    rightGain,
     brakeStart,
     brakeTravel,
     race;
@@ -144,7 +154,10 @@ export function lineControl(hud, guide, current, timing, thumbBrake, thumbEffort
     if (touch) event.preventDefault();
     startX = event.clientX;
     startY = event.clientY;
-    travel = clamp(innerWidth * 0.125, 40, 64);
+    const width = innerWidth;
+    travel = clamp(width * 0.125, 40, 64);
+    leftGain = touch ? edgeGain(startX, travel) : 0;
+    rightGain = touch ? edgeGain(width - startX, travel) : 0;
     // Fix the lever range at touch-down. Leave space for the phone's
     // home indicator when possible, and keep even the shortest pull
     // beyond the 32 px steering drift band with 16 px of modulation.
@@ -202,7 +215,9 @@ export function lineControl(hud, guide, current, timing, thumbBrake, thumbEffort
     }
     // A progressive response leaves room for small corrections and
     // reaches the same maximum steering force as a held key.
-    const amount = clamp((sideways - 7) / travel, 0, 1);
+    const gain = dx < 0 ? leftGain : rightGain;
+    const extra = gain && sideways > 14 ? gain * (sideways - 14) ** 2 : 0;
+    const amount = clamp((sideways + extra - 7) / travel, 0, 1);
     race.pointerSteer = Math.sign(dx) * amount * (0.45 + 0.55 * amount);
     timing?.change(race.pointerSteer, event.timeStamp);
   }
