@@ -82,10 +82,11 @@ try {
     const node = document.createElement("aside");
     const update = navigatorFor(node);
     const card = node.querySelector("#turn-guide");
-    return [85, 70, 55, 40, 35, 30].map((distance, i) => {
+    return [85, 70, 55, 40, 35, 35, 30].map((distance, i) => {
+      state.brake = i === 4 ? 0.25 : i > 4 ? 1 : 0;
       state.braking = i >= 4 ? 2 : 0;
       Object.assign(state.p, {
-        s: stationAfter(16730, -distance), x: 0, v: i === 5 ? 6 : 15,
+        s: stationAfter(16730, -distance), x: 0, v: i === 6 ? 6 : 15,
       });
       update(state, i * 200);
       return [card.querySelector("b").textContent, !!card.querySelector("em").style.color];
@@ -93,7 +94,7 @@ try {
   });
   assert.deepEqual(labels, [
     ["Brake in 3 s", false], ["Brake in 2 s", false], ["Brake in 1 s", false],
-    ["Brake now", false], ["Braking · 35 m", false], ["Braking · 30 m", true],
+    ["Brake now", false], ["Brake harder", false], ["Braking · 35 m", false], ["Braking · 30 m", true],
   ]);
   const turns = await page.evaluate(async () => {
     const { navigatorFor } = await import("../navigation.js");

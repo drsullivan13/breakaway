@@ -118,11 +118,23 @@ assert.equal(cue(16700, 6).phase, "Hairpin");
 r.braking = 2;
 assert.equal(cue(16700, 12).phase, "Braking");
 assert.equal(cue(16700, 12).countdown, 0);
+// Only advise a stronger squeeze if a held partial input is insufficient.
+r.brake = 0.25;
+assert.equal(cue(16700, 15).phase, "Brake harder");
+assert.equal(cue(16700, 6).phase, "Braking");
+assert.equal(cue(16615, 15).phase, "Braking");
+assert.equal(cue(stationAfter(16730, -7), 15).phase, "Braking");
+assert.equal(cue(16730, 15).phase, "Apex");
+r.followId = 9;
+assert.equal(cue(16700, 15).phase, "Braking");
+r.followId = null;
+r.brake = 1;
+assert.equal(cue(16700, 15).phase, "Braking");
 console.log("Manual warning distance at 54 km/h", { dry, wet, snow });
 
 // Replay with a 650 ms reaction and 160 ms between screen updates. A
 // test-only steering input holds the lane to isolate braking distance.
-for (const weather of [0, 1, 2]) {
+for (const feather of [false, true]) for (const weather of [0, 1, 2]) {
   const sim = race();
   sim.weather = weather;
   descentPractice(sim);
@@ -134,14 +146,16 @@ for (const weather of [0, 1, 2]) {
     if (sim.time >= refresh) {
       refresh += 0.16;
       const guide = turnGuide(sim);
-      if (guide.phase === "Brake" && react === Infinity) {
+      if (feather && guide.countdown === 1) sim.brake = 0.25;
+      if (guide.phase === (feather ? "Brake harder" : "Brake") && react === Infinity) {
         react = sim.time + 0.65;
         target = guide.speed / 3.6;
         entry = guide.bend.start;
       }
     }
     if (sim.time >= react) sim.brake = 1;
-    else assert.equal(sim.braking, 0);
+    else if (!sim.brake) assert.equal(sim.braking, 0);
+    else assert.equal(sim.brake, 0.25);
     const turn = ridingBend(bike.s, bike.x) * bike.v ** 2;
     sim.pointerSteer = sim.steer = Math.max(
       -1, Math.min(1, (-turn - 2 * bike.x - 2 * bike.crossSpeed) / force),

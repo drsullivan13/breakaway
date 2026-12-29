@@ -66,15 +66,6 @@ for (let s = 5; s < length; s += 5) {
 }
 finish();
 
-// Manual braking aims to finish slowing before turn-in. Allow 0.65 s to
-// react, 0.13 s for the map refresh and 0.07 s for the lever to load.
-// Leave 10% in reserve for corrections and ignore the help from air drag.
-function brakeLead(v, target, grip, bend, here) {
-  const decel = Math.max(0.5, 0.9 * brakeLimit(grip) - bend.gravity);
-  const slowing = (v * v - target * target) / (2 * decel);
-  return (bend.entryDistance - here - slowing) / v - 0.85;
-}
-
 // Pure lookup so a jump in race time, a saved game or a change of weather
 // never replays a stale warning. Use the rendered road for approach distances.
 export function turnGuide(r) {
@@ -96,14 +87,29 @@ export function turnGuide(r) {
     target = grip * bendLimit(bend.apex, x);
   let phase = bend.hairpin ? "Hairpin" : "Bend";
   let countdown = 0;
+  const braking = r.braking > 0.15;
+  if (braking) phase = "Braking";
+  const partial = r.brake > 0 && r.brake < 0.9;
   if (distance <= 4) phase = "Apex";
-  else if (r.braking > 0.15) phase = "Braking";
-  else if (!r.countdown && v > target + 0.6) {
+  else if (!r.countdown && v > target + 0.6 && (!braking || partial)) {
     if (manualBraking(r)) {
-      const lead = brakeLead(v, target, grip, bend, here);
-      if (lead <= 0) phase = "Brake";
+      const capacity = brakeLimit(grip, r.tuck ? r.p.posture : 0);
+      // Allow 0.65 s to react, 0.13 s for the map refresh and 0.07 s
+      // for the lever to load. Reserve 10% for corrections and ignore drag.
+      const room = bend.entryDistance - here;
+      const energy = 0.5 * (v * v - target * target);
+      const decel = Math.max(0.5, 0.9 * capacity - bend.gravity);
+      const lead = (room - energy / decel) / v - 0.85;
+      if (braking) {
+        // A light squeeze must not mask an urgent warning. Estimate
+        // steady lever force so the initial ramp on Space cannot trigger
+        // it. Never ask for more pressure after turn-in.
+        const applied = Math.max(r.braking, r.brake * capacity);
+        if (lead <= 0 && room > 0 && energy > room * (applied - bend.gravity))
+          phase = "Brake harder";
+      } else if (lead <= 0) phase = "Brake";
       else if (lead <= 3) countdown = Math.ceil(lead);
-    } else {
+    } else if (!braking) {
       // Wheel and Bridge still use the controller's braking profile.
       const preview = Math.min(bend.apex, stationAfter(s, v * 1.2));
       if (preview === bend.apex || v >= grip * bendLimit(preview, x) - 0.25)

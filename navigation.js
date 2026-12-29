@@ -62,9 +62,9 @@ export function navigatorFor(host) {
     }
     if (phase !== previous?.phase || !!countdown !== !!previous?.countdown) {
       const tone =
-        phase === "Braking" || phase === "Brake"
+        phase === "Brake" || phase === "Brake harder"
           ? "#ff875f"
-          : countdown || phase === "Ease off"
+          : countdown || phase === "Ease off" || phase === "Braking"
             ? "#ffc44d"
             : "#ffda16";
       card.style.setProperty("--cue", tone);
@@ -74,7 +74,7 @@ export function navigatorFor(host) {
       ? "Brake in " + countdown + " s"
       : phase === "Brake"
         ? "Brake now"
-        : metres ? phase + " · " + metres + " m" : phase;
+        : metres && phase !== "Brake harder" ? phase + " · " + metres + " m" : phase;
     if (caption.textContent !== label) caption.textContent = label;
     if (cue.atTarget !== previous?.atTarget)
       speed.style.color = cue.atTarget ? "#52e8c6" : "";
