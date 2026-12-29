@@ -135,15 +135,13 @@ export function advanceCranks(
   }
   // Hysteresis keeps a rider from swapping feet on small steering corrections.
   const acceleration = curvature * r.v * r.v;
-  // With both feet braced under firm manual braking, a brief bar input
-  // should not backpedal a quarter turn. Wait for the bike to bank into
-  // the power fade range. Keep an already loaded outside foot through the
-  // apex and retain fork anticipation when freewheeling off the brakes.
+  // Wait for a real lean before moving level pedals. A brief bar tap
+  // can otherwise send the feet to the opposite level position on exit.
+  // Under firm braking keep both legs braced into the power fade range.
   if (
     r.steerLoad != null &&
     !r.coastSide &&
-    r.lever > 0.5 &&
-    Math.abs(r.bank) < 0.32
+    Math.abs(r.bank) < (r.lever > 0.5 ? 0.32 : 0.15)
   )
     r.coastSide = 0;
   else if (Math.abs(acceleration) > 1.55) r.coastSide = Math.sign(acceleration);

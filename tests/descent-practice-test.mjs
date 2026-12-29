@@ -214,9 +214,23 @@ for (const hz of [12, 30, 60, 120]) {
     }
     assert(bank > 0.21 && bank < 0.28);
     const coast = solo(10000, steer, 0);
+    // A short correction turns the fork but leaves both feet braced.
+    // Hold the same input longer to load the outside foot.
+    const phase = steer * Math.PI / 2;
+    Object.assign(coast.p, { phase, rpm: 0, v: 16 });
     coast.tick(1 / 12);
     assert(Math.abs(coast.p.bank) < 0.15);
+    assert.equal(coast.p.coastSide, 0);
+    assert.equal(coast.p.phase, phase);
+    const tap = race(JSON.parse(coast.checkpoint()));
+    tap.steer = 0;
+    for (let i = 0; i < hz / 2; i++) {
+      tap.tick(1 / hz);
+      assert.equal(tap.p.phase, phase);
+      coast.tick(1 / hz);
+    }
     assert.equal(coast.p.coastSide, -steer);
+    assert(Math.cos(coast.p.phase) * steer < -0.99);
   }
   const upright = solo(16723, 0, 0);
   const turning = solo(16723, 1, 300);
@@ -229,7 +243,7 @@ for (const hz of [12, 30, 60, 120]) {
   assert(turning.p.bank < -0.45 && turning.p.watts === 0);
   assert(Math.cos(turning.p.phase) < -0.99);
 }
-console.log("Direct power, fork anticipation and level coasting passed");
+console.log("Direct power, coasting corrections and level coasting passed");
 
 // A steering reversal turns the bars first. Do not swap the loaded foot
 // until the previous lean has relaxed.
