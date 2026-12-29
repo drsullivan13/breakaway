@@ -1155,6 +1155,7 @@ export function race(saved, start = "rolling") {
     obstacle: null,
     tow: null,
     towLine: 0,
+    towGap: Infinity,
     low: 0,
     high: 0,
     mergeLimit: Infinity,
@@ -1177,7 +1178,9 @@ export function race(saved, start = "rolling") {
   const braking = new Float64Array(176);
   const applied = new Float64Array(176);
   const entrySpeed = new Float64Array(176);
-  function scanRoad(i, r, airState, cornering, traction, lateral, extended) {
+  function scanRoad(
+    i, r, airState, cornering, traction, lateral, extended, metres, cell, fraction,
+  ) {
     // Only AI and explicitly selected assists plan a braking point.
     const unassisted = r === p && manualBraking(state);
     const v = r.v,
@@ -1196,7 +1199,7 @@ export function race(saved, start = "rolling") {
     // Delay the Wasm call until there is a wheel worth scoring.
     let offset, straightLimit;
     const canDraft = !airState || airState.along > 0;
-    const metres = entryMetres[r.id], arc = insideScale[r.id];
+    const arc = insideScale[r.id];
     // A wake can extend past the usual flank only on its downwind side.
     // Bound the signed lateral gap once for all wheels in this scan.
     const minOffset = slope < 0 ? -flankReach - maxDrift : -flankReach;
@@ -1210,15 +1213,16 @@ export function race(saved, start = "rolling") {
       total = 0,
       left = 0,
       right = 0,
-      limit = unassisted ? Infinity : traction * bendLimit(r.s, r.x),
+      limit = unassisted ? Infinity : traction * bendLimitAt(cell, fraction, r.x),
       target = r.x,
       towLine = r.x,
+      towGap = Infinity,
       blocking = false,
       obstacle = null,
       wheel = Infinity,
       tow = null;
-    for (let j = i - 1; j >= 0; j--) {
-      let q = group[j];
+    for (let j = i - 1; j >= firstActive; j--) {
+      const q = group[j];
       if (q.finish) {
         // Everyone already across the line before the tick is at the
         // front. A rider crossing during this tick may still have company.
@@ -1226,8 +1230,11 @@ export function race(saved, start = "rolling") {
         continue;
       }
       const d = q.previous - r.s;
-      if (d > scanDistance) break;
       const gap = entryMetres[q.id] - metres;
+      // The roll-out grid keeps unit spacing until the rider clears
+      // the shortened first cell, just like wheel travel and clearance.
+      const followGap = arc ? gap : d;
+      if (followGap > scanDistance) break;
       const room = arc ? Math.min(d, gap * arc) : d;
       if (room > 13 && (tow || blocking || !r.team)) break;
       const dx = r.x - q.x;
@@ -1262,9 +1269,9 @@ export function race(saved, start = "rolling") {
       // Skip scoring if even that would tie or lose. Keep checking safety.
       const candidate =
         !blocking &&
-        d > 2.25 &&
-        d - maxTowBonus < wheel &&
-        w < Math.min(3.7, 0.8 + d * 0.25);
+        followGap > 2.25 &&
+        followGap - maxTowBonus < wheel &&
+        w < Math.min(3.7, 0.8 + followGap * 0.25);
       const sheltering = canDraft && gap > 1 && gap < 13;
       const wakeGap = sheltering ? r.x - entryX[q.id] : dx;
       if (!candidate && !sheltering && w >= 0.66) continue;
@@ -1365,7 +1372,7 @@ export function race(saved, start = "rolling") {
         offset ??= slope ? wake(2.7, slope) : 0;
         const line = q.x + drift;
         const cost =
-          d +
+          followGap +
           3 * (slope ? Math.abs(r.x - line) : w) +
           edgeCost(q, offset, lateral) -
           (r.team === q.team ? teamBonus : 0) -
@@ -1378,6 +1385,7 @@ export function race(saved, start = "rolling") {
               : line;
           wheel = cost;
           tow = q;
+          towGap = followGap;
         }
       }
     }
@@ -1397,6 +1405,9 @@ export function race(saved, start = "rolling") {
     traffic.obstacle = obstacle;
     traffic.tow = tow;
     traffic.towLine = towLine;
+    // Rank the wheel and match its speed using the same physical gap.
+    // Stage markers can be stretched or compressed relative to the road.
+    traffic.towGap = towGap;
     return traffic;
   }
   // Riders move front to back. Record attacks after each rider moves so
@@ -1497,21 +1508,26 @@ export function race(saved, start = "rolling") {
     for (let i = firstActive; i < group.length; i++) {
       let r = group[i];
       if (r.finish) continue;
-      // Resolve the current five-metre cell once for the turn flag,
-      // altitude, wind and verge. Grade samples two other positions.
+      // Both grade samples are exactly three cells from this position.
+      // Reuse the interpolation fraction except at clamped route ends.
       const f = entrySurvey[i],
         curvature = entryBend[i],
         cell = Math.floor(f),
-        fraction = f - cell;
-      let g = grade(r.s),
-        v = r.v,
+        fraction = f - cell,
+        metresAtEntry = entryMetres[r.id],
+        heightIndex = cell * 3 + 2;
+      const g = cell >= 3 && cell < roadDistances.length - 4
+        ? (interpolate(road, heightIndex + 9, fraction, 3) -
+            interpolate(road, heightIndex - 9, fraction, 3)) / 30
+        : grade(r.s);
+      const v = r.v,
         me = r === p,
         station = Math.round(f),
         cornering = (g < -0.025 && tightTurn[station]) || roundabout(r.s);
       const rolling = state.weather
         ? rollingResistance(state.weather, r.x)
         : 0.004;
-      const altitude = interpolate(road, cell * 3 + 2, fraction, 3);
+      const altitude = interpolate(road, heightIndex, fraction, 3);
       const density = 1.225 * Math.exp(-altitude / 9000);
       const airState = state.wind
         ? airflowAt(cell, fraction, v, state.wind, windSample, r.crossSpeed)
@@ -1598,8 +1614,10 @@ export function race(saved, start = "rolling") {
       r.bridging = false;
       const lateral = lineLimitAt(f, cell);
       const extended = cornering || launchTraffic;
-      let { draft, limit, target, blocking, obstacle, tow, towLine } =
-        scanRoad(i, r, airState, cornering, traction, lateral, extended);
+      let { draft, limit, target, blocking, obstacle, tow, towLine, towGap } =
+        scanRoad(
+          i, r, airState, cornering, traction, lateral, extended, metresAtEntry, cell, fraction,
+        );
       const exposed = 0.5 * density * area;
       const air = exposed * (1 - draft);
       // Conserve effort before the Portet. A rider who launched an early
@@ -1787,7 +1805,6 @@ export function race(saved, start = "rolling") {
         r.s < 64200 &&
         !tow.attacking
       ) {
-        const gap = tow.previous - r.s;
         const strength = tempo * r.mass;
         const speedDiff = tow.v - v;
         const budget =
@@ -1797,7 +1814,7 @@ export function race(saved, start = "rolling") {
           r.mass,
           g,
           air,
-          gap,
+          towGap,
           speedDiff,
           budget,
           airDelta,
@@ -1807,11 +1824,11 @@ export function race(saved, start = "rolling") {
           g < -0.01
             ? 0
             : strength * (r === leader && r.s > 49000 ? 0.97 : 0.85);
-        if (request >= floor || gap > 4) {
+        if (request >= floor || towGap > 4) {
           watts = Math.max(floor, request);
-          r.bridging = gap > 7 && watts > strength;
+          r.bridging = towGap > 7 && watts > strength;
           target = towLine;
-        } else if (gap < 4 && speedDiff < -0.08) {
+        } else if (towGap < 4 && speedDiff < -0.08) {
           obstacle ??= tow;
           target = r.x;
         }
@@ -1841,12 +1858,11 @@ export function race(saved, start = "rolling") {
         // On a descent use soft braking to keep a safe interval. Pedal
         // through the exit if the rider ahead is opening a gap.
         if (r.team && tow && !blocking && tow.v > v - 3) {
-          const gap = tow.previous - r.s;
           const safe =
             2.7 +
             Math.max(0, v - 8) * 0.14 +
             (cornering ? 2 * (1 - traction) : 0);
-          const excess = gap - safe;
+          const excess = towGap - safe;
           if (excess < 2)
             limit = Math.min(limit, Math.max(0, tow.v + excess * 0.5));
           watts = downhillEffort(tow, v, excess, 320);
@@ -1939,7 +1955,7 @@ export function race(saved, start = "rolling") {
         if (dragging || state.steer || brakeInput) state.followId = null;
         if (state.followId !== null) {
           const q = byId[state.followId];
-          const gap = q && !q.finish ? entryMetres[q.id] - entryMetres[r.id] : Infinity;
+          const gap = q && !q.finish ? entryMetres[q.id] - metresAtEntry : Infinity;
           if (gap > 16 || gap < 1.45 || q.previous - r.s < 1.45) {
             state.followId = null;
             say("Wheel lost");
@@ -2324,7 +2340,7 @@ export function race(saved, start = "rolling") {
         // Keep the passing lane open when another rider has already
         // pulled alongside and is closing from just over a bike length.
         const d = r.s - q.previous;
-        const metres = entryMetres[r.id] - entryMetres[q.id];
+        const metres = metresAtEntry - entryMetres[q.id];
         // A farther bike can still be on a tighter arc.
         if (d > rearRange && metres * 0.82 > rearRange) break;
         const arc = insideScale[q.id];
@@ -2418,7 +2434,7 @@ export function race(saved, start = "rolling") {
       // Direct steering samples each wheel at 120 Hz below. Other
       // riders need one estimate only when solving steering or braking.
       const grip = wetLine && !freeSteer && (manual || pressure || traffic.emergency)
-        ? traction * wetPaintScale(markings, r.s, entryMetres[r.id], startX, v, prior, dt)
+        ? traction * wetPaintScale(markings, r.s, metresAtEntry, startX, v, prior, dt)
         : traction;
       const straight = pressure || traffic.emergency
         ? (grip === traction ? traffic.straightLimit : undefined) ?? brakeLimit(grip, r.tuck ? r.posture : 0)
@@ -2428,7 +2444,7 @@ export function race(saved, start = "rolling") {
         : 0;
       if (freeSteer) {
         contact.paint = wetLine ? markings : null;
-        contact.metres = entryMetres[r.id];
+        contact.metres = metresAtEntry;
         x = steerBike(
           r, intent, held, Math.max(-lateral, low), Math.min(lateral, high),
           grip, laneBend(bend, startX + 0.5 * dt * prior), crossLoad,
@@ -2642,12 +2658,12 @@ export function race(saved, start = "rolling") {
       }
       // A wheel moving onto our path may be on a wider arc. Compare
       // actual station advances after steering, including both arc lengths.
-      if ((extended || blocking || traffic.emergency) && dt > 0) {
+      if (i > firstActive && (extended || blocking || traffic.emergency) && dt > 0) {
         const arc = insideScale[r.id];
         const clearance = arc ? 2.05 / arc : 0;
         const distance = travelSpeed * dt;
         const reach = r.s + stationStep(cell, distance, scale, lineArc, toBoundary);
-        const threshold = arc ? entryMetres[r.id] + distance / lineArc + clearance : -Infinity;
+        const threshold = arc ? metresAtEntry + distance / lineArc + clearance : -Infinity;
         const scanEnd = arc ? reach + 2.05 : r.s + 4;
         for (let j = i - 1; j >= firstActive; j--) {
           const q = group[j];
@@ -2918,8 +2934,10 @@ export function manualBraking(r) {
 
 export function bendLimit(s, x) {
   const f = clamp(s * 0.2, 0, 12999.99999),
-    j = Math.floor(f),
-    t = f - j;
+    j = Math.floor(f);
+  return bendLimitAt(j, f - j, x);
+}
+function bendLimitAt(j, t, x) {
   const a = limitRows[j], b = limitRows[j + 1], end = limitRows[j + 2];
   if (end - a === 2) return interpolate(limits, a, t);
   // A shared endpoint repeats its single limit on both sides of the lane.

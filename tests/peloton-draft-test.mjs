@@ -70,21 +70,26 @@ assert.match(report(centre, String), /Average draft benefit/);
 
 // A teammate already being followed can beat a nearer rival by just
 // under four metres. The farther wheel still adds shelter when it loses.
-for (const gap of [6.9, 7, 7.1]) {
-  const r = race();
-  const [player, mate] = r.group,
-    rival = r.group[8];
-  r.group.splice(0, r.group.length, mate, rival, player);
-  for (const [q, d] of [
-    [mate, gap],
-    [rival, 3],
-    [player, 0],
-  ])
-    Object.assign(q, { s: 14400 + d, v: 6.6, x: 0 });
-  player.wheelId = mate.id;
-  r.tick(0.001);
-  assert.equal(player.wheelId, gap < 7 ? mate.id : rival.id);
-  assert(player.draft > 0.47);
+// Repeat the same physical formation on stretched and compressed roads.
+// At a four-metre tie, keep the nearer wheel.
+for (const start of [14400, 35275, 57070]) {
+  const gaps = start === 14400 ? [6.9, 7, 7.1] : [6.9, 7.1];
+  for (const gap of gaps) {
+    const r = race();
+    const [player, mate] = r.group,
+      rival = r.group[8];
+    r.group.splice(0, r.group.length, mate, rival, player);
+    for (const [q, d] of [
+      [mate, gap],
+      [rival, 3],
+      [player, 0],
+    ])
+      Object.assign(q, { s: stationAfter(start, d), v: 6.6, x: 0 });
+    player.wheelId = mate.id;
+    r.tick(0.001);
+    assert.equal(player.wheelId, gap < 7 ? mate.id : rival.id);
+    assert(player.draft > 0.47);
+  }
 }
 
 // A moving rider's wake and longitudinal gap must refer to the same
