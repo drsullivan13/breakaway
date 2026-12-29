@@ -2131,7 +2131,7 @@ export async function create(mode = "auto", initial = 0, progress) {
     }
   }
   bikes.roadSections = chunks;
-  bikes.surface = surfaceContact();
+  bikes.surface = surfaceContact(courseMetres);
   bikes.rearward = soft ? null : new V(0, 0, 1);
   bikes.spray = spray(scene);
   const falling = precipitation(scene, soft);
