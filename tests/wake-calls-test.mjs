@@ -6,6 +6,7 @@ import { windLine } from "./wind-scenario.mjs";
 global.fetch = fetchAsset;
 const instantiate = WebAssembly.instantiate;
 let widths = 0,
+  follows = 0,
   profiles = 0,
   scores = 0,
   calls = 0;
@@ -16,6 +17,10 @@ WebAssembly.instantiate = async (bytes) => {
     instance: {
       exports: {
         ...physics,
+        followOnRoad(...args) {
+          follows++;
+          return physics.followOnRoad(...args);
+        },
         shelterWidth(gap) {
           widths++;
           return physics.shelterWidth(gap);
@@ -38,6 +43,23 @@ WebAssembly.instantiate = async (bytes) => {
 const { race, airflow } = await import("../race.js").finally(() => {
   WebAssembly.instantiate = instantiate;
 });
+// The downhill controller sets power for a nearby wheel. The normal
+// solver still scores a longer bridge and sets power on a climb.
+for (const [start, distance, expected] of [
+  [16660, 3, 0],
+  [16660, 9, 1],
+  [14400, 3, 1],
+]) {
+  const r = race();
+  const follower = r.group[9], wheel = r.group[20];
+  r.group.splice(0, r.group.length, wheel, follower, r.p);
+  for (const [q, gap] of [[wheel, distance], [follower, 0], [r.p, -55]])
+    Object.assign(q, { s: start + gap, x: 0, v: 10 });
+  follows = 0;
+  r.tick(0.02);
+  assert.equal(follower.wheelId, wheel.id);
+  assert.equal(follows, expected);
+}
 for (const wind of [-1, 0, 1, 0.1]) {
   const r = windLine(race, wind, 14400, 8);
   scores = 0;
@@ -139,9 +161,9 @@ if (process.argv.includes("--bench")) {
     const r = race();
     r.wind = 1;
     for (const q of r.group) q.s += metres;
-    const start = calls;
+    const start = calls, startFollows = follows;
     for (let i = 0; i < 500; i++) r.tick(0.1);
-    console.log({ metres, wakeCalls: calls - start });
+    console.log({ metres, wakeCalls: calls - start, followCalls: follows - startFollows });
   }
   console.log({ totalWakeCalls: calls });
 }

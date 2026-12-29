@@ -1805,32 +1805,39 @@ export function race(saved, start = "rolling") {
         r.s < 64200 &&
         !tow.attacking
       ) {
-        const strength = tempo * r.mass;
-        const speedDiff = tow.v - v;
-        const budget =
-          strength + Math.min(1, r.reserve * 3) * (r === leader ? 45 : 32);
-        const request = follow(
-          v,
-          r.mass,
-          g,
-          air,
-          towGap,
-          speedDiff,
-          budget,
-          airDelta,
-          rolling,
-        );
-        const floor =
-          g < -0.01
-            ? 0
-            : strength * (r === leader && r.s > 49000 ? 0.97 : 0.85);
-        if (request >= floor || towGap > 4) {
-          watts = Math.max(floor, request);
-          r.bridging = towGap > 7 && watts > strength;
+        // Downhill effort replaces normal following power. Within
+        // seven metres there is no bridge to score, only a line to hold.
+        const bridgeDistance = 7;
+        if (descending && towGap <= bridgeDistance) {
           target = towLine;
-        } else if (towGap < 4 && speedDiff < -0.08) {
-          obstacle ??= tow;
-          target = r.x;
+        } else {
+          const strength = tempo * r.mass;
+          const speedDiff = tow.v - v;
+          const budget =
+            strength + Math.min(1, r.reserve * 3) * (r === leader ? 45 : 32);
+          const request = follow(
+            v,
+            r.mass,
+            g,
+            air,
+            towGap,
+            speedDiff,
+            budget,
+            airDelta,
+            rolling,
+          );
+          const floor =
+            g < -0.01
+              ? 0
+              : strength * (r === leader && r.s > 49000 ? 0.97 : 0.85);
+          if (request >= floor || towGap > 4) {
+            watts = Math.max(floor, request);
+            r.bridging = towGap > bridgeDistance && watts > strength;
+            target = towLine;
+          } else if (towGap < 4 && speedDiff < -0.08) {
+            obstacle ??= tow;
+            target = r.x;
+          }
         }
       }
       if (
