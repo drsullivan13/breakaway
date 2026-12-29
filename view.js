@@ -1720,22 +1720,33 @@ function* segment(n) {
         shape("bar", white, x + side * 0.81, 0.43, 0, 0.095, 0.94, 0.095);
         shape("bar", 0xc22514, x + side * 0.81, 0.75, 0, 0.098, 0.15, 0.098);
       }
-      // Low hedgerows behind the left rail along the exposed cutting.
-      if (side === -1 && s >= 510 && s < 810) {
+      // Angle the foliage toward the approach so it never turns edge-on.
+      // Stagger short branches in front of taller, recessed foliage.
+      // Reuse the roadside tree batches and their existing frustum checks.
+      if (side === -1 && s >= 510 && s < 816) {
         const brush = 0.5 + 0.5 * Math.sin(s * 0.073);
-        for (let j = 0; j < 2; j++) {
-          const span = 2.9 + brush * 1.6 + 0.45 * Math.cos(s * 3 + j);
+        const span = 3.4 + brush * 1.1 + 0.4 * Math.cos(s * 3);
+        // Only the crowns on the falling bank rise above road level.
+        // Keep the join covered when the camera lifts over a dense pack.
+        const depth = 8.2 + 1.7 * Math.cos(s * 0.53);
+        const top = 1.7 + 0.6 * Math.sin(s * 0.23) + 0.5 * Math.cos(s);
+        shape(
+          s % 12 ? "leaf3" : "leaf2", 0xb6c8c4, -edge - depth, top - 5, -1,
+          8.8 + Math.sin(s), 10, 1, 0, 1.02 + 0.32 * Math.cos(s),
+        );
+        shape(
+          "leaf3", 0xb8c5ae, -edge - 3.2, -1.26 + brush * 0.62, 0,
+          span * 1.22, 4.87, 1, 0, 1.15 + 0.28 * Math.sin(s),
+        );
+        if (geo.crown3 && s % 8 === 0) {
           shape(
-            "leaf" + (2 + ((s / 4 + j) % 2)),
-            j ? 0x847f68 : 0x959b72,
-            -edge - 1.65 - 0.54 * j,
-            -0.63 + brush * 0.75,
-            -j * 1.95,
-            span,
-            2.25 + brush * 1.25,
-            1,
-            0,
-            1.34 + 0.48 * Math.sin(s + j),
+            "crown3", 0xbdcdad, -edge - 2.85, -1.68, -1.8,
+            span * 0.73, 2.48 + brush + 0.25 * Math.sin(s), span, 0, s,
+          );
+        } else {
+          shape(
+            "leaf2", 0xb1bc9e, -edge - 2.3, -1.17, -1.95,
+            span * 0.83, 4.45 + brush, 1, 0, 0.99 + 0.24 * Math.sin(s),
           );
         }
       }

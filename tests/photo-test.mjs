@@ -4,7 +4,7 @@ import fs from "node:fs";
 import * as T from "three";
 import { cutting } from "../cutting.js";
 global.fetch = fetchAsset;
-const { shoulder } = await import("../race.js");
+const { shoulder, at } = await import("../race.js");
 const { stations, photoCache, stationAt, photoStart } =
   await import("../panorama.js");
 const credits = fs.readFileSync("d618/credits.txt", "utf8");
@@ -12,7 +12,7 @@ for (const [i, s] of stations.entries()) {
   const webp = fs.readFileSync("d618/" + s + ".webp");
   assert.equal(webp.toString("ascii", 8, 12), "WEBP");
   assert(credits.includes("\n" + s + " https://"));
-  assert.equal(stationAt(s), i === stations.length - 1 ? -1 : i);
+  assert.equal(stationAt(s), i);
 }
 let disposed = 0,
   closed = 0,
@@ -35,7 +35,12 @@ for (let s = 0; s < 900; s++) {
   const i = stationAt(s);
   await cache.move(i);
   assert(cache.count() <= 3);
-  assert(cache.get(i) && cache.get(i + 1));
+  assert(cache.get(i));
+  if (s < 420) assert(cache.get(i + 1));
+  else {
+    assert.equal(cache.count(), 1);
+    assert.equal(stations[i], 775);
+  }
 }
 assert.equal(loaded, stations.length);
 cache.move(-1);
@@ -88,7 +93,7 @@ for (const soft of [true, false]) {
   }
 }
 console.log(
-  "32 licensed textures, 3-view streaming, jumps, cancellation, fallback, cliff seams and clearance passed",
+  `${stations.length} licensed textures, 3-view streaming, jumps, cancellation, fallback, cliff seams and clearance passed`,
 );
 
 let writes = 0,
@@ -151,6 +156,51 @@ assert(update(0, camera));
 assert(!update(-1, camera));
 assert.equal(releases, 6);
 console.log("Panorama visibility, exit and re-entry passed");
+
+// A single anchored view spans both recordings. Walk through the former
+// transitions in both directions, including a rear glance and a jump.
+const valleyScene = new T.Scene();
+const ride = photoStart(valleyScene, true, 395);
+const view = valleyScene.children[0].children[0].material.uniforms;
+await ride.ready;
+await new Promise((resolve) => setImmediate(resolve));
+const afterEntry = photoRequests;
+function place(s) {
+  camera.position.set(at(s, 0), at(s) + 2, at(s, 1));
+  ride(s, camera);
+}
+place(407.5);
+assert(view.entering.value);
+assert.equal(view.blend.value, 0.5);
+const valley = view.second.value;
+assert(valley);
+for (const s of [
+  416, 420, 545, 562.5, 580, 680, 730, 760, 775, 790, 817, 860, 899, 550,
+]) {
+  place(s);
+  assert(view.ridge.value && !view.entering.value);
+  assert.equal(view.first.value, valley);
+  assert.equal(view.blend.value, 0);
+  assert.equal(view.progress.value, s);
+  assert(view.offset.value.length() < 1);
+  assert.equal(view.offset.value.length() === 0, s === 775);
+  assert.equal(photoRequests, afterEntry);
+}
+const shift = view.offset.value.clone();
+camera.position.x += 1;
+ride(550, camera);
+assert(view.offset.value.x > shift.x);
+assert(!ride(550, camera, true));
+assert(label.isHidden);
+assert(ride(550, camera));
+assert.equal(view.first.value, valley);
+assert(!ride(900, camera));
+assert.equal(view.first.value, null);
+assert.equal(view.second.value, null);
+assert(label.isHidden);
+console.log(
+  "Continuous D618 ridge, camera parallax and rear-view recovery passed",
+);
 
 for (const missing of [0, 20]) {
   global.fetch = async (url) => ({

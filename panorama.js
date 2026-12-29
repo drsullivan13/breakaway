@@ -1,29 +1,31 @@
 import { surveyPhoto, releasePhoto } from "./survey-photo.js";
 import * as T from "three";
-import { direction } from "./race.js";
+import { at, direction } from "./race.js";
 // overflorian, CC BY-SA 4.0. See d618/credits.txt for source sequences.
 // Approximate optical axis correction in degrees relative to the road.
 export const stations = [
   0, 20, 50, 85, 115, 155, 190, 225, 250, 265, 275, 285, 315, 340, 365, 395,
-  420, 445, 475, 510, 545, 580, 615, 650, 715, 745, 775, 805, 835, 860, 880,
-  900,
+  775,
 ];
-// The 680 m survey view was omitted because a close sign occluded the valley.
-const offsets = [
-  8, 4, -5, -8, -6, -7, -3, -3, -8, -6, 5, -5, -6, 0, 0, 5, -7, -7, -9, -5, -5,
-  3, 1, -3, -2, 2, 4, 0, -1, 1, 1, 6,
-];
+// The cutting opens at 420 m. Project one clear view from the middle of
+// the valley for the whole sightline. The capture station and the point
+// at which it first becomes visible are deliberately different.
+const valley = stations.length - 1;
+const anchor = stations[valley];
+const origin = new T.Vector3(at(anchor, 0), at(anchor) + 2, at(anchor, 1));
+const offsets = [8, 4, -5, -8, -6, -7, -3, -3, -8, -6, 5, -5, -6, 0, 0, 5, 0];
 const heading = stations.map(
   (s, i) => direction(s) + (offsets[i] * Math.PI) / 180,
 );
-const coverageEnd = stations.at(-1);
+const coverageEnd = 900;
+const bounds = [...stations.slice(0, valley), 420, coverageEnd];
 function outsideCoverage(s) {
   return s < 0 || s >= coverageEnd;
 }
 export function stationAt(s) {
   if (outsideCoverage(s)) return -1;
   let i = 0;
-  while (stations[i + 1] <= s) i++;
+  while (bounds[i + 1] <= s) i++;
   return i;
 }
 // Own three decodes at most. A cancelled bitmap can finish after a weather
@@ -79,9 +81,12 @@ export function photoStart(scene, soft, initial) {
     first: { value: null },
     second: { value: null },
     blend: { value: 0 },
-    alpha: { value: 1 },
     axis: { value: new T.Vector2() },
     travel: { value: new T.Vector2() },
+    offset: { value: new T.Vector3() },
+    progress: { value: 0 },
+    ridge: { value: false },
+    entering: { value: false },
   };
   const dome = new T.Mesh(
     new T.SphereGeometry(450, 32, 18),
@@ -93,9 +98,37 @@ export function photoStart(scene, soft, initial) {
       blending: T.CustomBlending,
       blendSrc: T.SrcAlphaFactor,
       blendDst: T.OneMinusSrcAlphaFactor,
-      vertexShader:
-        "varying vec3 v;void main(){v=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}",
-      fragmentShader: `varying vec3 v;uniform sampler2D first,second;uniform float blend,alpha;uniform vec2 axis,travel;
+      vertexShader: `
+ varying vec3 v, valleyRay;
+ uniform vec3 offset;
+ void main(){
+   v=position;
+   // Intersect a fixed sphere centred on the survey camera. Work in
+   // units of the ridge radius so the calculation stays well conditioned.
+   vec3 ray=normalize(position);
+   float d=dot(ray,offset);
+   valleyRay=offset+ray*(sqrt(max(0.,1.-dot(offset,offset)+d*d))-d);
+   gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+ }`,
+      fragmentShader: `varying vec3 v,valleyRay;uniform sampler2D first,second;uniform float blend,progress;uniform vec2 axis,travel;
+ uniform bool ridge,entering;
+ vec4 valleyPhoto(sampler2D photo,float heading){
+   vec3 p=normalize(valleyRay);
+   float x=atan(p.x,-p.z)+heading;
+   float y=asin(p.y)+.10;
+   vec2 uv=vec2(.5,.60869565)+vec2(x/2.792527,-y/1.605703);
+   float edge=min(min(uv.x,1.-uv.x),uv.y);
+   float mask=smoothstep(.0,.045,edge);
+   // Keep the photographic road below the 3D horizon. Lower the join
+   // on the open forest side, where the bank falls away behind the rail.
+   float forest=1.-smoothstep(-.30,-.10,x);
+   mask*=1.-smoothstep(.54+.064*forest,.565+.083*forest,uv.y);
+   // Clear the cliff first as the cutting ends, then the distant valley
+   // behind the avenue of trees. Avoid two translucent skylines.
+   float exitAt=mix(875.,828.,smoothstep(-.46,.38,x));
+   mask*=1.-smoothstep(exitAt-25.,exitAt+25.,progress);
+   return vec4(texture2D(photo,uv).rgb,mask);
+ }
  vec4 samplePhoto(sampler2D photo,vec2 angles,float ground,float a,float advance){
  float x=angles.x+a;
  x=mod(x+3.141593,6.283185)-3.141593;
@@ -108,14 +141,24 @@ export function photoStart(scene, soft, initial) {
  }
  void main(){
  vec3 ray=normalize(v);
- if(ray.y<=-.115) discard;
+ if(ray.y<=-.24) discard;
+ if(ridge){
+   gl_FragColor=valleyPhoto(first,axis.x);
+   return;
+ }
+ if(!entering && ray.y<=-.115) discard;
  vec2 angles=vec2(atan(ray.x,-ray.z),asin(ray.y)+.053);
  float ground=1.-smoothstep(.02,.44,angles.y);
  vec4 col=samplePhoto(first,angles,ground,axis.x,travel.x);
+ if(entering) {
+   col.a*=smoothstep(-.115,-.022,ray.y);
+   gl_FragColor=mix(col,valleyPhoto(second,axis.y),blend);
+   return;
+ }
  if(blend>0.) {
    col=mix(col,samplePhoto(second,angles,ground,axis.y,travel.y),blend);
  }
- gl_FragColor=vec4(col.rgb,alpha*col.a*smoothstep(-.115,-.022,ray.y));
+ gl_FragColor=vec4(col.rgb,col.a*smoothstep(-.115,-.022,ray.y));
  }`,
     }),
   );
@@ -138,7 +181,7 @@ export function photoStart(scene, soft, initial) {
   const update = (s, cam, rear = false) => {
     // The opening panorama is absent for the remaining 64.1 km.
     if (i < 0 && outsideCoverage(s)) return false;
-    if (i < 0 || s < stations[i] || s >= stations[i + 1]) {
+    if (i < 0 || s < bounds[i] || s >= bounds[i + 1]) {
       i = stationAt(s);
       cache.move(i);
     }
@@ -156,16 +199,30 @@ export function photoStart(scene, soft, initial) {
     dome.position.copy(cam.position);
     dome.updateMatrixWorld();
     // Outside the crossfade, project only the contributing photo.
-    const u = (s - stations[i]) / (stations[i + 1] - stations[i]);
-    const blend = a && b ? T.MathUtils.smoothstep(u, 0.28, 0.72) : 0;
+    const blend =
+      a && b
+        ? T.MathUtils.smoothstep(
+            (s - bounds[i]) / (bounds[i + 1] - bounds[i]),
+            0.28,
+            0.72,
+          )
+        : 0;
     const useNext = !a || blend === 1;
     const left = useNext ? i + 1 : i;
     uniforms.first.value = useNext ? b : a;
     uniforms.second.value = b || null;
     uniforms.blend.value = useNext ? 0 : blend;
-    uniforms.axis.value.set(heading[left], heading[i + 1]);
-    uniforms.travel.value.set(s - stations[left], s - stations[i + 1]);
-    uniforms.alpha.value = 1 - T.MathUtils.smoothstep(s, 817, coverageEnd);
+    const right = b ? i + 1 : left;
+    uniforms.axis.value.set(heading[left], heading[right]);
+    uniforms.travel.value.set(s - stations[left], s - stations[right]);
+    uniforms.ridge.value = left === valley;
+    uniforms.entering.value = right === valley && uniforms.blend.value > 0;
+    if (right === valley) {
+      uniforms.offset.value
+        .subVectors(cam.position, origin)
+        .multiplyScalar(1 / 1050);
+      uniforms.progress.value = s;
+    }
     return s < 817;
   };
   update.ready = cache.move(i);

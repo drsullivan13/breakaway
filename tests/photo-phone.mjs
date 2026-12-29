@@ -51,7 +51,7 @@ try {
     });
     console.log(name, requested);
   }
-  assert(requested.includes("650.webp") || requested.includes("715.webp"));
+  assert.deepEqual(requested, ["775.webp"]);
   assert(!requested.includes("0.webp"));
   assert.deepEqual(errors, []);
 } finally {
