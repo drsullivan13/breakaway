@@ -37,7 +37,7 @@ import {
   selectGear,
   pickupTime,
   barLoadDecay,
-  driveWave,
+  loadedWave,
   brakePosture,
   ridingStance,
   stopStance,
@@ -2521,14 +2521,10 @@ export function race(saved, start = "rolling") {
       // speed so the force wave, transfer dip and crank motion agree.
       if (watts > 1 && r.rpm > 0 && v > 0.15)
         engagement = selectGear(r, g, targetWatts);
-      if (engagement && r.rpm > 0 && v > 1.5) {
+      if (engagement && driven > 0 && v > 1.5) {
         const omega = v / (wheelRadius * engagement.ratio);
-        const sweep = omega * dt;
-        const wave =
-          driveWave(r.phase, sweep, r.stand ?? 0) *
-          (r.drive ?? 1) *
-          Math.min(1, (v - 1.5) / 2);
-        driven = crankPower(watts, omega * (30 / Math.PI), r.stand ?? 0, wave);
+        const wave = loadedWave(r, omega, dt, unloaded) * Math.min(1, (v - 1.5) / 2);
+        driven = crankPower(driven, omega * (30 / Math.PI), r.stand ?? 0, wave);
       }
       // A loaded shift briefly reduces the power reaching the wheel.
       // The rider still did the work. Braking or coasting clears the dip.

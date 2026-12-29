@@ -88,3 +88,38 @@ assert.equal(down.stats.work, top.stats.work);
 assert.equal(push(0, 0).p.v, push(pi / 2, 0).p.v);
 assert.equal(push(0, 400, true).p.v, push(pi / 2, 400, true).p.v);
 console.log("360° work, push timing, symmetry, coasting and braking passed");
+
+// Place the loaded midpoint near a dead centre or a downstroke. The
+// rider starts with stationary pedals and catches the wheel mid-step.
+function exitPush(phase, hz, initial = 0, duration = 0.125) {
+  const sim = race();
+  sim.group.splice(1);
+  Object.assign(sim.p, {
+    s: 14400, v: 7, phase, watts: 0, pedalPower: 0, rpm: 0,
+    coastOmega: initial, drive: 0, frameLoad: 0,
+  });
+  sim.power = 640;
+  for (let i = 0; i < hz * duration; i++) sim.tick(1 / hz);
+  return sim;
+}
+const dead = exitPush(-0.64, 8);
+const loaded = exitPush(pi / 2 - 0.64, 8);
+assert(loaded.stats.pedalling > 0 && loaded.stats.pedalling < 0.05);
+assert(loaded.p.v > dead.p.v);
+assert.equal(loaded.stats.work, dead.stats.work);
+assert.equal(loaded.p.reserve, dead.p.reserve);
+assert.equal(loaded.p.v, exitPush(1.5 * pi - 0.64, 8).p.v);
+
+// Re-engaging during a backwards foot change can leave most of the
+// second 8 Hz step loaded. Compare all starting angles to small steps.
+let worst = 0;
+for (let i = 0; i < 12; i++) {
+  const phase = i * pi / 12;
+  const reference = exitPush(phase, 240, -6, 0.25).p.v;
+  for (const hz of [8, 24, 60, 144]) {
+    const speed = exitPush(phase, hz, -6, 0.25).p.v;
+    worst = Math.max(worst, Math.abs(speed - reference));
+  }
+}
+console.log("First push speed error against 240 Hz (m/s)", worst);
+assert(worst < 0.002);

@@ -20,6 +20,26 @@ export function driveWave(phase, sweep, stand) {
   return -Math.cos(2 * (phase - lag) + sweep) * scale;
 }
 
+const driveRate = 4;
+function spinArc(initial, end, seconds) {
+  return 0.5 * seconds * (initial + end);
+}
+
+// Spin-up moves the pedals before they can push the wheel. Only the
+// arc after contact contributes torque. Use entry wheel speed here,
+// since the resulting force determines the speed at the end of the step.
+export function loadedWave(r, omega, dt, unloaded) {
+  const phase = unloaded
+    ? r.phase + spinArc(r.coastOmega || 0, omega, unloaded)
+    : r.phase;
+  const drive = r.drive ?? (r.rpm === 0 ? 0 : 1);
+  // Sample effort at the midpoint of the loaded arc.
+  const weight = drive < 1
+    ? Math.min(1, drive + 0.5 * driveRate * (dt + unloaded))
+    : 1;
+  return driveWave(phase, omega * (dt - unloaded), r.stand ?? 0) * weight;
+}
+
 // Estimate mean crank torque (power / angular velocity). Cap leverage
 // near a standstill and blend the standing response from 30 to 80 Nm.
 function barEffort(r) {
@@ -96,7 +116,7 @@ export function advanceCranks(
   // Time in the freewheel counts toward the shift interval too.
   if (r.shiftWait > 0) r.shiftWait = Math.max(0, r.shiftWait - dt);
   if (active) {
-    r.drive = Math.min(1, drive + 4 * dt);
+    r.drive = Math.min(1, drive + driveRate * dt);
     const gear = engagement ?? selectGear(r, grade, targetWatts);
     const omega = travelSpeed / (wheelRadius * gear.ratio);
     const delay = pickup ?? (r.rpm === 0 ? pickupTime(r, gear) : 0);
@@ -106,14 +126,14 @@ export function advanceCranks(
       // Integrate the unloaded arc, then follow the wheel for the remainder.
       const free = Math.min(dt, delay);
       const loaded = dt - free;
-      r.frameLoad = Math.min(1, Math.max(0, frame - 4 * free) + 4 * loaded);
+      r.frameLoad = Math.min(1, Math.max(0, frame - driveRate * free) + driveRate * loaded);
       loadedDecay = loaded > 0 ? barLoadDecay(loaded) : 1;
       const initial = r.coastOmega || 0;
       const next = Math.min(omega, initial + pickupAccel * free);
-      r.phase += free * (initial + next) * 0.5 + loaded * omega;
+      r.phase += spinArc(initial, next, free) + loaded * omega;
       r.coastOmega = spinning ? next : 0;
     } else {
-      r.frameLoad = Math.min(1, frame + 4 * dt);
+      r.frameLoad = Math.min(1, frame + driveRate * dt);
       r.phase += dt * omega;
       r.coastOmega = 0;
     }
@@ -126,8 +146,8 @@ export function advanceCranks(
   // Unloaded foot motion never contributes to powered cadence or work.
   const omega = r.rpm ? r.rpm * (tau / 60) : r.coastOmega || 0;
   r.rpm = 0;
-  r.drive = Math.max(0, drive - 4 * dt);
-  r.frameLoad = Math.max(0, frame - 4 * dt);
+  r.drive = Math.max(0, drive - driveRate * dt);
+  r.frameLoad = Math.max(0, frame - driveRate * dt);
   followEffort(r, decay);
   if (r.v <= 1) {
     r.coastOmega = 0;
