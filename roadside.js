@@ -139,6 +139,9 @@ export function meadowMaterial(map, low = false) {
 // Bake tufts into one indexed strip per road chunk. Each pair of metres
 // gets its own draw range so plants behind the rider cost no vertex work.
 export function understory(start, soft, shade) {
+  // Keep the first 10 cm mown. High mode also needs the maximum
+  // displacement of the vertex shader's gust, ripple and crosswind.
+  const margin = 0.1 + (soft ? 0 : 0.022 + 0.011 + 0.048);
   let seed = start + 47381;
   const rand = () =>
     (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
@@ -209,12 +212,19 @@ export function understory(start, soft, shade) {
       const angle = rand() * 1.88 - 0.94,
         dx = Math.cos(angle) * w * 0.5,
         dz = Math.sin(angle) * w * 0.5;
+      // Reserve the full half-width, plus room for the road to curve
+      // toward either corner between survey rows. The 0.35 allowance
+      // per metre of reach is tuned against the stage's asphalt mesh.
+      const setback = outer
+        ? out
+        : Math.max(out, dx + margin + 0.35 * (Math.abs(along) + Math.abs(dz)));
+      const x = side * (edge + setback);
       let left, right;
       if (outer) {
-        pt.set(side * (edge + out) - dx, 0, along - dz).applyMatrix4(frame);
+        pt.set(x - dx, 0, along - dz).applyMatrix4(frame);
         if (far && !clearance(pt.x, pt.z, w)) continue;
         left = terrain(pt.x, pt.z);
-        pt.set(side * (edge + out) + dx, 0, along + dz).applyMatrix4(frame);
+        pt.set(x + dx, 0, along + dz).applyMatrix4(frame);
         right = terrain(pt.x, pt.z);
         if (left == null || right == null || Math.abs(left - right) > h * 0.85)
           continue;
@@ -226,7 +236,6 @@ export function understory(start, soft, shade) {
         (cover >= 2 ? 0.9 : 1.14) *
         (tuft === 1 ? 0.53 : tuft === 4 ? 0.38 : tuft === 5 ? 0.76 : 1);
       // Sample once at each end of the patch, in road coordinates.
-      const x = side * (edge + out);
       const shadowL = shade && !outer ? shade(s - along + dz, x - dx) : 0;
       const shadowR = shade && !outer ? shade(s - along - dz, x + dx) : 0;
       const base = vertices.length / 3;
@@ -235,7 +244,7 @@ export function understory(start, soft, shade) {
         const sign = k % 2 ? 1 : -1,
           up = k >= 2 ? 1 : 0;
         pt.set(
-          side * (edge + out) + sign * dx,
+          x + sign * dx,
           y + up * h,
           along + sign * dz,
         ).applyMatrix4(frame);
