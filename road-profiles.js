@@ -3,6 +3,10 @@
 export const tracks = 6,
   spacing = 2.68 / tracks;
 
+export function windSpeed(height) {
+  return 5 * (0.55 + 0.45 * Math.max(0, Math.min(1, (height - 600) / 1300)));
+}
+
 function brakeApproach(profile, allowance, distances) {
   for (let i = profile.length - 2; i >= 0; i--)
     profile[i] = Math.min(
@@ -91,8 +95,7 @@ export function roadProfiles({
     bends[i] = turn / distance;
 
     // Project the world wind onto the same heading used for curvature.
-    const speed =
-      5 * (0.55 + 0.45 * Math.max(0, Math.min(1, (here.height - 600) / 1300)));
+    const speed = windSpeed(here.height);
     windHead[i] = Math.sin(here.yaw) * speed;
     windSide[i] = Math.cos(here.yaw) * speed;
 

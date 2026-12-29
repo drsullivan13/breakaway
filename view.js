@@ -1,3 +1,4 @@
+import { precipitation } from "./precipitation.js";
 import { groundCover } from "./ground-cover.js";
 import { bendSigns, chevrons } from "./bend-signs.js";
 import { markingProfile, markingAt, pavementVertex, scanOrigin } from "./road-markings.js";
@@ -2126,6 +2127,7 @@ export async function create(mode = "auto", initial = 0, progress) {
   bikes.roadSections = chunks;
   bikes.surface = surfaceContact();
   bikes.spray = spray(scene);
+  const falling = precipitation(scene, soft);
   const ahead = roadAhead(segment, release);
   const blades = closeGrass(soft);
   scene.add(blades.mesh);
@@ -2511,6 +2513,7 @@ export async function create(mode = "auto", initial = 0, progress) {
     arms.mesh.updateMatrixWorld();
     const next = adaptive && budget.sample(dt);
     if (next) renderer.setDrawingBufferSize(innerWidth, innerHeight, next);
+    falling(race, cam, renderer.domElement.height, poses[playerSlot + 1], reduced.matches);
     renderer.render(scene, cam);
     finishFrame(speed, trackSide ? cam : null, sin, cos, slope);
     // Use the final banked camera so the pursuit marker follows the same
