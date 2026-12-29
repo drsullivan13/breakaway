@@ -3,7 +3,7 @@ import { groundCover } from "./ground-cover.js";
 import { bendSigns, chevrons } from "./bend-signs.js";
 import { markingAt, pavementVertex, scanOrigin } from "./road-markings.js";
 import { carbonTyre, raceTyre } from "./bike-fit.js";
-import { delineatorAt, edgeShift, urban } from "./road-layout.js";
+import { delineatorAt, edgeShift, pavementCentre, pavementShift, urban } from "./road-layout.js";
 import { cutMountains } from "./mountain-cut.js";
 import { cameraOffset } from "./camera-road.js";
 import { armKit } from "./render/riders/arm-kit.js";
@@ -139,7 +139,6 @@ import {
 import * as T from "three";
 import {
   at,
-  roadXZ,
   courseMetres,
   markings,
   roundabout,
@@ -857,6 +856,10 @@ asphalt.onBeforeCompile = (shader) => {
     shader.fragmentShader.replace(
       "#include <normal_fragment_maps>",
       pavementNormal,
+    ).replace(
+      "#include <lights_phong_fragment>",
+      `#include <lights_phong_fragment>
+      material.specularShininess*=mix(.74,1.64,max(burnish,waterFilm));`,
     );
   shader.fragmentShader = shader.fragmentShader.replace(
     "#include <map_fragment>",
@@ -1537,8 +1540,8 @@ function* segment(n) {
           : 0;
         tmp.set(x, y, 0).applyMatrix4(base.matrix);
         // Carry the asphalt shift through the lip and fade it out
-        // before the outer bank. The centre vertex stays on the survey.
-        const shift = side ? vergeShift : edgeShift.get(Math.sign(x) * s);
+        // before the outer bank.
+        const shift = side ? vergeShift : pavementShift(s, Math.sign(x));
         if (shift) {
           const weight = side ? Math.max(0, 1 - offset * 0.5) : 1;
           tmp.x += weight * shift.x;
@@ -1998,8 +2001,8 @@ export async function create(mode = "auto", initial = 0, progress) {
   const viewVolume = new T.Frustum();
   landscape.renderOrder = 0;
   scene.add(landscape);
-  scene.add(new T.HemisphereLight(0xcbdfff, 0xffdbba, 1.49), bikes);
-  const sun = new T.DirectionalLight(0xffe3bd, 3.52);
+  scene.add(new T.HemisphereLight(0xc5deff, 0xffd5b0, 1.58), bikes);
+  const sun = new T.DirectionalLight(0xffe8c9, 3.74);
   sun.position.set(...sunVector);
   scene.add(sun);
 
@@ -2019,7 +2022,8 @@ export async function create(mode = "auto", initial = 0, progress) {
       far: 75,
     });
     sun.shadow.camera.updateProjectionMatrix();
-    sun.shadow.normalBias = 0.028;
+    sun.shadow.radius = 1.35;
+    sun.shadow.normalBias = 0.021;
     sun.shadow.bias = -0.00028;
     scene.add(sun.target);
   }
@@ -2235,7 +2239,7 @@ export async function create(mode = "auto", initial = 0, progress) {
       ((rear ? checkSide : 0) - checkTurn) * (1 - Math.exp(-dt * 11));
     shadeWindow.update(n);
     bikes.lighting?.update(s, race.weather);
-    const { x: roadX, z: roadZ } = roadXZ(s, centre);
+    const { x: roadX, z: roadZ } = pavementCentre(s, centre);
     const slope = roadSlope(s);
     ground(roadX, roadZ);
     // The regional survey and street panorama already cover the grid.
@@ -2417,7 +2421,8 @@ export async function create(mode = "auto", initial = 0, progress) {
     bikes.closeArms.fill(0);
     if (exchange) {
       const helper = exchange.helper;
-      sampleRoadPose(poses, helper.id * 4, helper.s, helper.x);
+      pavementCentre(helper.s, centre);
+      sampleRoadPose(poses, helper.id * 4, helper.s, helper.x, centre.x, centre.z);
       visibleRiders.push(helper);
       traffic.measure(helper);
       projected.bike[helper.id] = 0;
@@ -2450,7 +2455,7 @@ export async function create(mode = "auto", initial = 0, progress) {
           base.position.toArray(poses, slot);
           poses[slot + 3] = base.rotation.y;
         } else if (r !== p) {
-          const { x: rx, z: rz } = roadXZ(r.s, centre);
+          const { x: rx, z: rz } = pavementCentre(r.s, centre);
           if (!trackSide || gap > 12) {
             const dx = rx + r.x * cos - px,
               dz = rz - r.x * sin - pz;
@@ -2519,8 +2524,8 @@ export async function create(mode = "auto", initial = 0, progress) {
     arms.finish();
     if (weather !== previousWeather) {
       previousWeather = climate.value = weather;
-      sun.color.set(weather ? 0xe8f5ff : 0xffe3bd);
-      sun.intensity = [3.52, 1.48, 1.96][weather];
+      sun.color.set(weather ? 0xe8f5ff : 0xffe8c9);
+      sun.intensity = [3.74, 1.48, 1.96][weather];
       scene.fog.density = fogDensity[weather];
       scene.fog.color.set(weather ? mistColor : 0xf0e6d7);
       asphalt.specular.set(weather ? 0x989da0 : 0x34302e);

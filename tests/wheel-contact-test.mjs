@@ -7,7 +7,7 @@ const prev = global.fetch;
 global.fetch = fetchAsset;
 const { at, courseMetres, roadDistance, roadSlope, direction, shoulder } = await import("../race.js");
 global.fetch = prev;
-const { edgeShift } = await import("../road-layout.js");
+const { pavementShift, pavementCentre } = await import("../road-layout.js");
 const chunks = new Map();
 for (let n = 0; n <= 406; n++) {
   const begin = n * 160 || -32,
@@ -20,7 +20,7 @@ for (let n = 0; n <= 406; n++) {
       slope = roadSlope(s);
     for (const column of roadStrip) {
       const sign = Math.sign(column);
-      const shift = edgeShift.get(sign * s);
+      const shift = pavementShift(s, sign);
       const x = sign * shoulder(s),
         dist = extra / Math.hypot(1, slope);
       pavementVertex(uv, place, x, shoulder(s), courseMetres(s) / 5, s, 0, origin);
@@ -43,8 +43,12 @@ for (let n = 0; n <= 406; n++) {
 let lateral = 0, longitudinal = 0;
 const contact = {};
 for (let s = 0; s < 65000; s += 2) {
-  const x = (at(s, 0) + at(s + 2, 0)) / 2;
-  const z = (at(s, 1) + at(s + 2, 1)) / 2;
+  const a = pavementCentre(s, {}), b = pavementCentre(s + 2, {});
+  const x = (a.x + b.x) / 2, z = (a.z + b.z) / 2;
+  if (pavementShift(s, 0) || pavementShift(s + 2, 0)) {
+    const middle = pavementCentre(s + 1, {});
+    assert(Math.hypot(middle.x - x, middle.z - z) < 1e-8);
+  }
   const metres = (roadDistance(s) + roadDistance(s + 2)) / 2;
   assert(Number.isFinite(chunks.get(Math.floor(s / 160)).roadY(s, x, z, contact)));
   assert(Math.abs(contact.station - (s + 1)) < 0.005);
@@ -102,12 +106,13 @@ const fit = process.argv.includes("--baseline")
 for (let i = 0; i <= 65000; i++) {
   const s = i === 65000 ? i : i + [0, 0.27, 0.54, 0.89][i % 4],
     d = direction(s);
+  const centre = pavementCentre(s, {});
   for (const side of [-1, 0, 1]) {
     const x = side * Math.min(2.68, shoulder(s) - 0.61);
     bike.position.set(
-      at(s, 0) + x * Math.cos(d),
+      centre.x + x * Math.cos(d),
       at(s),
-      at(s, 1) - x * Math.sin(d),
+      centre.z - x * Math.sin(d),
     );
     bike.rotation.set(
       Math.atan(roadSlope(s)),
@@ -163,7 +168,8 @@ if (fit) {
       const d = direction(s), row = 2 * Math.floor(s / 2), n = Math.floor(s / 160);
       for (const side of [-1, 1]) {
         const lane = side * (shoulder(s) - 0.82);
-        bike.position.set(at(s, 0) + lane * Math.cos(d), at(s), at(s, 1) - lane * Math.sin(d));
+        const centre = pavementCentre(s, {});
+        bike.position.set(centre.x + lane * Math.cos(d), at(s), centre.z - lane * Math.sin(d));
         bike.rotation.set(Math.atan(roadSlope(s)), d + 0.09 * turn, 0, "YXZ");
         fit(bike, s, chunks, hits);
         bike.updateMatrix();

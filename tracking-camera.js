@@ -1,3 +1,4 @@
+import { pavementCentre } from "./road-layout.js";
 import { bikeHeading } from "./handling.js";
 import { riderWindow } from "./field-order.js";
 import { at, courseMetres, direction, shoulder, clamp, angle, rollBend, stationAfter } from "./race.js";
@@ -215,17 +216,19 @@ export function trackingCamera() {
     const bound = shoulder(tail) - 0.61;
     const x = clamp(p.x + offset, -bound, bound);
     const extra = tail ? 0 : Math.max(0, back - courseMetres(s));
+    pavementCentre(tail, cam.position);
     cam.position.set(
-      at(tail, 0) + x * Math.cos(d) + extra * Math.sin(d),
+      cam.position.x + x * Math.cos(d) + extra * Math.sin(d),
       at(tail) + 1.23 + 1.64 * retreat,
-      at(tail, 1) - x * Math.sin(d) + extra * Math.cos(d),
+      cam.position.z - x * Math.sin(d) + extra * Math.cos(d),
     );
     const yaw = direction(s),
       lead = 0.32 * (1 - narrow) * (1 - retreat);
+    pavementCentre(s, aim);
     aim.set(
-      at(s, 0) + p.x * Math.cos(yaw) - lead * Math.sin(yaw),
+      aim.x + p.x * Math.cos(yaw) - lead * Math.sin(yaw),
       at(s) + 0.91 + 0.31 * retreat,
-      at(s, 1) - p.x * Math.sin(yaw) - lead * Math.cos(yaw),
+      aim.z - p.x * Math.sin(yaw) - lead * Math.cos(yaw),
     );
     // A tight inside arc can be much shorter than its road distance.
     // Rise over the bend when there is too little space behind the bike.

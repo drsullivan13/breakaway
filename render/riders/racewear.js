@@ -187,9 +187,17 @@ export function fabricFinish(material, climate) {
       float edge = 1.-facing;
       float rain = step(.5,fabricWeather);
       float nap = edge*edge*(.78+.22*edge);
-      vec3 fuzz = mix(vec3(.92,.96,1.),diffuseColor.rgb,.47);
-      outgoingLight *= (1.07-.17*rain);
-      outgoingLight += fuzz*nap*(.10+.055*rain);
+      // Keep the printed ink in the diffuse term. Skylight opens up the
+      // shoulders even when the rider is turned away from the key light.
+      vec3 fabricN=transformDirectionByInverseViewMatrix(normal,viewMatrix);
+      float skyView=clamp(.48+.52*fabricN.y,0.,1.);
+      vec3 fill=mix(vec3(.35,.27,.24),vec3(.93,1.,1.),skyView);
+      outgoingLight=outgoingLight*(1.13-.14*rain)
+        +diffuseColor.rgb*fill*(.29+.035*rain);
+      // Grazing light glances off the knit. The hem underneath the
+      // pockets faces the ground and gets very little of this sheen.
+      vec3 fuzz=mix(vec3(.81,.91,1.),diffuseColor.rgb,.52);
+      outgoingLight+=fuzz*nap*skyView*(.21+.085*rain);
       #include <opaque_fragment>
       `,
       );
@@ -233,11 +241,15 @@ export function limbFinish(mesh, climate) {
         float edge=1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.);
         float rim=edge*edge;
         float sky=.5+.5*worldN.y;
-        float wrap=1.-abs(dot(worldN,vec3(-.69,.52,.49)));
+        float sunFacing=dot(worldN,vec3(-.69,.52,.49));
+        float wrap=1.-abs(sunFacing);
         // Warm reflected light at the transition to shadow and cooler
         // reflected skylight over curved, upward-facing skin.
-        vec3 skin=outgoingLight*(.70+.39*sky);
-        skin+=diffuseColor.rgb*vec3(.15,.067,.043)*wrap*wrap*(1.-.6*wetSkin);
+        vec3 skin=outgoingLight*(.68+.48*sky);
+        // A shallow backlit edge transmits more warm light than the
+        // centre of a limb. Keep it weak under an overcast sky.
+        float thin=rim*max(0.,-sunFacing);
+        skin+=diffuseColor.rgb*vec3(.2,.073,.038)*(wrap*wrap+1.9*thin)*(1.-.72*wetSkin);
         skin+=vec3(.13,.15,.19)*rim*(.22+.78*sky)*(.57+.43*wetSkin);
         outgoingLight=mix(outgoingLight+vec3(.046,.054,.071)*rim*sky,skin,bare);
         #include <opaque_fragment>

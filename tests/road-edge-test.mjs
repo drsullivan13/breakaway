@@ -4,7 +4,7 @@ import { fetchAsset } from "./assets.mjs";
 
 global.fetch = fetchAsset;
 const { at, direction, shoulder, roundabout, length } = await import("../race.js");
-const { edgeShift: shifts } = await import("../road-layout.js");
+const { edgeShift: shifts, pavementCentre } = await import("../road-layout.js");
 
 // Check the same diagonal and Float32 positions as the asphalt mesh.
 function area(a, b, c) {
@@ -17,7 +17,8 @@ for (const side of [-1, 1]) {
   for (let s = 0; s <= length; s += 2) {
     const d = direction(s), w = side * shoulder(s);
     const x = at(s, 0), z = at(s, 1);
-    const centre = { x: Math.fround(x), z: Math.fround(z) };
+    const row = pavementCentre(s, {});
+    const centre = { x: Math.fround(row.x), z: Math.fround(row.z) };
     const original = { x: x + w * Math.cos(d), z: z - w * Math.sin(d) };
     const shift = shifts.get(side * s);
     const edge = {
@@ -66,3 +67,23 @@ assert(peak * degrees < 51);
 console.log({ oldTurn: oldTurn * degrees, newTurn: newTurn * degrees, reversals });
 assert.equal(reversals, 0);
 assert(newTurn < oldTurn * 0.6);
+
+// The centre stripe used to jump through a much tighter turn than the
+// kerbs. Compare headings at the very same two-metre rows on the descent.
+function peakChange(point) {
+  let previous, heading, peak = 0;
+  for (let s = 16722; s <= 16770; s += 2) {
+    const p = point(s);
+    if (previous) {
+      const yaw = Math.atan2(p.z - previous.z, p.x - previous.x);
+      if (heading != null) peak = Math.max(peak, Math.acos(Math.cos(yaw - heading)));
+      heading = yaw;
+    }
+    previous = p;
+  }
+  return peak * degrees;
+}
+const raw = peakChange(s => ({ x: at(s, 0), z: at(s, 1) }));
+const street = peakChange(s => pavementCentre(s, {}));
+console.log({ raw, street });
+assert(street < raw * 0.6);

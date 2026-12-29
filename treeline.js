@@ -169,13 +169,22 @@ export function crownMaterial(map, low) {
         `
       #include <color_vertex>
       vec3 radial = mat3(instanceMatrix)*vec3(position.x,.06,position.z);
-      float sunlight = smoothstep(-.6,.93,dot(normalize(radial),normalize(vec3(-20.,15.,14.))));
+      vec3 sunDir = normalize(vec3(-20.,15.,14.));
+      float sunlight = smoothstep(-.6,.93,dot(normalize(radial),sunDir));
       float sky = smoothstep(.05,.95,position.y);
       float direct = sunlight * (weather > .5 ? .42 : 1.);
       vColor.rgb *= vec3(.32,.38,.48) + vec3(.23,.23,.26)*sky
                       + vec3(1.26,1.11,.85)*direct;
-      if (weather < 1.5 && (uv.x < .5 || uv.y > .5))
-        vColor.rgb *= vec3(1.09 + sunlight*.27,1.,.84);
+      if (weather < 1.5 && (uv.x < .5 || uv.y > .5)) {
+        // Let light through the thin outer leaves when looking toward
+        // the sun. The branch bases and bark stay cool and occluded.
+        vec3 ray = (instanceMatrix * vec4(position,1.)).xyz-cameraPosition;
+        float through = smoothstep(.12,.94,dot(normalize(ray),sunDir));
+        float thin = fract(uv.y*2.);
+        float glow = through*thin*(.35+.65*sky)*(weather>.5?.14:1.);
+        vColor.rgb *= vec3(1.+sunlight*.32,1.,.89)
+                    + vec3(1.18,.87,.23)*glow;
+      }
     `,
       );
     // Vary each crown's spread and lean without moving the trunk base.

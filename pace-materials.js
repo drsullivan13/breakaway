@@ -47,7 +47,7 @@ export function ribbon(map, road, stone = null, shade = null) {
       float light=max(0.,dot(n,normalize(vec3(-.6,.86,.58))));
       vec3 diffuse=vec3(.31,.38,.46)+light*vec3(1.10,.85,.61);
       #ifdef ASPHALT
-        tint=diffuse*vec3(.45,.43,.41);
+        tint=diffuse*vec3(.56,.57,.59);
       #else
         diffuse*=color;
         #ifdef GRASS

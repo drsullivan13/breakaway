@@ -7,6 +7,7 @@ global.fetch = fetchAsset;
 const { at, courseMetres, direction, shoulder, stationAfter } = await import("../race.js");
 const { trackingCamera, cameraTraffic, chaseClearance, chaseRearLimit } =
   await import("../tracking-camera.js");
+const { pavementCentre } = await import("../road-layout.js");
 function trackingRig() {
   const nearby = cameraTraffic(), track = trackingCamera();
   return (cam, race, dt) => track(cam, race, dt, nearby(race, race.group, false, false));
@@ -27,6 +28,7 @@ for (const aspect of [390 / 844, 1, 16 / 9]) {
       const side = track(cam, r, 0.12);
       assert(side === 1 || side === -1);
       cam.updateMatrixWorld();
+      const centre = pavementCentre(s, {});
       const d = direction(s),
         sn = Math.sin(d),
         cs = Math.cos(d);
@@ -38,9 +40,9 @@ for (const aspect of [390 / 844, 1, 16 / 9]) {
         [0, -0.47],
       ]) {
         v.set(
-          at(s, 0) + p.x * cs + z * sn,
+          centre.x + p.x * cs + z * sn,
           at(s) + y,
-          at(s, 1) - p.x * sn + z * cs,
+          centre.z - p.x * sn + z * cs,
         ).project(cam);
         assert(Number.isFinite(v.x) && v.z > 0 && v.z < 1);
         if (Math.abs(v.x) > maximum) {
@@ -55,7 +57,7 @@ for (const aspect of [390 / 844, 1, 16 / 9]) {
             y,
             z,
             cam: cam.position.toArray(),
-            rider: [at(s, 0) + p.x * cs, at(s), at(s, 1) - p.x * sn],
+            rider: [centre.x + p.x * cs, at(s), centre.z - p.x * sn],
           };
         }
       }

@@ -53,13 +53,18 @@ vec3 mountainAir(vec3 colour, vec2 m, float h, float depth, float storm){
   vec2 q=m+(3450.-h)*vec2(-20.,-14.)/15.-vec2(5.,1.5)*cloudTime;
   float cover=texture2D(cloudMap,mat2(.8,.6,-.6,.8)*q/3760.).r;
   float shade=smoothstep(.43,.66,cover)*smoothstep(58.,265.,depth);
-  colour*=mix(vec3(1.),vec3(.42,.52,.70),shade);
+  // Keep cloud shadows cool, with warm exposed pasture between them.
+  colour*=mix(vec3(1.055,1.015,.95),vec3(.37,.49,.68),shade);
   float path=max(0.,depth-45.);
   // Aerosols concentrate on the valley floor. Average the elevations
   // along the sight line so the effect follows the rider uphill.
   float clearAir=smoothstep(900.,2090.,.5*(cameraPosition.y+h));
-  float mist=mix(.235,.092,clearAir)*path/(path+1150.);
-  return mix(colour,vec3(.32,.46,.65),mist);
+  // A blue layer collects below the peaks. Keep the roadside bank
+  // crisp and let the distant fog shader take over at the horizon.
+  float valley=1.-smoothstep(80.,650.,h-cameraPosition.y);
+  float mist=mix(.32,.14,clearAir)*path/(path+1350.);
+  mist+=.18*valley*smoothstep(180.,2400.,path);
+  return mix(colour,vec3(.235,.405,.665),mist);
 }
 // Forest crowns retain roughly their physical size. Mix a rotated second
 // stand with the first to avoid visible rows from the plantation survey.

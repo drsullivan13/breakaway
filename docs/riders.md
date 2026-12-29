@@ -10,7 +10,7 @@ Nearby riders use seven sculpted helmet ribs with recessed channels, straps and 
 
 Run `node tests/projection-test.mjs` for portrait and landscape selection, camera reversals, model limits, paint masks and a supply handoff. With the game served on port 3000, run `node tests/projection-view.mjs` to capture the same staged group from four camera positions in both modes. An optional path to a previous engine.js creates comparison captures.
 
-All 22 fictional team kits share a knit texture with printed seams, shaded folds, rear pockets and fictional sponsor marks. The distant pack uses these details directly from the team atlas. Nearby riders add angle-dependent cloth highlights and separate lighting for exposed arms and lower legs. Rain and snow change the sheen of cloth and skin.
+All 22 fictional team kits share a knit texture with printed seams, shaded folds, rear pockets and fictional sponsor marks. The distant pack uses these details directly from the team atlas. On nearby riders, the shoulders catch skylight while the hem stays shaded. Backlit arms and legs have a warmer edge. Rain and snow change the sheen of cloth and skin.
 
 Run `node tests/racewear-test.mjs` to check sleeve rotation and material selection. With the local server running, `node tests/racewear-view.mjs` compares dry and wet materials and renders all 22 kits together for inspection.
 

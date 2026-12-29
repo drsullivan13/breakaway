@@ -5,7 +5,7 @@ import { roadStrip, vergeHeight } from "../verge-height.js";
 global.fetch = fetchAsset;
 const { understory } = await import("../roadside.js");
 const { sampleRoadPose, alignRoadPose } = await import("../road-pose.js");
-const { edgeShift, urban } = await import("../road-layout.js");
+const { edgeShift, pavementShift, urban } = await import("../road-layout.js");
 const { spectatorZone } = await import("../summit.js");
 const { roundabout, shoulder, section, verge, length } = await import("../race.js");
 
@@ -26,7 +26,7 @@ for (const low of [true, false]) {
       for (const lane of roadStrip) {
         const side = Math.sign(lane);
         point.set(side * shoulder(s), 0, 0).applyMatrix4(base.matrix);
-        const shift = side ? edgeShift.get(side * s) : null;
+        const shift = pavementShift(s, side);
         pos.push(point.x + (shift?.x ?? 0), point.y, point.z + (shift?.z ?? 0));
       }
       if (s < start || s >= start + 160 || s >= length) continue;

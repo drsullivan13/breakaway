@@ -38,19 +38,24 @@ export function surfaces(
   vec3 sky=texture2D(environmentSky,st+vec2(.012,.05)*(ripple-.17)*(1.-.8*pool),mix(3.5,1.2,pool)).rgb;
   sky=mix(sky,vec3(.88,.94,1.)*dot(sky,vec3(.21,.72,.07)),.49);
   float fresnel=pow(1.-clamp(dot(normal,V),0.,1.),3.);
-  float film=(.21+.79*pool)*(.14+.75*fresnel);
-  outgoingLight=mix(outgoingLight*.55,sky*sky*.53,film);
+  // At grazing angles even a thin film catches skylight. Broken
+  // aggregate diffuses the reflection outside the smooth wheel paths.
+  float sheen=max(pool,.47*burnish);
+  float film=(.22+.78*sheen)*(.17+.78*fresnel);
+  outgoingLight=mix(outgoingLight*.49,sky*sky*.62,film);
     if(weather<1.5){
      vec2 screen=.5+.5*reflectionClip.xy/reflectionClip.w;
-     screen+=vec2(grit,ripple-.09)*vec2(.013,.046)*(1.-.72*pool);
+     screen+=vec2(grit,ripple-.09)*vec2(.012,.04)*(1.-.83*sheen);
      vec4 image=texture2D(wetRiders,screen);
-     float amount=(.22+.58*pool)*(.63+.37*fresnel);
+     float amount=(.25+.57*sheen)*(.69+.31*fresnel);
      outgoingLight=outgoingLight*(1.-image.a*amount)+image.rgb*amount;
     }
   if(weather>1.5){
    float lane=roadLateral();
-   float tracks=smoothstep(.12,.59,abs(abs(lane)-1.41)+ripple*.61);
-   float snow=clamp(.22+.58*tracks+.23*smoothstep(2.,3.,abs(lane))+.4*(grain-.12),0.,1.);
+   // Slush breaks up on the shoulders of the compressed tracks.
+   float drift=.29*(wear.g-.5)+.28*grainContrast;
+   float tracks=smoothstep(.08,.6,abs(abs(lane)-1.41+drift)+ripple*.56+grit*.14);
+   float snow=clamp(.18+.59*tracks+.23*smoothstep(2.,3.,abs(lane))+drift,0.,1.);
    ${
      trails
        ? `
@@ -62,7 +67,7 @@ export function surfaces(
    `
        : ""
    }
-   outgoingLight=mix(outgoingLight,vec3(.76,.84,.95)*(.61+ripple+grain*.47),snow);
+   outgoingLight=mix(outgoingLight,vec3(.73,.83,.96)*(.65+.55*ripple+grain*.33),snow);
   }
  }`,
     "#include <envmap_fragment>",
@@ -116,7 +121,7 @@ export function contact() {
     transparent: true,
     depthWrite: false,
     color: 0x0b1119,
-    opacity: 0.65,
+    opacity: 0.71,
   });
 }
 // Ballistic spray emitted from the tyre contact patch, in metres and seconds.
@@ -139,12 +144,15 @@ export function spray(scene) {
     shader.vertexShader = "attribute float sprayStrength; varying float mist;\n" +
       shader.vertexShader.replace("gl_PointSize = size;", `
         mist = sprayStrength;
-        gl_PointSize = size * (.6 + .4 * mist);`);
+        // Fine mist spreads as it dissipates, with a bright wet core.
+        gl_PointSize = size * (1.42 - .56 * mist);`);
     shader.fragmentShader = "varying float mist;\n" +
       shader.fragmentShader.replace(
         "#include <opaque_fragment>",
         `
- diffuseColor.a*=mist*(1.-smoothstep(.05,.25,dot(gl_PointCoord-.5,gl_PointCoord-.5)));
+ vec2 d=gl_PointCoord-.5;
+ float radius2=dot(d,d);
+ diffuseColor.a*=mist*(.76*(1.-smoothstep(.0,.075,radius2))+.24*(1.-smoothstep(.012,.25,radius2)));
  #include <opaque_fragment>`,
       );
   };
@@ -165,8 +173,8 @@ export function spray(scene) {
     weather = race.weather;
     if (!weather) return;
     const snow = weather === 2;
-    mat.size = snow ? 0.038 : 0.021;
-    mat.opacity = snow ? 0.72 : 0.44;
+    mat.size = snow ? 0.038 : 0.036;
+    mat.opacity = snow ? 0.8 : 0.64;
     phase = race.time * 3;
     station = race.p.s;
     sense = race.rear ? -1 : 1;
@@ -193,8 +201,8 @@ export function spray(scene) {
       phase >= trail.phase && phase - trail.phase < 1 && Math.abs(q.s - trail.station) < 14;
     const data = trail.data;
     const speed = Math.min(q.v, 18);
-    const width = Math.min(1.95, speed * 0.19);
-    const ejection = Math.min(1, speed / 10);
+    const width = Math.min(2.65, speed * (weather === 2 ? .28 : .32));
+    const ejection = Math.min(1, speed / 9);
     const seed = q.id * 29;
     for (let k = 0; k < n; k++) {
       const i = (k * 7 + seed) % 1020;
@@ -205,9 +213,12 @@ export function spray(scene) {
       if (!continuing || k >= trail.count || data[j] !== cycle) {
         // Backtrack to the release point between draws. Each droplet
         // retains part of the wheel's forward speed in world space.
-        const forward = q.v - speed * (0.08 + 0.38 * random[i + 1]);
+        // Water pushed off the tread fans out low to the road. The
+        // narrow plume caught by the wheel rises higher behind the tyre.
+        const fan = Math.abs(2 * random[i + 2] - 1);
+        const forward = q.v - speed * (0.16 + 0.46 * random[i + 1]);
         const spread = width * (random[i + 2] - 0.5);
-        const lift = ejection * (1.7 + random[i + 3] * 1.9);
+        const lift = ejection * (1.65 + random[i + 3] * (2.4 - 1.6 * fan));
         const travel = age * q.v;
         data[j] = cycle;
         data[j + 1] = x + travel * m[8];
@@ -296,7 +307,6 @@ export function lens(renderer, soft) {
   let frame;
   const uniforms = {
     frame: { value: null },
-    texel: { value: new T.Vector2() },
     speed: { value: 0 },
     flow: { value: new T.Vector3() },
     weather: climate,
@@ -307,13 +317,12 @@ export function lens(renderer, soft) {
     depthWrite: false,
     vertexShader:
       "varying vec2 st;void main(){st=uv;gl_Position=vec4(position.xy,0.,1.);}",
-    fragmentShader: `varying vec2 st;uniform sampler2D frame;uniform vec2 texel;uniform float speed,weather;uniform vec3 flow;
+    fragmentShader: `varying vec2 st;uniform sampler2D frame;uniform float speed,weather;uniform vec3 flow;
  // Reject samples landing on a rider, including partially covered edges.
  vec3 scenery(vec2 uv,vec3 fallback){
   vec4 tap=texture2D(frame,uv);
   return mix(fallback,tap.rgb,smoothstep(.75,.8,tap.a));
  }
- vec3 glare(vec2 uv){vec3 v=texture2D(frame,uv).rgb;return max(v-.77,0.);}
  void main(){
  vec2 r=st-vec2(.5,.54);
  vec4 centre=texture2D(frame,st);
@@ -325,11 +334,14 @@ export function lens(renderer, soft) {
   c=(c*2.+scenery(st+offset,c)+scenery(st-offset,c)
      +scenery(st+offset*2.,c)+scenery(st-offset*2.,c))/6.;
  }
- vec2 d=texel*3.;
- c+=.16*(glare(st+d)+glare(st-d)+glare(st+vec2(-d.x,d.y))+glare(st+vec2(d.x,-d.y)));
- c=(c-.43)*1.057+.43;
- c+=vec3(-.007,.007,.021)*(1.-c)+vec3(.024,.003,-.024)*c*float(weather<.5);
- c*=1.-.22*dot(r,r);
+ // Grade the resolved colour once. Anchor black and white so bright
+ // helmet vents and the number panels retain their edge contrast.
+ float luma=dot(c,vec3(.213,.715,.072));
+ float day=1.-step(.5,weather);
+ c=mix(vec3(luma),c,1.065);
+ c+=c*(1.-c)*(.46*(luma-.36)+vec3(-.04,.014,.105)*(1.-luma)
+     +day*vec3(.125,.035,-.15)*luma);
+ c*=1.-.15*dot(r,r);
  gl_FragColor=vec4(c,1.);
  }`,
   });
@@ -344,7 +356,6 @@ export function lens(renderer, soft) {
       frame?.dispose();
       frame = uniforms.frame.value = new T.FramebufferTexture(w, h);
       frame.magFilter = frame.minFilter = T.LinearFilter;
-      uniforms.texel.value.set(1 / w, 1 / h);
     }
     uniforms.speed.value = reduced.matches ? 0 : speed;
     renderer.copyFramebufferToTexture(frame);

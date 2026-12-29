@@ -28,13 +28,15 @@ export async function loadPavement() {
 // Reconstruct a surface gradient from the same filtered stone samples
 // used for colour. No tangent attribute or per-light texture fetches.
 export const pavementNormal = `
-  float reliefHeight=(.007*grit+.004*(scan.r-.08)-.002*repair);
+  // Traffic wears the stone peaks down. Use the same wear field to
+  // narrow the highlight on tracks and suppress relief in sealed tar.
+  float reliefHeight=(.007*grit+.004*(scan.r-.08))*(1.-.57*burnish)-.002*repair;
   vec3 dxRoad=dFdx(-vViewPosition),dyRoad=dFdy(-vViewPosition);
   vec3 across=cross(dyRoad,normal),along=cross(normal,dxRoad);
   float area=dot(dxRoad,across);
   vec3 tilt=(dFdx(reliefHeight)*across+dFdy(reliefHeight)*along)*sign(area)/max(abs(area),.00001);
   normal=normalize(normal-clamp(tilt,vec3(-.13),vec3(.13))*mix(1.,.42-.33*waterFilm,step(.5,weather)));
-  specularStrength*=mix(.36+.58*polish+.32*repair,1.12,waterFilm);
+  specularStrength*=mix(.28+1.1*burnish,1.12,waterFilm);
 `;
 // Both road materials share one scan and the same route-space paint.
 // The scan's V axis can flip with compression. Stripe positions must not.
@@ -50,8 +52,10 @@ export function roadSurface(map, uv, color) {
     // Slowly shift the aggregate and longitudinal cracks across the lane.
     // Tap a second scale for broken stone and flecks in the old paint.
     vec2 pavement=${uv}+aggregateShift;
-    vec3 scan=texture2D(${map},pavement,-.28).rgb;
-    float stone=texture2D(${map},pavement.yx*1.73+.36,-.35).g;
+    // Preserve the larger cracks. Let the fine stone use the full
+    // pixel footprint before taking its gradient for the normal.
+    vec3 scan=texture2D(${map},pavement,-.16).rgb;
+    float stone=texture2D(${map},pavement.yx*1.73+.36).g;
     float grit=clamp((stone-.082)*3.3,-.17,.31);
     // Follow each lane centre while keeping the tyre spacing fixed.
     float track=abs(abs(.5*(x-edgeInset)+wearPlace.z)-.77);
@@ -59,14 +63,18 @@ export function roadSurface(map, uv, color) {
     // Keep the repair pattern independent of compressed texture orientation.
     vec2 wear=texture2D(pavementField,wearPlace.xy).rg;
     float repair=wear.r*wearPlace.w*(1.-circular);
-    float basin=wear.g+.091*polish-.16*repair+.10*grit;
-    float waterFilm=step(.5,weather)*smoothstep(.56,.78,basin);
-    vec3 pavementColor=scan*(1.11+3.1*grainContrast+grit*1.26-.24*polish);
+    // Long bands of compacted aggregate wander with the wheel paths.
+    // Reuse the mip-filtered scan for the grain within each band.
+    float exposed=clamp(.5+2.5*grainContrast+1.8*grit,0.,1.);
+    float burnish=max(polish*(.52+.48*exposed),.84*repair);
+    float basin=wear.g+.13*burnish-.21*repair+.045*grit;
+    float waterFilm=step(.5,weather)*smoothstep(.54,.76,basin);
+    vec3 pavementColor=scan*(1.11+2.65*grainContrast+grit*1.06-.32*polish);
     pavementColor*=mix(vec3(1.),vec3(.42,.47,.53),repair);
     // Exposed aggregate in the wheel tracks and loose fines at the verge.
     float fines=smoothstep(2.92,3.76,3.7-edgeInset+.42*(wear.g-.5)+.32*grit)*(1.-circular);
-    pavementColor*=vec3(.97,.99,1.03)*(1.+.48*(wear.g-.5));
-    pavementColor+=vec3(.011,.013,.016)*polish*(1.-repair);
+    pavementColor*=vec3(.91,.98,1.08)*(1.+.62*(wear.g-.5));
+    pavementColor+=vec3(.013,.017,.022)*burnish*(1.-repair);
     pavementColor=mix(pavementColor,vec3(.19,.166,.135)*(1.+grit),.48*fines);
     // The roundabout apron uses the same rain, snow and shadow passes.
     if(markingStyle<0.)pavementColor*=-markingStyle;
@@ -112,7 +120,7 @@ export function roadSurface(map, uv, color) {
       float shade=1.-smoothstep(.0,.13,edgeInset);
       vec3 concrete=vec3(.26,.245,.22)*(.91+grit+.38*(wear.g-.5)-.42*mortar);
       pavementColor=mix(pavementColor,concrete,kerb*channel);
-      pavementColor*=1.-kerb*(.67*shade+.62*seal);
+      pavementColor*=1.-kerb*(.76*shade+.62*seal);
       waterFilm=max(waterFilm,step(.5,weather)*kerb*channel*(.58+.34*wear.g));
     }
     ${color}=pavementColor;
