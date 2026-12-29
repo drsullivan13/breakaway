@@ -291,3 +291,21 @@ for (const [events, analog, brake] of [[tap, false, 0], [reverse, false, 0], [th
   console.log("Timed steering", { x: reference.x, spread });
   assert(spread < 0.001);
 }
+
+// With the bars released the bike follows a straight chord while the
+// road bends away. Its distance from the centre of a circular bend
+// and the derivative of that distance give an independent reference.
+for (const side of [-1, 1]) {
+  const radius = 18, v = 22, initial = -0.19 * v, dt = 1 / 60;
+  const bike = { v, bank: 0, x: 0, crossSpeed: side * initial };
+  const contact = {};
+  for (let i = 1; i <= 27; i++) {
+    const midRadius = radius + side * (bike.x + 0.5 * dt * bike.crossSpeed);
+    bike.x = steerBike(bike, 0, 0, -5, 5, 1, side / midRadius, 0, 0, dt, contact);
+    const t = i * dt;
+    const distance = Math.sqrt(radius ** 2 + 2 * radius * initial * t + (v * t) ** 2);
+    const across = (initial * radius + t * v * v) / distance;
+    assert(Math.abs(side * bike.x - (distance - radius)) < 0.0002);
+    assert(Math.abs(side * bike.crossSpeed - across) < 0.001);
+  }
+}

@@ -264,5 +264,5 @@ const referenceLine = soloLine(480);
 for (const hz of [24, 48, 60, 72, 120, 144]) {
   const line = soloLine(hz);
   const error = Math.max(...line.map((x, i) => Math.abs(x - referenceLine[i])));
-  assert(error < (hz < 48 ? 0.055 : hz < 120 ? 0.035 : 0.011), hz + " Hz drift " + error);
+  assert(error < (hz < 48 ? 0.026 : hz < 120 ? 0.019 : 0.007), hz + " Hz drift " + error);
 }

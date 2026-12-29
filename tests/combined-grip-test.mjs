@@ -278,3 +278,32 @@ for (const weather of [0, 1, 2]) {
     assert(reference.impulse > 0.08 && drift < 0.001);
   }
 }
+
+// A correction, countersteer and release while slowing on a straight.
+// Sample at eighth-second boundaries to separate integration drift from
+// keyboard event timing. Check both the line and its exit velocity.
+function brakingSwerve(hz, weather) {
+  const sim = race();
+  sim.group.splice(1);
+  Object.assign(sim, { direct: true, power: 0, weather });
+  Object.assign(sim.p, { v: 15, x: 0, s: 14610, watts: 0 });
+  const line = [];
+  for (const steer of [1, 1, -1, -1, -1, 1, 0, 0]) {
+    sim.brake = line.length < 4 ? 1 : 0;
+    sim.steer = steer;
+    for (let i = 0; i < hz / 8; i++) sim.tick(1 / hz);
+    line.push({ x: sim.p.x, across: sim.p.crossSpeed });
+  }
+  return line;
+}
+for (const weather of [0, 1, 2]) {
+  const reference = brakingSwerve(960, weather);
+  assert(reference[1].across > 0 && reference[4].across < 0);
+  for (const hz of [24, 48, 72, 120, 144]) {
+    const line = brakingSwerve(hz, weather);
+    for (const [i, point] of line.entries()) {
+      assert(Math.abs(point.x - reference[i].x) < 0.0001);
+      assert(Math.abs(point.across - reference[i].across) < 0.0004);
+    }
+  }
+}

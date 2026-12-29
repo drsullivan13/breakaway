@@ -1120,7 +1120,7 @@ export function race(saved, start = "rolling") {
   const leverRamp = {};
   const lane = { low: 0, high: 0, limit: 0 };
   // Reuse the scan result. The caller consumes it before the next rider.
-  const contact = { sideLoad: 0, brakeGrip: 1, edgeSpeed: 0, edgeLoss: 0 };
+  const contact = { speedResponse: 0, sideLoad: 0, brakeGrip: 1, edgeSpeed: 0, edgeLoss: 0 };
   const traffic = {
     draft: 0,
     limit: 0,
@@ -2542,6 +2542,15 @@ export function race(saved, start = "rolling") {
         // next steering step resolve that impact. Only a traffic boundary
         // should cancel the movement without a verge contact.
         if (x !== wanted && Math.abs(x) < lateral) r.crossSpeed = 0;
+      }
+      // Apply the midpoint speed to the heading change before any hard
+      // traffic cap. At walking pace steering is itself speed-limited.
+      if (freeSteer && contact.speedResponse && v >= 3.5 && r.v >= 3.5 && r.crossSpeed) {
+        const maxAcross = 0.38 * v;
+        r.crossSpeed = clamp(
+          r.crossSpeed + ((travelSpeed - v) / v) * contact.speedResponse,
+          -maxAcross, maxAcross,
+        );
       }
       // A wheel moving onto our path may be on a wider arc. Compare
       // actual station advances after steering, including both arc lengths.

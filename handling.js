@@ -245,8 +245,10 @@ export function steerBike(r, steer, held, low, high, grip, curve, wind, brake, d
   const meanPressure = split ? ramp.pressure : 0;
   let offset = varying ? ramp.offset : 0;
   const maximum = Math.min(4.5 * grip * grip, speed * 1.3);
+  const speedSquared = speed * speed;
   const max = speed * 0.38;
   let steerLoad = r.steerLoad ?? 0;
+  let speedResponse = 0;
   contact.edgeSpeed = contact.edgeLoss = 0;
   let across = r.crossSpeed;
   let x = r.x;
@@ -269,8 +271,8 @@ export function steerBike(r, steer, held, low, high, grip, curve, wind, brake, d
       offset = ramp.offset;
     }
     const h = Math.min(steeringStep, dt - t, until, split ? ramp.until - t : Infinity);
-    const outward = curve * Math.max(0, speed * speed - across * across);
-    let command = 0;
+    const outward = curve * Math.max(0, speedSquared - across * across);
+    let command = 0, force = 0;
     let weight = 1;
     // Advance pressure through neutral intervals too. A correction
     // can start halfway through a squeeze.
@@ -300,14 +302,26 @@ export function steerBike(r, steer, held, low, high, grip, curve, wind, brake, d
         request = Math.min(request, hold + (9.81 / 1.3) * Math.max(0, space));
       }
       command = direction * Math.max(0, request);
+      // Damping scales with lateral speed, so it cancels when computing
+      // the change in heading. At the grip limit the whole force is fixed.
+      if (command) force = request < limit && boundary >= roadLimit ? direction * drive : command;
       if (brake && command)
         gripChange += h * weight * (brakeFraction(tyre, wind - command) - baseGrip);
     }
     impulse += command * h;
-    const next = Math.max(-max, Math.min(max, across + (outward + command) * h));
+    // The road turns under the wheels at the forward component of
+    // speed. Sample that component halfway through a correction too.
+    const midAcross = across + 0.5 * h * (outward + command);
+    const turn = curve * Math.max(0, speedSquared - midAcross * midAcross);
+    // In heading coordinates, road rotation scales with speed while the
+    // same steering force turns a faster bike less. Accumulate both terms
+    // for the midpoint speed correction after the wheel solver runs.
+    speedResponse += (turn - force) * h;
+    const next = Math.max(-max, Math.min(max, across + (turn + command) * h));
     x += (across + next) * h * 0.5;
     across = next;
     if (x <= low || x >= high) {
+      speedResponse = 0;
       const edge = x <= low ? low : high;
       x = edge;
       // Traffic bounds are separate from the road. Only the verge
@@ -336,6 +350,7 @@ export function steerBike(r, steer, held, low, high, grip, curve, wind, brake, d
     rollToward(r, 0, released, 10, decay);
   }
   r.steerLoad = Math.abs(steerLoad) < 1e-6 ? 0 : steerLoad;
+  contact.speedResponse = speedResponse;
   r.crossSpeed = across;
   contact.sideLoad = wind - impulse / Math.max(dt, 0.0001);
   contact.brakeGrip = meanGrip(baseGrip, gripChange, dt);
