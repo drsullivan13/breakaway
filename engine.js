@@ -4550,17 +4550,27 @@ vec3 roadPaint(vec3 base,float grain){
 }
 `;import{at as Nu,direction as cB,section as lB,verge as tg}from"./race.js";var eg=[0,.208,.472,.697,1],Ro=[-20,15,14],Ms=96,Bs=1024,Uu=407,Ss=12;function ng(n,t,e){let i=lB(n),s=tg[i+(t>0?2:0)];if(n<460||n>=65e3||s<2)return;let r=(Math.imul(n+t,2654435761)^2870858611)>>>0,o=()=>(r=Math.imul(r,1664525)+1013904223>>>0)/4294967296;if(tg[i+5]===1&&o()>.3)return;let a=n+(o()-.5)*3.1,c=cB(a),l=t*(6.65+o()*7.5),A=Nu(a,0)+l*Math.cos(c),h=Nu(a,1)-l*Math.sin(c);if(!u0(a,A,h))return;let u=s===4?Math.floor(o()*2):s===3?2+Math.floor(o()*2):Math.floor(o()*4),f=7.6+o()*10.5,d=f*((u<2?.41:.54)+.24*o()),m=o()*Math.PI;return{s:a,x:A,z:h,y:(e(A,h)??Nu(a))-.9,kind:u,height:f,width:d,turn:m,flip:o()<.5?-1:1,light:.69+o()*.31,warmth:o()}}function ig(n,t=new Map){for(let e=0;e<n.length;e+=2403)t.set(n[e]*1e3+n[e+1],e+2);return(e,i)=>{let s=Math.floor(e/192),r=Math.floor(i/192),o=t.get(1e3*s+r);if(o===void 0)return null;let a=(e-s*192)/4,c=(i-r*192)/4;return o+=Math.floor(a)+49*Math.floor(c),a%=1,c%=1,((1-c)*((1-a)*n[o]+a*n[o+1])+c*((1-a)*n[o+49]+a*n[o+50]))/20}}var Pu=`
 attribute vec4 roadPlace; attribute vec3 chalkPlace; varying vec3 vChalk;
-varying vec2 canopyUV;
+varying vec2 canopyUV, aggregateShift;
 varying float pavementMetres, paintMetres, markingStyle, edgeInset;
 `,Ou=`
 vChalk=chalkPlace;
 pavementMetres=uv.y*5.;
+// Use continuous stage distance on both copies of a section boundary.
+// Interpolate shifts between road rows, leaving the paint and wear fixed.
+aggregateShift=vec2(.089,.11)*sin(pavementMetres*vec2(.23,.31))
+              +vec2(.037,.051)*sin(pavementMetres*vec2(.51,.57));
+// Apply the scan orientation to its offset as well as its base UV.
+#ifdef INVERT_T
+  aggregateShift.y=-aggregateShift.y;
+#elif defined(USE_MAP)
+  aggregateShift.y*=mapTransform[1][1];
+#endif
 ${s0}
 markingStyle=roadPlace.z;
 edgeInset=roadPlace.x;
 canopyUV=vec2(uv.x*5.,roadPlace.y)*vec2(1./${Ss}.,1./640.)+vec2(.5,0.);
 `,Gu=r0+$0+`
-varying vec2 canopyUV;
+varying vec2 canopyUV, aggregateShift;
 varying float pavementMetres, paintMetres, markingStyle, edgeInset;
 uniform sampler2D forestShade;
 float roadLateral(){ return (canopyUV.x-.5)*${Ss}.; }
@@ -4837,7 +4847,7 @@ float ridgeHeight(vec3 p) {
     float grainContrast=clamp(grain-.11,-.08,.095);
     // Slowly shift the aggregate and longitudinal cracks across the lane.
     // Tap a second scale for broken stone and flecks in the old paint.
-    vec2 pavement=${t}+vec2(.053*sin(.23*pavementMetres)+.021*sin(.51*pavementMetres),0.);
+    vec2 pavement=${t}+aggregateShift;
     vec3 scan=texture2D(${n},pavement,-.28).rgb;
     float stone=texture2D(${n},pavement.yx*1.73+.36,-.35).g;
     float grit=clamp((stone-.082)*3.3,-.17,.31);

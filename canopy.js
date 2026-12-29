@@ -8,12 +8,22 @@ import { cols, rows, sections, span } from "./woodland.js";
 // vertical coordinates in the vertex shader, before fragment interpolation.
 export const canopyVertex = `
 attribute vec4 roadPlace; attribute vec3 chalkPlace; varying vec3 vChalk;
-varying vec2 canopyUV;
+varying vec2 canopyUV, aggregateShift;
 varying float pavementMetres, paintMetres, markingStyle, edgeInset;
 `;
 export const canopyCoordinates = `
 vChalk=chalkPlace;
 pavementMetres=uv.y*5.;
+// Use continuous stage distance on both copies of a section boundary.
+// Interpolate shifts between road rows, leaving the paint and wear fixed.
+aggregateShift=vec2(.089,.11)*sin(pavementMetres*vec2(.23,.31))
+              +vec2(.037,.051)*sin(pavementMetres*vec2(.51,.57));
+// Apply the scan orientation to its offset as well as its base UV.
+#ifdef INVERT_T
+  aggregateShift.y=-aggregateShift.y;
+#elif defined(USE_MAP)
+  aggregateShift.y*=mapTransform[1][1];
+#endif
 ${markingCoordinates}
 markingStyle=roadPlace.z;
 edgeInset=roadPlace.x;
@@ -23,7 +33,7 @@ export const canopyFragment =
   markingShader +
   paintShader +
   `
-varying vec2 canopyUV;
+varying vec2 canopyUV, aggregateShift;
 varying float pavementMetres, paintMetres, markingStyle, edgeInset;
 uniform sampler2D forestShade;
 float roadLateral(){ return (canopyUV.x-.5)*${span}.; }

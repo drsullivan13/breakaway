@@ -49,7 +49,7 @@ export function roadSurface(map, uv, color) {
     float grainContrast=clamp(grain-.11,-.08,.095);
     // Slowly shift the aggregate and longitudinal cracks across the lane.
     // Tap a second scale for broken stone and flecks in the old paint.
-    vec2 pavement=${uv}+vec2(.053*sin(.23*pavementMetres)+.021*sin(.51*pavementMetres),0.);
+    vec2 pavement=${uv}+aggregateShift;
     vec3 scan=texture2D(${map},pavement,-.28).rgb;
     float stone=texture2D(${map},pavement.yx*1.73+.36,-.35).g;
     float grit=clamp((stone-.082)*3.3,-.17,.31);
