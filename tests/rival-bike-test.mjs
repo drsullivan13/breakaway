@@ -33,6 +33,9 @@ for (const low of [false, true]) {
   const frame = g.rivalFrame,
     player = g.carbonFrame;
   const count = player.attributes.position.count;
+  // The contoured saddle, rails and clamp share the original frame budget.
+  assert(player.index.count / 3 <= (low ? 852 : 1812));
+  assert(count <= (low ? 1098 : 2037));
   for (const piece of [
     frame,
     player,

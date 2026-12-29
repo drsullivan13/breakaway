@@ -1,6 +1,7 @@
 import { mergeAttributes } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { cages } from "../riders/rider-motion.js";
 import { saddleRise, carbonTyre } from "../../bike-fit.js";
+import { saddleShell } from "./saddle.js";
 import { rivalBike, teamFinish } from "./rival-bike.js";
 import { sprockets, wheelRadius } from "../../gearing.js";
 import {
@@ -149,19 +150,15 @@ export function buildBike(g, m, low) {
         0.002,
         ink,
       );
-      batch.rotating = false;
-      rod(
-        [side * 0.023, 0.93 + saddleRise, 0.264],
-        [side * 0.022, 0.944 + saddleRise, 0.106],
-        0.004,
-        metal,
-      );
     }
     batch.rotating = false;
+    const clamp = [side * 0.021, 0.92 + saddleRise, 0.185];
+    rod(clamp, [side * 0.014, 0.945 + saddleRise, 0.101], 0.0035, metal, 0.0035, 6);
+    rod(clamp, [side * 0.042, 0.948 + saddleRise, 0.267], 0.0035, metal, 0.0035, 6);
   }
-  oval(0, 0.95 + saddleRise, 0.208, 0.082, 0.021, 0.112, dark, -0.035);
-  oval(0, 0.945 + saddleRise, 0.113, 0.034, 0.017, 0.089, ink);
-  oval(0, 0.949 + saddleRise, 0.278, 0.06, 0.008, 0.029, team);
+  const clampY = 0.92 + saddleRise;
+  rod([-0.025, clampY, 0.185], [0.025, clampY, 0.185], 0.01, carbon, 0.01, low ? 5 : 8, true);
+  paint(saddleShell(low), dark);
   // Build each cage around the same extraction axis used by feedHand.
   // The spine bolts to the adjacent tube, with a stop under the bottle.
   for (const [, y, z, angle] of cages) {
