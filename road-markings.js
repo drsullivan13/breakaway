@@ -1,3 +1,6 @@
+// Survey stations for the paved roundabout and its asphalt transitions.
+export const ringCentre = 16010, ringInner = 26, ringOuter = 34;
+
 // A French T1 cycle has one 3 m stroke in 13 m. T3 fits three in
 // the same interval. Centre a stroke on each boundary so the styles
 // meet inside paint even when the 2 m road rows straddle a change.

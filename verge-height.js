@@ -8,7 +8,7 @@ const vergeRows = [-2, -1, 0, 1];
 // two metres along the course. Search adjacent rows on sharp bends too.
 export function vergeHeight(pos, columns, begin, uv) {
   const rowStep = columns * 3;
-  function triangle(a, b, c, x, z, contact) {
+  function triangle(a, b, c, x, z, contact, row) {
     const dx = x - pos[a],
       dz = z - pos[a + 2],
       u = pos[b] - pos[a],
@@ -26,6 +26,9 @@ export function vergeHeight(pos, columns, begin, uv) {
         contact.slopeX = (dh * q - dv * v) / det;
         contact.slopeZ = (dv * u - dh * p) / det;
         const i = a / 3 * 2, j = b / 3 * 2, k = c / 3 * 2;
+        // The second vertex is on the next survey row. The third
+        // joins it only on the first triangle of the quad.
+        contact.station = begin + 2 * (row + r + (c > b ? t : 0));
         contact.x = 5 * ((1 - r - t) * uv[i] + r * uv[j] + t * uv[k]);
         contact.metres = 5 * ((1 - r - t) * uv[i + 1] + r * uv[j + 1] + t * uv[k + 1]);
       }
@@ -48,7 +51,7 @@ export function vergeHeight(pos, columns, begin, uv) {
         const a = k * rowStep + 3 * j,
           b = a + rowStep;
         const y =
-          triangle(a, b, b + 3, x, z, contact) ?? triangle(a, b + 3, a + 3, x, z, contact);
+          triangle(a, b, b + 3, x, z, contact, k) ?? triangle(a, b + 3, a + 3, x, z, contact, k);
         if (y !== undefined) return y;
       }
     }

@@ -1,4 +1,4 @@
-import { cycleMetres, grainAlong, strokeMetres } from "./road-markings.js";
+import { cycleMetres, grainAlong, ringCentre, ringInner, ringOuter, strokeMetres } from "./road-markings.js";
 import { unpack } from "./packed.js";
 import * as T from "three";
 export const pavementField = { value: null };
@@ -42,7 +42,7 @@ export function roadSurface(map, uv, color) {
   return `
     float station=canopyUV.y*640.;
     float x=abs(${uv}.x*5.);
-    float circular=1.-smoothstep(26.,34.,abs(station-16010.));
+    float circular=1.-smoothstep(${ringInner}.,${ringOuter}.,abs(station-${ringCentre}.));
     // Offset foreshortening at chase-camera angles. The broader grain
     // runs along the lane and stays filtered by the texture mip chain.
     float grain=texture2D(${map},${uv}*vec2(.47,${grainAlong})).r;

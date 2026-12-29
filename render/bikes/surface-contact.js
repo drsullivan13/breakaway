@@ -1,3 +1,11 @@
+import { ringCentre, ringInner, ringOuter } from "../../road-markings.js";
+
+// Match the shader's smooth transition onto the paved roundabout.
+function repairWeight(offset) {
+  const t = Math.min(1, Math.max(0, (Math.abs(offset) - ringInner) / (ringOuter - ringInner)));
+  return t * t * (3 - 2 * t);
+}
+
 // Read the same repeating RG8 field as the asphalt shader. Offsets are
 // measured from texel centres. No texture readback or extra terrain queries.
 function relief(data, x, metres, repairs) {
@@ -19,19 +27,22 @@ function height(data, k, repairs) {
 
 function tyre() {
   return {
-    x: 0, metres: 0, slopeX: 0, slopeZ: 0,
+    x: 0, metres: 0, station: undefined, lastOffset: 0, slopeX: 0, slopeZ: 0,
     lastX: 0, lastMetres: 0, lastHeight: 0, residual: 0, pulse: 0,
   };
 }
 
 // An edge gives a short pulse. A long flat repair should ride quietly.
 // Cover the swept path at low frame rates, with a hard cap during fast-forward.
-function cross(wheel, data, repairs, reset, dt) {
+function cross(wheel, data, s, reset, dt) {
+  const offset = (wheel.station ?? s) - ringCentre;
+  const prior = wheel.lastOffset;
+  wheel.lastOffset = offset;
   const dx = wheel.x - wheel.lastX, ds = wheel.metres - wheel.lastMetres;
   wheel.lastX = wheel.x;
   wheel.lastMetres = wheel.metres;
   if (reset) {
-    wheel.lastHeight = relief(data, wheel.x, wheel.metres, repairs);
+    wheel.lastHeight = relief(data, wheel.x, wheel.metres, repairWeight(offset));
     wheel.residual = 0;
     return 0;
   }
@@ -51,9 +62,13 @@ function cross(wheel, data, repairs, reset, dt) {
   wheel.residual = remaining;
   const fade = 16 * dt / distance;
   const decay = steps > 1 ? Math.exp(-fade * spacing) : 1;
+  // Outside the two short transitions, skip the per-sample blend.
+  const plain = (prior >= ringOuter && offset >= ringOuter) ||
+    (prior <= -ringOuter && offset <= -ringOuter);
   let peak = 0;
   for (let i = steps - 1; i >= 0; i--) {
     const back = (remaining + i * spacing) / distance;
+    const repairs = plain ? 1 : repairWeight(offset + (prior - offset) * back);
     const h = relief(data, wheel.x - dx * back, wheel.metres - ds * back, repairs);
     peak = Math.max(peak * decay, Math.abs(h - wheel.lastHeight) - 0.045);
     wheel.lastHeight = h;
@@ -71,6 +86,7 @@ export function surfaceContact() {
   let lastTime;
   function reset() {
     lastTime = undefined;
+    front.station = rear.station = undefined;
     front.pulse = rear.pulse = 0;
   }
   function update(race, data) {
@@ -83,11 +99,8 @@ export function surfaceContact() {
     if (dt === 0) return Math.max(front.pulse, rear.pulse);
     const restart = !(dt > 0 && dt <= 0.3) || Math.abs(front.metres - front.lastMetres) > 8;
     lastTime = race.time;
-    // Blend out the repairs on the paved roundabout as in roadSurface.
-    const t = Math.min(1, Math.max(0, (Math.abs(s - 16010) - 26) / 8));
-    const repairs = t * t * (3 - 2 * t);
-    const fork = cross(front, data, repairs, restart, dt);
-    const saddle = cross(rear, data, repairs, restart, dt);
+    const fork = cross(front, data, s, restart, dt);
+    const saddle = cross(rear, data, s, restart, dt);
     const speed = v < 0.5 ? 0 : Math.min(1, v / 12) * (race.weather === 2 ? 0.4 : 1);
     // Keep the reactions distinct. Only the sound mix needs a combined hit.
     const decay = restart || v < 0.5 ? 0 : Math.exp(-16 * dt);

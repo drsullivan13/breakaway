@@ -21,6 +21,8 @@ const bike = new Object3D();
 const contact = surfaceContact();
 bike.position.set(-1.2, 0, -160);
 fitWheels(bike, 160, road, contact);
+assert(Math.abs(contact.front.station - 160.51) < 1e-8);
+assert(Math.abs(contact.rear.station - 159.49) < 1e-8);
 assert(Math.abs(contact.front.metres - 160.51) < 1e-8);
 assert(Math.abs(contact.rear.metres - 159.49) < 1e-8);
 for (const wheel of [contact.front, contact.rear])
@@ -79,16 +81,18 @@ assert(Math.max(...samples) < 1.25 * Math.min(...samples));
 
 // Replay an identical diagonal path. Compare both tyres at the same
 // instants, including frames with less than one sample of wheel travel.
-function path(speed, hz) {
+function path(speed, hz, start = 61000) {
   const sim = { p: { v: speed }, weather: 0 };
   const result = [];
   contact.reset();
   for (let i = 0; i <= hz * 8; i++) {
     sim.time = i / hz;
-    sim.p.s = 61000 + speed * sim.time;
+    sim.p.s = start + speed * sim.time;
     contact.front.x = contact.rear.x = -1.9 + 0.38 * sim.time;
     contact.front.metres = sim.p.s + 0.51;
     contact.rear.metres = sim.p.s - 0.51;
+    contact.front.station = sim.p.s + 0.51;
+    contact.rear.station = sim.p.s - 0.51;
     const sound = contact.update(sim, data);
     assert.equal(sound, Math.max(contact.front.pulse, contact.rear.pulse));
     if (i % (hz / 8) === 0)
@@ -159,3 +163,36 @@ assert.equal(sample(7.75), 64);
 assert.equal(sample(7.75), 0);
 contact.reset();
 assert.equal(contact.front.pulse + contact.rear.pulse, 0);
+
+// A continuous repair fading into the roundabout has no physical edge.
+// Stepping across the fade in one frame must not kick either wheel.
+const uniform = new Uint8Array(strip.length);
+for (let i = 0; i < uniform.length; i += 2) uniform[i] = 255;
+for (const hz of [8, 24, 60, 144]) {
+  for (const start of [15974, 16034]) {
+    contact.reset();
+    let peak = 0;
+    for (let i = 0; i <= hz; i++) {
+      sim.time = i / hz;
+      sim.p.v = 12;
+      sim.p.s = start + sim.time * sim.p.v;
+      contact.front.station = sim.p.s + 0.51;
+      contact.rear.station = sim.p.s - 0.51;
+      contact.front.metres = contact.front.station - 500;
+      contact.rear.metres = contact.rear.station - 500;
+      peak = Math.max(peak, contact.update(sim, uniform));
+    }
+    console.log({ hz, start, peak });
+    assert.equal(peak, 0);
+  }
+}
+
+// Real repair edges remain audible through both transitions. Compare
+// each tyre independently so one pulse cannot hide a mistimed second hit.
+const through = path(12, 8, 15965);
+for (const hz of [24, 120, 144]) {
+  const trace = path(12, hz, 15965);
+  for (let i = 0; i < trace.length; i++)
+    assert(Math.abs(through[i] - trace[i]) < 1e-7);
+}
+assert(Math.max(...through) > 0.1);

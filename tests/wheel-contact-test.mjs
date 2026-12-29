@@ -47,6 +47,7 @@ for (let s = 0; s < 65000; s += 2) {
   const z = (at(s, 1) + at(s + 2, 1)) / 2;
   const metres = (roadDistance(s) + roadDistance(s + 2)) / 2;
   assert(Number.isFinite(chunks.get(Math.floor(s / 160)).roadY(s, x, z, contact)));
+  assert(Math.abs(contact.station - (s + 1)) < 0.005);
   lateral = Math.max(lateral, Math.abs(contact.x));
   longitudinal = Math.max(longitudinal, Math.abs(contact.metres - metres));
 }
