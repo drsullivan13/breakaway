@@ -680,6 +680,7 @@ function rider(batch, r, race, legs, arms, exchange, detailed, cast, turn, poses
       flick,
       side === 1 ? reach : 0,
       body.footLoad,
+      body.barPull,
     );
     if (cast) {
       cast.limb(shoulder, elbow, 0.052);

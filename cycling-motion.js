@@ -501,6 +501,9 @@ export function balance(
     // Keep heels up until seated, even if the rider stops pedalling.
     ankleDrive: stand + (1 - stand) * pedal,
     brakeBrace: r.brakeLoad ? r.brakeLoad * (1 - drive) * (1 - stand) * (1 - free) : 0,
+    // Positive stroke loads the left pedal. Pull on that drop and
+    // relax the other arm, easing off when either hand leaves the bars.
+    barPull: stroke * effort * available * (0.45 * weight * (1 - free) + 0.55 * sprint),
     footLoad: corner * (1 - pedal) * (1 - free),
     // Crank torque relative to 55 Nm. Limit the low-cadence estimate
     // around push-off and suppress it entirely while freewheeling.

@@ -7,6 +7,31 @@ import { feedPose, bendElbow } from "../render/riders/rider-motion.js";
 import { pedalStroke } from "../render/riders/rider-leg.js";
 global.fetch = fetchAsset;
 const { race } = await import("../race.js");
+// Compare against the same shoulder and grip without the pulling force.
+for (const loaded of [-1, 1]) {
+  const phase = 1.8 + (loaded > 0 ? Math.PI : 0);
+  const r = { id: 0, phase, drive: 1, stand: 1, v: 16, posture: 1, barLoad: 1 };
+  const b = balance(r, 1, 0, 1, 0);
+  for (const side of [-1, 1]) {
+    const w = side * 0.175;
+    const shoulder = new Vector3(
+      b.sx + w * b.rightX,
+      b.sy + w * b.rightY,
+      b.sz + w * b.rightZ,
+    );
+    const hand = grip(new Vector3(), side, 1);
+    const elbow = new Vector3();
+    bendElbow(shoulder, hand, side, elbow);
+    const neutral = elbow.x;
+    bendElbow(shoulder, hand, side, elbow, 0, 0, 0, 0, b.barPull);
+    const outward = (elbow.x - neutral) * side;
+    assert(side === loaded ? outward > 0.025 && outward < 0.045 : outward < 0);
+  }
+  for (const change of [{ stand: 0 }, { frameLoad: 0 }, { barLoad: 0 }])
+    assert(!balance({ ...r, ...change }, 1, 0, 1, 0).barPull);
+  assert(!balance(r, 1, 1, 1, 0).barPull);
+  assert(!balance(r, 1, 0, 1, 0, 1).barPull);
+}
 let maximum = 0,
   minClearance = Infinity,
   cases = 0;
@@ -35,7 +60,7 @@ for (let id = 0; id < 176; id++) {
           elbow = new Vector3();
         if (Math.abs(hand.y - 0.958) < 1e-7 || Math.abs(hand.y - 0.841) < 1e-7)
           contacts++;
-        bendElbow(shoulder, hand, side, elbow);
+        bendElbow(shoulder, hand, side, elbow, 0, 0, 0, b.footLoad, b.barPull);
         maximum = Math.max(maximum, shoulder.distanceTo(hand));
         assert(Math.abs(elbow.distanceTo(hand) - 0.315) < 1e-7);
         assert(Math.abs(elbow.distanceTo(shoulder) - 0.304) < 1e-7);

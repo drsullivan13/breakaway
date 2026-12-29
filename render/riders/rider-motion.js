@@ -180,6 +180,7 @@ export function bendElbow(
   flick = 0,
   feeding = 0,
   footLoad = 0,
+  barPull = 0,
 ) {
   const axis = armAxis.subVectors(hand, shoulder),
     distance = axis.length();
@@ -188,7 +189,10 @@ export function bendElbow(
   // Shift the elbow pole into the turn around the shoulder-to-grip axis.
   // Keep the outside arm relaxed and leave room for a relay signal.
   const inside = -side * footLoad;
-  const open = inside * (inside > 0 ? 0.68 : 0.32) * (1 - flick);
+  const pull = -side * barPull;
+  const open =
+    (inside * (inside > 0 ? 0.68 : 0.32) + pull * (pull > 0 ? 0.36 : 0.12)) *
+    (1 - flick);
   const pole = armPole.set(
     side * (0.52 - 0.42 * exchange + 1.25 * flick + 0.58 * feeding + open),
     -1 + 0.86 * clear,
