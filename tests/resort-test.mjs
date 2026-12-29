@@ -1,10 +1,37 @@
+import * as T from "three";
 import { fetchAsset } from "./assets.mjs";
 import assert from "node:assert/strict";
 
 import { descent } from "./descent-scenario.mjs";
 global.fetch = fetchAsset;
-const { island } = await import("../resort.js");
-const { at, shoulder, race, roadBend } = await import("../race.js");
+const { island, resort } = await import("../resort.js");
+const { at, courseMetres, shoulder, race, roadBend } = await import("../race.js");
+// Both mesh resolutions must follow the same asphalt scan as the stage.
+for (const soft of [true, false]) {
+  const batch = new T.Group();
+  batch.shape = () => {};
+  const asphalt = new T.MeshBasicMaterial();
+  resort(batch, new T.Object3D(), asphalt, new T.MeshBasicMaterial(), soft);
+  assert.equal(batch.children.length, 3);
+  assert.equal(batch.apron.material, asphalt);
+  const n = soft ? 48 : 80;
+  const g = batch.apron.geometry;
+  assert.equal(g.index.count, n * 10 * 6);
+  const { position, uv, roadPlace, chalkPlace } = g.attributes;
+  assert.equal(roadPlace.count, position.count);
+  assert.equal(chalkPlace.count, position.count);
+  assert.ok(chalkPlace.array.every((v) => v === 0));
+  for (let i = 0; i < position.count; i++) assert.ok(roadPlace.getZ(i) < 0);
+  assert.deepEqual(position.array.slice(0, 33), position.array.slice(-33));
+  for (let s = 15990; s <= 16026; s += 2) {
+    const angle = Math.atan2(at(s, 1) - island.z, at(s, 0) - island.x);
+    const row = (1 + angle / (2 * Math.PI)) * n;
+    const i = Math.floor(row);
+    const v = T.MathUtils.lerp(uv.getY(i * 11), uv.getY((i + 1) * 11), row - i);
+    assert.ok(Math.abs(v * 5 - courseMetres(s)) < 0.15, `${s}: ${v * 5 - courseMetres(s)}`);
+  }
+}
+
 let clear = Infinity,
   ring = Infinity;
 for (let s = 15500; s < 16600; s++) {

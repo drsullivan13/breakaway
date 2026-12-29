@@ -68,7 +68,9 @@ export function roadSurface(map, uv, color) {
     pavementColor*=vec3(.97,.99,1.03)*(1.+.48*(wear.g-.5));
     pavementColor+=vec3(.011,.013,.016)*polish*(1.-repair);
     pavementColor=mix(pavementColor,vec3(.19,.166,.135)*(1.+grit),.48*fines);
-    pavementColor=roadPaint(pavementColor,grain);
+    // The roundabout apron uses the same rain, snow and shadow passes.
+    if(markingStyle<0.)pavementColor*=-markingStyle;
+    else pavementColor=roadPaint(pavementColor,grain);
 
     // Integrate thin stripes over the projected pixel footprint so their
     // edges and the gaps between dashes don't flash as they recede.

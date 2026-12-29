@@ -1,31 +1,48 @@
 import { chevrons } from "./bend-signs.js";
 import * as T from "three";
-import { ribbon } from "./pace-materials.js";
+import { at, courseMetres } from "./race.js";
+import { ringCentre, scanOrigin } from "./road-markings.js";
 
 // Centre of the Peyragudes island in the IGN image and the OSRM arc.
 // All decoration stays inside the kerb, well clear of the racing line.
 export const island = { x: 43313.4, z: 16197.5, y: 1607.4, r: 9.8 };
-let surface;
 export function resort(batch, base, asphalt, grass, soft) {
   const { x, y, z, r } = island;
   const n = soft ? 48 : 80;
+  // Match the circular part of the surveyed racing line. Keep the UV
+  // seam on the unused side of the island, away from entry and exit.
+  const radiusAtLine = 15.94;
+  const anchor = Math.atan2(at(16000, 1) - z, at(16000, 0) - x);
+  const metres = courseMetres(16000);
+  const origin = scanOrigin(metres / 5);
   function rings(rows, material) {
+    const paved = material === asphalt;
+    const place = [];
     const p = [],
       uv = [],
       color = [],
       index = [];
-    for (let i = 0; i < n; i++) {
-      const a = (2 * Math.PI * i) / n;
+    for (let i = 0; i < n + Number(paved); i++) {
+      const a = (2 * Math.PI * i) / n - 2 * Math.PI;
+      const cos = Math.cos(a), sin = Math.sin(a);
+      const roadV = (metres + (anchor - a) * radiusAtLine) / 5;
       for (let j = 0; j < rows.length; j++) {
         const [radius, h, light] = rows[j],
-          u = radius * Math.cos(a),
-          v = radius * Math.sin(a);
+          u = radius * cos,
+          v = radius * sin;
         p.push(x + u, y + h - v * 0.003, z + v);
-        uv.push(u / 5, v / 5);
-        color.push(light, light, light);
-        if (j) {
+        if (paved) {
+          uv.push((radius - radiusAtLine) / 5, roadV);
+          // Use the unmarked centre of the ring for the paint mask.
+          // Negative marking styles carry kerb and gutter brightness.
+          place.push(0, ringCentre, -light / 0.45, roadV - origin);
+        } else {
+          uv.push(u / 5, v / 5);
+          color.push(light, light, light);
+        }
+        if (j && i < n) {
           const k = i * rows.length + j,
-            b = ((i + 1) % n) * rows.length + j;
+            b = (paved ? i + 1 : (i + 1) % n) * rows.length + j;
           index.push(k - 1, b - 1, k, b - 1, b, k);
         }
       }
@@ -34,16 +51,19 @@ export function resort(batch, base, asphalt, grass, soft) {
     for (const [key, a, count] of [
       ["position", p, 3],
       ["uv", uv, 2],
-      ["color", color, 3],
     ])
       g.setAttribute(key, new T.Float32BufferAttribute(a, count));
+    if (paved) {
+      g.setAttribute("roadPlace", new T.Float32BufferAttribute(place, 4));
+      g.setAttribute("chalkPlace", new T.BufferAttribute(new Float32Array(p.length), 3));
+    } else g.setAttribute("color", new T.Float32BufferAttribute(color, 3));
     g.setIndex(index);
     g.computeVertexNormals();
     const m = new T.Mesh(g, material);
     m.receiveShadow = true;
     batch.add(m);
+    if (paved) batch.apron = m;
   }
-  surface ??= ribbon(asphalt.map, false);
   rings(
     [
       [r - 0.45, 0.14, 2.9],
@@ -58,7 +78,7 @@ export function resort(batch, base, asphalt, grass, soft) {
       [20.5, -0.16, 0.4],
       [20.65, -1.95, 0.14],
     ],
-    surface,
+    asphalt,
   );
   rings(
     [

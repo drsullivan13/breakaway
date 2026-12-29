@@ -1594,23 +1594,23 @@ function* segment(n) {
       side ? (dryGrass ?? grass) : asphalt,
       shoulderColors,
     );
-    if (!side)
+    if (!side) {
+      batch.road = ribbonMesh;
       ribbonMesh.geometry.setAttribute(
         "roadPlace",
         new T.Float32BufferAttribute(coordinates, 4),
       );
-    if (!side)
       ribbonMesh.geometry.setAttribute(
         "chalkPlace",
         new T.Float32BufferAttribute(writing, 3),
       );
-    if (!side)
       batch.roadY = vergeHeight(
         ribbonMesh.geometry.attributes.position.array,
         strip.length,
         begin,
         ribbonMesh.geometry.attributes.uv.array,
       );
+    }
     batch.add(ribbonMesh);
   }
   yield batch;
@@ -1939,7 +1939,6 @@ function* segment(n) {
   }
   if (start === 16000) resort(batch, base, asphalt, dryGrass ?? grass, soft);
   yield batch;
-  batch.road = batch.children.find((m) => m.material === asphalt);
   batch.renderOrder = -2;
   batch.finish();
   batch.updateVisibility = sectionVisibility(batch, start, materials, soft);
@@ -2393,8 +2392,10 @@ export async function create(mode = "auto", initial = 0, progress) {
     const backdrop = photos(weather ? 901 : s, cam, rear || !!trackSide);
     for (const g of chunks.values()) {
       g.updateVisibility(s, rear, backdrop, viewVolume, lightVolume);
-      if (soft && (sectionChanged || weather !== previousWeather))
+      if (soft && (sectionChanged || weather !== previousWeather)) {
         g.road.material = weather ? asphalt : dryRoad;
+        if (g.apron) g.apron.material = g.road.material;
+      }
     }
     if (stones?.visible) stones.selectRocks(viewVolume, lightVolume);
     const exchange = handoff(race, team);
