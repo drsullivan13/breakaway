@@ -2485,14 +2485,21 @@ export function race(saved, start = "rolling") {
       }
       // Use the actual displacement after traffic and shoulder limits.
       sideways = (x - r.x) / Math.max(dt, 0.0001);
-      const scale = travelScaleAt(midCell, bend, (startX + x) * 0.5);
+      const lineArc = clamp(1 + (startX + x) * 0.5 * bend, 0.82, 1.18);
+      const scale = cellScale(cell) * lineArc;
+      const toBoundary = (5 * (cell + 1) - r.s) * scale;
       // Each line gains the same elevation between two route stations.
       // Project gravity onto the tyre path, including lateral travel.
       const lateralFraction = sideways && v > 0 ? sideways / v : 0;
       const forward = lateralFraction
         ? Math.sqrt(Math.max(0, 1 - lateralFraction * lateralFraction))
         : 1;
-      const lineGrade = (g * forward) / scale;
+      // Estimate the projection of gravity over the same cells the
+      // wheels will cross. The final distance uses the solved speed.
+      const projected = v * forward * dt;
+      const lineGrade = projected > toBoundary && projected > 0
+        ? g * forward * stationStep(cell, projected, scale, lineArc, toBoundary) / projected
+        : (g * forward) / scale;
       if (!freeSteer) r.x = x;
       r.draft = draft;
       // A gap to the next wheel can open before this rider clears the
@@ -2638,8 +2645,9 @@ export function race(saved, start = "rolling") {
       if ((extended || blocking || traffic.emergency) && dt > 0) {
         const arc = insideScale[r.id];
         const clearance = arc ? 2.05 / arc : 0;
-        const reach = r.s + (travelSpeed * dt) / scale;
-        const threshold = arc ? courseMetres(reach) + clearance : -Infinity;
+        const distance = travelSpeed * dt;
+        const reach = r.s + stationStep(cell, distance, scale, lineArc, toBoundary);
+        const threshold = arc ? entryMetres[r.id] + distance / lineArc + clearance : -Infinity;
         const scanEnd = arc ? reach + 2.05 : r.s + 4;
         for (let j = i - 1; j >= firstActive; j--) {
           const q = group[j];
@@ -2657,7 +2665,10 @@ export function race(saved, start = "rolling") {
                 stop = Math.min(stop, stationInCell(cell, target));
               }
             }
-            const free = Math.max(0, ((stop - r.s) * scale) / dt);
+            const room = stop <= 5 * (cell + 1)
+              ? (stop - r.s) * scale
+              : toBoundary + (courseMetres(stop) - roadDistances[cell + 1]) * lineArc;
+            const free = Math.max(0, room / dt);
             if (travelSpeed > free) {
               // A blocked wheel also shortens the diagonal part of the step.
               if (freeSteer && lateralFraction && r.crossSpeed)
@@ -2677,18 +2688,17 @@ export function race(saved, start = "rolling") {
       }
       braking[r.id] = clamp((v - r.v) / Math.max(0.001, dt), 0, 4);
       // Tyre speed includes the transverse part of a line change.
-      const progress =
-        (sideways
-          ? Math.sqrt(
-              Math.max(0, travelSpeed * travelSpeed - sideways * sideways),
-            )
-          : travelSpeed) / scale;
-      const advance = dt * progress;
+      const along = sideways
+        ? Math.sqrt(Math.max(0, travelSpeed * travelSpeed - sideways * sideways))
+        : travelSpeed;
+      const advance = stationStep(cell, dt * along, scale, lineArc, toBoundary);
       maxAdvance = Math.max(maxAdvance, advance);
       r.s += advance;
       const marker = Math.floor(r.s / 50);
       if (marker > 0 && marker < 1300 && r.previous < marker * 50) {
-        const crossing = state.time - (r.s - marker * 50) / progress;
+        // Timing markers fall exactly on survey boundaries.
+        const remaining = toBoundary + (roadDistances[marker * 10] - roadDistances[cell + 1]) * lineArc;
+        const crossing = state.time - dt + remaining / along;
         if (!timing[marker] || crossing < timing[marker])
           timing[marker] = crossing;
         if (me && (marker === 300 || marker === 740))
@@ -2879,13 +2889,27 @@ export function arcScale(s, x) {
 }
 function travelScale(s, x) {
   const f = surveyIndex(s), i = Math.floor(f);
-  return travelScaleAt(i, interpolate(bends, i, f - i), x);
+  return cellScale(i) * clamp(1 + x * interpolate(bends, i, f - i), 0.82, 1.18);
 }
-function travelScaleAt(i, bend, x) {
+function cellScale(i) {
   // The staging grid extends behind station zero at unit scale. Keep
   // that spacing over the shortened first cell as the bunch crosses.
-  const scale = i ? (roadDistances[i + 1] - roadDistances[i]) / 5 : 1;
-  return scale * clamp(1 + x * bend, 0.82, 1.18);
+  return i ? (roadDistances[i + 1] - roadDistances[i]) / 5 : 1;
+}
+
+// Spend the remaining wheel travel at the next cell's own scale. The
+// usual step stays inside one cell and needs no further survey reads.
+function stationStep(cell, distance, scale, lineArc, toBoundary) {
+  if (distance <= toBoundary) return distance / scale;
+  let step = toBoundary / scale;
+  let rest = (distance - toBoundary) / lineArc;
+  while (++cell < roadDistances.length - 1) {
+    const span = roadDistances[cell + 1] - roadDistances[cell];
+    if (rest <= span) return step + 5 * rest / span;
+    rest -= span;
+    step += 5;
+  }
+  return step + rest;
 }
 
 export function manualBraking(r) {
