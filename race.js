@@ -14,6 +14,7 @@ import {
   timedLever,
   brakeLimit,
   approachGuard,
+  passingGuard,
   bikeHeading,
   maxCrossFraction,
   cornerBrake,
@@ -1195,6 +1196,8 @@ export function race(saved, start = "rolling") {
     let sampledGap = slope ? 1 : Infinity,
       drift = 0;
     let emergency = 0,
+      passingBrake = 0,
+      passRoom = 0,
       draft = 0,
       total = 0,
       left = 0,
@@ -1305,11 +1308,25 @@ export function race(saved, start = "rolling") {
             straightLimit ??= brakeLimit(traction, state.tuck ? r.posture : 0);
             guard = approachGuard(room, closing, straightLimit);
           }
-          if (guard)
-            emergency = Math.max(
-              emergency,
-              guard * wheelBrake(v, entrySpeed[q.id], safeGap, applied[q.id]),
-            );
+          if (guard) {
+            const demand = wheelBrake(v, entrySpeed[q.id], safeGap, applied[q.id]);
+            emergency = Math.max(emergency, guard * demand);
+            if (unassisted) {
+              // Count only separation the player is already creating.
+              // A leader moving into the same lane consumes that speed.
+              if (guard < 1 && q.v > 2 && dx * r.crossSpeed > 0) {
+                const side = Math.sign(dx);
+                const separating = side * r.crossSpeed - Math.max(0, side * q.crossSpeed);
+                const remaining = 0.66 - w;
+                const eased = passingGuard(guard, remaining, separating);
+                if (eased < guard) {
+                  passRoom = Math.max(passRoom, remaining);
+                  guard = eased;
+                }
+              }
+              passingBrake = Math.max(passingBrake, guard * demand);
+            }
+          }
         }
         // Leave room to coast when the next wheel reaches the exit first.
         if (!unassisted && cornering && room < 8)
@@ -1358,6 +1375,10 @@ export function race(saved, start = "rolling") {
     }
     traffic.straightLimit = straightLimit;
     traffic.emergency = emergency;
+    if (r === p) {
+      traffic.passingBrake = passingBrake;
+      traffic.passRoom = passRoom;
+    }
     traffic.draft =
       total > draft || (left && right && draft)
         ? bunchShelter(draft, total, left, right)
@@ -2372,6 +2393,12 @@ export function race(saved, start = "rolling") {
           lane.limit = lateral;
           state.trafficLane = lane;
         }
+      }
+      // Wait for the rear scan before accepting a pass. A closing
+      // rider beside us or a narrow verge can still block the exit.
+      if (freeSteer && traffic.passRoom && intent * prior >= 0) {
+        const space = Math.min(traffic.edge, prior > 0 ? high : -low) - Math.sign(prior) * startX;
+        if (space >= traffic.passRoom + 0.1) traffic.emergency = traffic.passingBrake;
       }
       const wetLine = state.weather === 1 && Math.abs(startX) < paintReach + v * maxCrossFraction * dt;
       const ramp = freeSteer && (intent || state.steerTiming || wetLine) && !traffic.emergency

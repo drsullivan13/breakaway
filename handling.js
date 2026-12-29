@@ -93,6 +93,15 @@ export function approachGuard(gap, closing, limit) {
   return Math.max(0, Math.min(1, 1 - spare / (0.2 + 0.35 * closing)));
 }
 
+// A bike already moving out of a draft may clear the wheel during
+// the early part of the spacing ramp. Shorten only that ramp, retaining
+// the full stopping distance and reaction margin when guard reaches 1.
+export function passingGuard(guard, remaining, separating) {
+  if (separating * 0.5 <= remaining) return guard;
+  const ramp = Math.max(0.1, remaining / (0.5 * separating));
+  return Math.max(0, 1 - (1 - guard) / ramp);
+}
+
 export function cornerBrake(limit, grip, lateralLoad) {
   return limit * brakeFraction(7.8 * grip * grip, lateralLoad);
 }
