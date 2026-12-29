@@ -241,6 +241,20 @@ export function vergeContact(state, x, limit, intent, speed, edgeSpeed) {
 
 const steeringDecay = Math.exp(-10 * steeringStep);
 
+// Project the remaining lateral room after trapezoidal travel. For
+// outgoing speed v we need v² <= 2a * (gap - h * (u + v) / 2).
+// Only ease the last 40 cm beside another rider. Never move the bike
+// away from them or change the player's longitudinal brake pressure.
+function trafficSpeed(u, v, gap, a, h) {
+  if (gap >= 0.4 || v * v <= a * (2 * gap - h * (u + v))) return v;
+  // A late cut-in may leave too little room. Shed speed at the available
+  // rate until the hard clearance limit, without reversing direction.
+  if (u > 0 && u * u >= 2 * a * gap) return Math.min(v, Math.max(0, u - a * h));
+  const half = 0.5 * a * h;
+  const remaining = 2 * gap - h * u;
+  return remaining > 0 ? Math.sqrt(a * remaining + half * half) - half : 0;
+}
+
 // Positive steer points right. In road coordinates a straight-running bike
 // picks up outward velocity as the road turns underneath it. Only the bars
 // generate a cornering force. At the verge the rider must turn back in.
@@ -260,6 +274,7 @@ export function steerBike(r, steer, held, low, high, grip, curve, wind, brake, d
   const maximum = Math.min(4.5 * grip * grip, speed * 1.3);
   const speedSquared = speed * speed;
   const max = speed * maxCrossFraction;
+  const traffic = low > -roadLimit || high < roadLimit;
   let steerLoad = r.steerLoad ?? 0;
   let speedResponse = 0;
   contact.edgeSpeed = contact.edgeLoss = 0;
@@ -330,7 +345,18 @@ export function steerBike(r, steer, held, low, high, grip, curve, wind, brake, d
     // same steering force turns a faster bike less. Accumulate both terms
     // for the midpoint speed correction after the wheel solver runs.
     speedResponse += (turn - force) * h;
-    const next = Math.max(-max, Math.min(max, across + (turn + command) * h));
+    let next = Math.max(-max, Math.min(max, across + (turn + command) * h));
+    if (traffic && next) {
+      const side = next > 0 ? 1 : -1;
+      const bound = side > 0 ? high : -low;
+      if (bound < roadLimit) {
+        const safe = side * trafficSpeed(side * across, side * next, bound - side * x, maximum, h);
+        if (safe !== next) {
+          next = safe;
+          speedResponse = 0;
+        }
+      }
+    }
     x += (across + next) * h * 0.5;
     across = next;
     if (x <= low || x >= high) {

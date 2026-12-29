@@ -4,7 +4,7 @@ import { steerBike } from "../handling.js";
 import { fetchAsset } from "./assets.mjs";
 import assert from "node:assert/strict";
 global.fetch = fetchAsset;
-const { race, roadDistance } = await import("../race.js");
+const { race, roadDistance, roadGrip } = await import("../race.js");
 const { riderHeading } = await import("../tracking-camera.js");
 function solo(v = 7, s = 14400) {
   const sim = race();
@@ -196,6 +196,63 @@ for (const hz of [8, 24, 60, 120]) {
   }
 }
 console.log("Side-by-side power, steering clearance and corner load passed");
+
+// Move a metre toward a parallel rider. Check the whole approach,
+// including the last step where a hard clamp used to snap heading to zero.
+for (const weather of [0, 1, 2]) {
+  const samples = [];
+  for (const hz of [8, 24, 60, 120, 144]) {
+    for (const sign of [-1, 1]) {
+      const sim = race();
+      const p = sim.p, q = sim.group[9];
+      sim.group.splice(0, sim.group.length, q, p);
+      Object.assign(sim, { direct: true, weather, steer: sign, power: 380 });
+      Object.assign(p, { s: 14610, x: 0, v: 10, watts: 380 });
+      Object.assign(q, { s: 14610.4, x: sign * 1.65, v: 10 });
+      for (let i = 1; i <= 2.5 * hz; i++) {
+        const previous = sign * p.crossSpeed;
+        sim.tick(1 / hz);
+        const speed = sign * p.crossSpeed;
+        assert(speed >= 0);
+        assert((previous - speed) * hz <= 4.5 * roadGrip(weather) ** 2 + 0.01);
+        assert(sign * (q.x - p.x) >= 0.66 - 1e-8);
+        assert.equal(sim.braking, 0);
+        assert.equal(p.watts, 380);
+        if (i === hz) samples.push(sign * p.x);
+      }
+      assert(Math.abs(sign * p.x - 0.99) < 0.001);
+      assert(Math.abs(p.crossSpeed) < 0.001);
+      sim.steer = -sign;
+      sim.tick(1 / hz);
+      assert(p.crossSpeed * sign < 0, "countersteering must respond immediately");
+    }
+  }
+  const spread = Math.max(...samples) - Math.min(...samples);
+  console.log("Side-by-side approach at one second", { weather, spread });
+  assert(spread < 0.005);
+}
+
+// A rider cuts in with just 8 cm of spare room. The fallback may
+// arrest sideways motion at the boundary, but must not register a verge
+// hit, take over steering, or charge a second braking force.
+for (const hz of [8, 30, 60, 144]) {
+  for (const sign of [-1, 1]) {
+    const bike = { x: 0, v: 12, bank: 0, crossSpeed: 1.6 * sign };
+    const contact = {};
+    for (let i = 0; i < hz / 2; i++) {
+      const before = bike.x;
+      bike.x = steerBike(bike, 0, 0, sign < 0 ? -0.08 : -3, sign > 0 ? 0.08 : 3,
+        1, 0, 0, 3, 1 / hz, contact, 3);
+      assert(sign * (bike.x - before) >= 0 && sign * bike.x <= 0.08);
+      assert.equal(contact.edgeLoss, 0);
+      assert.equal(contact.edgeSpeed, 0);
+      assert.equal(contact.brakeGrip, 1);
+      assert.equal(bike.steerLoad, 0);
+    }
+    assert.equal(sign * bike.x, 0.08);
+    assert.equal(Math.abs(bike.crossSpeed), 0);
+  }
+}
 
 // A key released before the next frame still reaches the first physics
 // step. In direct control the remaining steps must match a lifted thumb.
