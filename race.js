@@ -1206,9 +1206,13 @@ export function race(saved, start = "rolling") {
       if (room > 13 && (tow || blocking || !r.team)) break;
       const dx = r.x - q.x;
       const w = Math.abs(dx);
-      // Reuse this gap and lateral separation for steering. The clearance
-      // window ends at 7 m, before any early exit for drafting at 13 m.
-      if (room < 7 && needsClearance(room, w, v - q.v, extended)) {
+      // Keep a passing lane beside a stopped wheel if moving back
+      // behind it would leave too little distance to brake. Reuse the
+      // existing forward scan and leave manual steering unchanged.
+      if (
+        (room < 7 || (room <= 13 && !unassisted && q.v < 2 && w >= 0.66)) &&
+        needsClearance(room, w, v - q.v, extended)
+      ) {
         reserveLane(r.x, q.x);
         // Stagger adjacent wheels before a narrowing verge forces a merge.
         if (
@@ -2395,15 +2399,19 @@ export function race(saved, start = "rolling") {
         else if (r.waiting) r.waiting = 0;
         stepping = r.waiting > 5;
         const rate = stepping ? 0.32 : Math.min(0.98, v * 0.16 + 0.2, v * 0.32);
-        const desired =
-          Math.abs(delta) < 0.045 ? 0 : clamp(delta * 2.35, -rate, rate);
-        sideways = prior + clamp(desired - prior, -2.15 * dt, 2.15 * dt);
-        x = clamp(
-          clamp(r.x + clamp(sideways, -rate, rate) * dt, low, high),
-          -lateral,
-          lateral,
-        );
-        r.crossSpeed = clamp((x - r.x) / Math.max(dt, 0.0001), -rate, rate);
+        // Integrate the lateral acceleration up to the requested speed.
+        // Travel at that speed only for the remaining part of the step.
+        const initial = clamp(prior, -rate, rate);
+        const desired = Math.abs(delta) < 0.045
+          ? 0
+          : clamp((delta - 0.5 * dt * initial) * 2.35, -rate, rate);
+        const acceleration = 2.15;
+        const change = clamp(desired - initial, -acceleration * dt, acceleration * dt);
+        const next = initial + change;
+        const ramp = Math.abs(next - initial) / acceleration;
+        const wanted = r.x + next * dt + (initial - next) * ramp * 0.5;
+        x = clamp(clamp(wanted, low, high), -lateral, lateral);
+        r.crossSpeed = x === wanted ? next : 0;
         const targetBank = clamp(
           (prior - r.crossSpeed) / Math.max(dt, 0.001) / 9.81,
           -0.105,

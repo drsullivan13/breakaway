@@ -103,3 +103,47 @@ for (const side of [-1, 1]) {
   assert.equal(r.trafficLane, null);
   assert.equal(r.draftGuide(air).status, "");
 }
+
+// From rest across the road, integrate the initial push and the partial
+// step that reaches the speed cap. After that the wheel ahead also moves,
+// so compare the whole two-second pass with the highest-rate replay.
+const reference = [];
+for (const hz of [144, 120, 48, 24, 16, 8]) {
+  const sim = scenario(race);
+  const rider = sim.group[8];
+  let maxError = 0;
+  for (let i = 1; i <= 2 * hz; i++) {
+    sim.tick(1 / hz);
+    const t = i / hz;
+    if (t <= 0.625) {
+      const ramp = Math.min(t, 0.98 / 2.15);
+      const distance = 0.5 * 2.15 * ramp ** 2 + 0.98 * (t - ramp);
+      assert(Math.abs(rider.x + distance) < 1e-9);
+      assert(Math.abs(rider.crossSpeed + 2.15 * ramp) < 1e-9);
+    }
+    if (i % (hz / 8)) continue;
+    if (hz === 144) reference.push(rider.x);
+    else maxError = Math.max(maxError, Math.abs(rider.x - reference[t * 8 - 1]));
+  }
+  assert(maxError < 0.075, "climbing pass diverged by more than 7.5 cm");
+  console.log({ hz, maxError });
+}
+
+// A fast rider starts to merge behind a stopped wheel just outside
+// the ordinary 7 m clearance window. Keep the existing route past it.
+for (const side of [-1, 1]) {
+  for (const hz of [8, 30, 60, 144]) {
+    const sim = race();
+    const rider = sim.group[8], stopped = sim.group[9];
+    sim.group.splice(0, sim.group.length, stopped, rider);
+    Object.assign(rider, { s: 7000, v: 8.4, x: 0, crossSpeed: 0.9 * side });
+    Object.assign(stopped, { s: 7007.55, v: 0, x: 0.68 * side });
+    for (let i = 0; i < 1.5 * hz; i++) {
+      const speed = rider.v;
+      sim.tick(1 / hz);
+      assert((stopped.x - rider.x) * side >= 0.66 - 1e-9);
+      assert((speed - rider.v) * hz < 1, "abrupt brake behind stopped wheel");
+    }
+    assert(rider.s > stopped.s);
+  }
+}
