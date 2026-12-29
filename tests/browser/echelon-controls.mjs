@@ -12,7 +12,6 @@ try {
   page.setDefaultTimeout(85000);
   const errors = trackErrors(page);
   await page.addInitScript(manualRaceFrames);
-  await page.addInitScript(() => localStorage.setItem("breakaway-touch", "buttons"));
   await serveModule(page, "tests/helpers/echelon-scenario.mjs");
   await page.goto("http://localhost:3000");
   await page.evaluate(async () => {
@@ -39,6 +38,7 @@ try {
     console.log(label);
   };
   await step(0);
+  await page.tap("#pad-menu");
   await step(120);
   assert.match(await page.innerText(".wind"), /Echelon/i);
   await shot("phone");
@@ -51,7 +51,8 @@ try {
   // the same wake. Wait for actual exposure before suggesting a move.
   assert.equal(await page.locator("[data-code=KeyW].active").count(), 0);
   assert.match(await page.innerText(".wind"), /Sheltered/i);
-  const draft = await page.innerText("#speed .sheltered");
+  await page.tap("#pad-menu");
+  const draft = await page.innerText("#course-info .sheltered");
   assert(parseInt(draft.match(/\d+/)[0], 10) >= 30);
   await shot("manual");
   assert.deepEqual(errors, []);

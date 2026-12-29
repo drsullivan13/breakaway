@@ -25,6 +25,10 @@ try {
     for (let i = 0; i <= 16; i++) window.ride((now += 250));
     const hud = document.querySelector("#hud");
     hud.setPointerCapture = () => {};
+    const stick = document.querySelector("#stick");
+    const base = stick.getBoundingClientRect();
+    const x = base.left + base.width / 2, y = base.top + base.height / 2;
+    const radius = (base.width - stick.querySelector("i").getBoundingClientRect().width) / 2;
     const results = [];
     const tick = window.sim.tick;
     let sprint = 0, work = 0;
@@ -59,12 +63,12 @@ try {
                   pointerId: 7,
                   pointerType: "touch",
                   button: 0,
-                  clientX: 140,
-                  clientY:
-                    type === "pointerdown" ? 400 : code === "push" ? 316 : code === "sprint" ? 260 : 484,
+                  bubbles: true,
+                  clientX: x,
+                  clientY: y + radius * (type === "pointerdown" ? 0 : code === "push" ? -0.7 : code === "sprint" ? -1 : 0.58),
                 });
             Object.defineProperty(e, "timeStamp", { value: start + offset });
-            (key ? window : hud).dispatchEvent(e);
+            (key ? window : stick).dispatchEvent(e);
           }
           window.ride(now);
         }

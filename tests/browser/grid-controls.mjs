@@ -1,4 +1,4 @@
-import { launchBrowser, trackErrors, manualRaceFrames } from "../helpers/browser.mjs";
+import { launchBrowser, trackErrors, manualRaceFrames, stickPoint } from "../helpers/browser.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 fs.mkdirSync("../scratch", { recursive: true });
@@ -19,7 +19,6 @@ try {
     );
     if (tile) surveyRequests.add(tile[1]);
   });
-  await page.addInitScript(() => localStorage.setItem("breakaway-touch", "buttons"));
   await page.goto("http://localhost:3000");
   await page.tap("#start");
   await page.waitForSelector("#start-signal");
@@ -40,7 +39,8 @@ try {
       JSON.parse(localStorage.getItem("breakaway-stage17-v1")),
     );
   await step(0);
-  await page.tap("[data-code=ArrowUp]");
+  const push = (await stickPoint(page))(0, -0.7);
+  await page.touchscreen.tap(push.x, push.y);
   await step(310);
   assert.match(await page.innerText("#numbers"), /10\/176/);
   await shot("phone");

@@ -1,21 +1,9 @@
-// Keep the steering origin under the initial contact. A centred drag
-// releases the bars even while the same thumb is working the brake.
 import { inputCapacity } from "./input-timing.js";
 import { trafficEdges } from "../ui/draft-meter.js";
 import { clamp, shoulder } from "../race.js";
 
-// Reserve 12 CSS pixels at the edge for thumb travel. Preserve the
-// centre response through the vertical gesture's 14 px drift allowance,
-// then add just enough quadratic gain to reach full lock at the margin.
-function edgeGain(room, travel) {
-  const reach = Math.max(28, room - 12);
-  return Math.max(0, travel + 7 - reach) / ((reach - 14) ** 2);
-}
-
 export function lineControl(hud, guide, current, timing, thumbBrake, thumbEffort, thumbSprint, stick) {
   let id = null,
-    touch,
-    onStick = false,
     radius,
     effort = 0,
     braking = 0,
@@ -26,8 +14,6 @@ export function lineControl(hud, guide, current, timing, thumbBrake, thumbEffort
     startX,
     startY,
     travel,
-    leftGain,
-    rightGain,
     brakeStart,
     brakeTravel,
     race;
@@ -64,8 +50,7 @@ export function lineControl(hud, guide, current, timing, thumbBrake, thumbEffort
     if (race) race.pointerSteer = null;
     race = null;
     guide.hidden = true;
-    if (onStick) {
-      onStick = false;
+    if (stick) {
       knob.style.transform = "";
       stick.classList.remove("held", "sprinting", "braking");
     }
@@ -77,7 +62,7 @@ export function lineControl(hud, guide, current, timing, thumbBrake, thumbEffort
   function positionGuide() {
     const boxes = [
       ...hud.querySelectorAll(
-        "#top, #raceboard, #navigation, #notice, #mark, .panel, #actions, #drive, #turn-guide, #stick, #pad-keys",
+        "#top, #raceboard, #navigation, #notice, #mark, .panel, #actions, #drive, #turn-guide",
       ),
     ]
       .map((el) => el.getBoundingClientRect())
@@ -130,7 +115,7 @@ export function lineControl(hud, guide, current, timing, thumbBrake, thumbEffort
   const edges = trafficEdges(guide);
   let left, width, target, position;
   function update() {
-    if (!race || onStick || race.pointerSteer === null) return;
+    if (!race || stick || race.pointerSteer === null) return;
     const limit = Math.min(2.68, shoulder(race.p.s) - 0.61);
     const zone = race.shelterBand;
     const lane = race.rear ? null : race.trafficLane;
@@ -151,45 +136,36 @@ export function lineControl(hud, guide, current, timing, thumbBrake, thumbEffort
     if (position !== bike) dot.style.transform = "translateX(" + (position = bike) + "px)";
   }
   hud.addEventListener("pointerdown", (event) => {
-    // Ignore controls, labels and the gaps between buttons. Only open
-    // space in the race view can acquire the steering pointer.
-    if (id !== null || event.button !== 0) return;
-    if (event.target !== hud && event.target !== stick) return;
+    // On phones only the stick owns driving input. A second finger can
+    // use the other controls without steering or moving the origin.
+    if (id !== null || event.button !== 0 || event.target !== (stick ?? hud)) return;
     race = current();
     if (!race) return;
     pending = false;
     id = event.pointerId;
-    touch = event.pointerType === "touch";
-    if (touch) event.preventDefault();
+    if (event.pointerType === "touch") event.preventDefault();
     hud.setPointerCapture(id);
-    onStick = event.target === stick;
-    if (onStick) {
+    if (stick) {
       // Keep the origin fixed across both axes. Read geometry before
       // changing styles and never query layout during a drag.
       const bounds = stick.getBoundingClientRect();
       startX = bounds.left + bounds.width / 2;
       startY = bounds.top + bounds.height / 2;
-      radius = bounds.width * .31;
-      // Inner travel adjusts effort. The outer ring is a proportional
-      // brake below centre and a momentary sprint above it.
-      brakeStart = radius;
-      brakeTravel = radius * 0.45;
+      // The knob can travel from centre to the inside of the ring.
+      // Each axis works independently, including on diagonal drags.
+      radius = (bounds.width - knob.getBoundingClientRect().width) / 2;
+      travel = radius - 7;
+      brakeStart = radius * 0.6;
+      brakeTravel = radius - brakeStart;
       stick.classList.add("held");
       move(event);
       return;
     }
     startX = event.clientX;
     startY = event.clientY;
-    const width = innerWidth;
-    travel = clamp(width * 0.125, 40, 64);
-    leftGain = touch ? edgeGain(startX, travel) : 0;
-    rightGain = touch ? edgeGain(width - startX, travel) : 0;
-    // Fix the lever range at touch-down. Leave space for the phone's
-    // home indicator when possible, and keep even the shortest pull
-    // beyond the 32 px steering drift band with 16 px of modulation.
-    const full = touch ? clamp(Math.floor(innerHeight - startY) - 24, 52, 132) : 120;
-    brakeStart = touch ? Math.round(full * 0.7) : 24;
-    brakeTravel = full - brakeStart;
+    travel = clamp(innerWidth * 0.125, 40, 64);
+    brakeStart = 24;
+    brakeTravel = 96;
   });
   function setEffort(next, time) {
     if (next > 0 && effort <= 0) pace = race.power;
@@ -205,41 +181,32 @@ export function lineControl(hud, guide, current, timing, thumbBrake, thumbEffort
     if (!braking && pressure) race.action("Space");
     if (pressure !== braking) thumbBrake?.(pressure, event.timeStamp);
     braking = pressure;
-    if (touch || onStick) {
-      // A thumb sweeps in an arc. Widen the neutral band during turns
-      // while keeping full effort at the same vertical reach.
-      const neutral = onStick ? Math.min(16, 8 + sideways * .15) : clamp(sideways * 0.5, 16, 32);
-      // Sliding back from the lever crosses the entire effort zone.
-      // Hold watts until the thumb returns to centre or pushes forward.
-      releasingBrake = !!pressure || (releasingBrake && dy > 16);
-      // A long push acts like Shift. Restore the pace from the start
-      // of the push, including any frames spent crossing the effort zone.
-      // A shorter release threshold avoids toggling on a turn.
-      const sprint = onStick
-        ? dy <= -radius * (sprinting ? 1 : 1.25)
-        : dy <= (sprinting ? -104 : -128);
-      if (sprint && !sprinting) {
-        if (effort > 0) race.power = pace;
-        race.action("Sprint");
-      }
-      if (sprint !== sprinting) thumbSprint?.(sprint, event.timeStamp);
-      sprinting = sprint;
-      releasingSprint = sprint || (releasingSprint && dy < -16);
-      const limit = onStick ? radius : 84;
-      const next = releasingBrake || releasingSprint
-        ? 0
-        : -Math.sign(dy) * clamp((vertical - neutral) / (limit - neutral), 0, 1);
-      // A sprint restores the pre-push pace. Discard any pending
-      // effort from crossing that zone since the last display frame.
-      setEffort(next, sprint && effort > 0 ? undefined : event.timeStamp);
+    if (!stick) return;
+    // Allow a little vertical drift when steering. The inner range sets
+    // pace and the rim engages a momentary sprint or proportional brake.
+    const neutral = Math.min(14, 7 + sideways * 0.15);
+    releasingBrake = !!pressure || (releasingBrake && dy > neutral);
+    const sprint = dy <= -radius * (sprinting ? 0.78 : 0.96);
+    if (sprint && !sprinting) {
+      if (effort > 0) race.power = pace;
+      race.action("Sprint");
     }
+    if (sprint !== sprinting) thumbSprint?.(sprint, event.timeStamp);
+    sprinting = sprint;
+    releasingSprint = sprint || (releasingSprint && dy < -neutral);
+    const next = releasingBrake || releasingSprint
+      ? 0
+      : -Math.sign(dy) * clamp((vertical - neutral) / (radius * 0.55 - neutral), 0, 1);
+    // A sprint restores the pre-push pace. Discard pending effort
+    // from crossing the adjustment zone since the last display frame.
+    setEffort(next, sprint && effort > 0 ? undefined : event.timeStamp);
   }
   function move(event, paint = true) {
     const dx = event.clientX - startX,
       dy = event.clientY - startY;
     const sideways = Math.abs(dx), vertical = Math.abs(dy);
     dragEffort(event, dy, sideways, vertical);
-    if (onStick && paint) {
+    if (stick && paint) {
       const scale = radius / Math.max(radius, Math.hypot(dx, dy));
       knob.style.transform = "translate3d(" + Math.round(dx * scale) + "px," +
         Math.round(dy * scale) + "px,0)";
@@ -250,15 +217,13 @@ export function lineControl(hud, guide, current, timing, thumbBrake, thumbEffort
       // Ignore incidental drift on a vertical drag. The fixed stick
       // always uses the same seven-pixel centre on the steering axis.
       if (sideways <= 7) return;
-      if (!onStick && (touch ? sideways <= Math.min(14, vertical / 6) : sideways < vertical)) return;
+      if (!stick && sideways < vertical) return;
       race.action(dx > 0 ? "ArrowRight" : "ArrowLeft");
-      if (!onStick) positionGuide();
+      if (!stick) positionGuide();
     }
     // A progressive response leaves room for small corrections and
     // reaches the same maximum steering force as a held key.
-    const gain = onStick ? 0 : dx < 0 ? leftGain : rightGain;
-    const extra = gain && sideways > 14 ? gain * (sideways - 14) ** 2 : 0;
-    const amount = clamp((sideways + extra - 7) / (onStick ? radius - 7 : travel), 0, 1);
+    const amount = clamp((sideways - 7) / travel, 0, 1);
     race.pointerSteer = Math.sign(dx) * amount * (0.45 + 0.55 * amount);
     timing?.change(race.pointerSteer, event.timeStamp);
   }

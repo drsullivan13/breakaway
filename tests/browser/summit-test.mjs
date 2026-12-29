@@ -107,6 +107,7 @@ try {
         window.gains.every((node) => node.gain.value > 0.5),
     ),
   );
+  await p.tap("#pad-menu");
   await p.tap("#radio-open");
   await p.waitForFunction(() => window.gains[0].context.state === "suspended");
   await p.tap("#back-to-race");

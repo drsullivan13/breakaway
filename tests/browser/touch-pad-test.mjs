@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { launchBrowser, manualRaceFrames } from "../helpers/browser.mjs";
+import { launchBrowser, manualRaceFrames, stickPoint } from "../helpers/browser.mjs";
 
 // Use the real race and browser pointer capture. Only replace the renderer
 // so the same finger movements can be sampled without waiting on a GPU.
@@ -44,11 +44,21 @@ try {
   };
   // Returning phones can have the original button grid saved.
   await page.goto("http://localhost:3000/");
+  await page.tap("#help");
+  await page.tap("#resume");
+  assert(
+    await page.isVisible("#start:enabled"),
+    "closing help must not also start a race",
+  );
   await page.evaluate(() => localStorage.setItem("breakaway-touch", "both"));
   await start("?practice=descent");
   assert((await page.isHidden("#drive")) && (await page.isHidden("#actions")));
-  assert.equal(await page.locator("#pad-keys button").count(), 4);
-  for (const control of ["#pad-wheel button", "#actions [data-code=KeyT]"]) {
+  assert.deepEqual(await page.locator("#pad-keys button").allInnerTexts(), [
+    "Look Back",
+    "Fuel",
+    "Tuck",
+  ]);
+  for (const control of ["#actions [data-code=KeyW]", "#pad-tuck button"]) {
     for (const active of ["true", "false"]) {
       if (control.startsWith("#actions")) await page.tap("#pad-menu");
       await page.tap(control);
@@ -56,22 +66,22 @@ try {
       assert.equal(await page.getAttribute(control, "aria-pressed"), active);
     }
   }
-  const centre = await at("#stick");
-  const offset = (dx, dy) => ({ x: centre.x + dx, y: centre.y + dy, id: 1 });
+  const offset = await stickPoint(page);
+  const centre = offset();
   const original = await frame();
   await touch("Start", centre);
-  await touch("Move", offset(5, -5));
+  await touch("Move", offset(0.1, -0.1));
   assert.deepEqual(await frame(), original);
-  await touch("Move", offset(22, 0));
+  await touch("Move", offset(0.5, 0));
   await page.waitForFunction(() => window.sim.pointerSteer > 0);
   const partial = await frame();
   assert(partial.steer > 0 && partial.steer < 0.5);
-  await touch("Move", offset(50, -48));
+  await touch("Move", offset(1.01, -0.55));
   await page.waitForFunction(() => window.sim.pointerSteer === 1);
   const up = await frame();
   assert.equal(up.steer, 1);
   assert(up.power > original.power && !up.sprinting);
-  await touch("Move", offset(-50, 37));
+  await touch("Move", offset(-1.01, 0.55));
   await page.waitForFunction(() => window.sim.pointerSteer === -1);
   const down = await frame();
   assert(down.power < up.power && !down.brake);
@@ -83,9 +93,9 @@ try {
   ]) {
     const sprint = control === "sprint";
     const selector = sprint ? "#stick.sprinting" : "#stick.braking";
-    const left = offset(-48, 0);
+    const left = offset(-1.01, 0);
     await touch("Start", left);
-    await touch("Move", offset(-48, sprint ? -69 : 69));
+    await touch("Move", offset(-1.01, sprint ? -1.01 : 1.01));
     await page.waitForSelector(selector);
     const hold = await frame();
     assert.equal(hold.steer, -1);
@@ -101,7 +111,7 @@ try {
       "",
     );
   }
-  const left = offset(-48, 0);
+  const left = offset(-1.01, 0);
   await touch("Start", left);
   await touch("Start", left, await at("#pad-back button", 2));
   assert.equal((await frame()).steer, -1);
@@ -109,7 +119,17 @@ try {
   await touch("End");
   await frame();
   assert.equal(await page.getAttribute("#rear", "aria-pressed"), "false");
-  await page.tap("#pad-talk button");
+  await touch("Start", left);
+  await touch("Start", left, await at("#pad-tuck button", 2));
+  assert.equal((await frame()).steer, -1);
+  assert.equal(
+    await page.getAttribute("#pad-tuck button", "aria-pressed"),
+    "true",
+  );
+  await touch("End");
+  await frame();
+  await page.tap("#pad-menu");
+  await page.tap("#radio-open");
   assert(await page.isVisible("#radio[open]"));
   await page.tap("#back-to-race");
   await frame();
@@ -121,7 +141,7 @@ try {
   await page.tap("#pad-menu");
   await frame();
   assert(await page.isVisible("#radio-open"));
-  assert(await page.isVisible("#actions [data-code=KeyT]"));
+  assert(await page.isVisible("#actions [data-code=KeyW]"));
   assert(await page.isVisible("#pad-drawer #meters"));
   await page.tap("#rate");
   assert.equal(await page.getAttribute("#pad-menu", "data-rate"), "4×");
@@ -147,33 +167,18 @@ try {
     assert(await page.isHidden("#fuel-options"));
   }
   await page.tap("#pause");
-  await page.selectOption("#touch-layout", "thumb");
-  await page.tap("#resume");
-  assert(
-    (await page.isHidden("#pad-controls")) && (await page.isHidden("#drive")),
-  );
-  assert(await page.isVisible("#actions [data-code=KeyW]"));
-  await page.tap("#pause");
-  await page.selectOption("#touch-layout", "buttons");
-  await page.tap("#resume");
-  assert(await page.isVisible("#drive [data-code=Space]"));
-  assert(await page.isVisible("#actions [data-code=KeyD]"));
-  assert(await page.isVisible("#top #rear"));
-  assert(await page.isVisible("#meters #supply-levels"));
-  assert.equal(
-    await page.evaluate(() => localStorage.getItem("breakaway-touch")),
-    "buttons",
-  );
-  await page.tap("#pause");
-  await page.selectOption("#touch-layout", "pad");
+  assert.equal(await page.locator("#touch-layout").count(), 0);
   await page.tap("#resume");
   assert(await page.isVisible("#pad-back [data-code=KeyL]"));
-  assert(await page.isHidden("#drive"));
-  assert.equal(await page.locator("[data-code=Space]").count(), 1);
+  assert(await page.isVisible("#stick"));
+  assert.equal(await page.locator("#bottom button").count(), 0);
   console.log(
-    "Proportional steering, effort, two-finger holds, cancellation, Pause and saved layouts passed",
+    "Proportional steering, effort, two-finger holds, cancellation, Pause and fuel passed",
   );
 
+  await start("?practice=finish");
+  assert(await page.isVisible("#stick"));
+  assert.equal(await page.locator("#pad-keys button:visible").count(), 3);
   await start("?practice=wind");
   assert(await page.isVisible("#pad-wind .draft-scale"));
   assert(await page.isVisible("#pad-wind .wind"));

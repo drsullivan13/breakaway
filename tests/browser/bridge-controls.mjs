@@ -36,7 +36,6 @@ try {
     ([pack, lone]) => localStorage.setItem("breakaway-stage17-v1", location.search === "?solo" ? lone : pack),
     [r.checkpoint(), solo],
   );
-  await page.addInitScript(() => localStorage.setItem("breakaway-touch", "buttons"));
   await page.goto("http://localhost:3000");
   // Hold the offer during screenshots. The solo reload below restores
   // real time for the chase, pause, resume and catch.
@@ -49,9 +48,11 @@ try {
   });
   await step();
   const b = page.locator("#bridge");
+  await page.tap("#pad-menu");
   await b.waitFor({ state: "visible" });
   console.log(await b.innerText());
   assert.match(await b.innerText(), /Cover #10/);
+  await page.tap("#pad-menu");
   const marker = page.locator("#mark");
   const prefix = "../scratch/" + (desktop ? "wide-" : "") + "bridge-";
   await page.waitForSelector('#mark[data-state="attack"]:enabled');
@@ -64,19 +65,20 @@ try {
   if (desktop) await marker.click({ force: true });
   else await marker.tap({ force: true });
   await step();
-  await page.waitForSelector("#bridge[aria-pressed=true]");
+  await page.waitForSelector("#bridge[aria-pressed=true]", {state: "attached"});
   await page.waitForSelector('#mark[data-state="chase"]:disabled');
   await page.screenshot({ path: prefix + "chase.jpg", quality: 97 });
   await page.keyboard.press("e");
   await step();
-  await page.waitForSelector("#bridge[aria-pressed=false]");
+  await page.waitForSelector("#bridge[aria-pressed=false]", {state: "attached"});
   // Isolate the catch from riders overtaking the target during the test.
   await page.goto("http://localhost:3000/?solo");
   await page.tap("#continue");
+  await page.tap("#pad-menu");
   await b.waitFor({ state: "visible" });
   assert.match(await b.innerText(), /Cover #10/);
   await b.tap();
-  await page.waitForSelector("#bridge[aria-pressed=true]");
+  await page.waitForSelector("#bridge[aria-pressed=true]", {state: "attached"});
   await page.waitForFunction(
     () => document.querySelector("#mark b").textContent === "Closing",
   );
@@ -88,6 +90,7 @@ try {
   assert.equal(save.inventory.bridgeId, 9);
   assert.equal(save.stats.efforts, 1);
   await page.tap("#resume");
+  await page.tap("#pad-menu");
   await page.tap("#rate");
   await page.waitForFunction(
     () => document.querySelector('[data-code="KeyW"]').innerText === "#10",

@@ -34,10 +34,17 @@ let r,
   last,
   playing = false,
   rate = 1;
+// Choose one layout for the whole ride, including rotation and Continue.
+// Mobile WebViews may report no touch points even on a phone.
+const mobile =
+  navigator.maxTouchPoints > 0 ||
+  matchMedia("(pointer: coarse), (max-width: 760px), (max-width: 1024px) and (max-height: 540px)").matches ||
+  navigator.userAgentData?.mobile ||
+  /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
 const keys = raceInputs();
 const line = lineControl($("#hud"), $("#line-guide"), () =>
   playing && !keys.has("ArrowLeft") && !keys.has("ArrowRight") ? r : null,
-  keys.timing, keys.thumbBrake, keys.thumbEffort, keys.thumbSprint, $("#stick"),
+  keys.timing, keys.thumbBrake, keys.thumbEffort, keys.thumbSprint, mobile ? $("#stick") : null,
 );
 const view = import("./engine.js");
 // Report a preload failure when Start or Continue is selected.
@@ -93,27 +100,7 @@ if (!document.fullscreenEnabled) $("#full").hidden = true;
 const refreshReadouts = raceReadouts(
   $("#numbers"), $("#progress"), $("#speed"), $("#meters"), clock,
 );
-const layout = $("#touch-layout");
-const touchDevice = navigator.maxTouchPoints > 0;
-const pad = touchDevice ? touchPad($("#hud"), crosswind, onTap) : null;
-// Old clients saved "both" for the original button grid. Start those
-// riders on the stick too, and keep an explicit return to the grid.
-if (touchDevice) {
-  layout.value = "pad";
-  try {
-    const saved = localStorage.getItem("breakaway-touch");
-    if (saved === "thumb" || saved === "buttons") layout.value = saved;
-  } catch {}
-  pad.layout(layout.value);
-}
-layout.onchange = () => {
-  line.reset();
-  pad?.layout(layout.value);
-  if (dlg.open && !r?.p.finish) showPause();
-  try {
-    localStorage.setItem("breakaway-touch", layout.value);
-  } catch {}
-};
+const pad = mobile ? touchPad($("#hud"), crosswind, onTap) : null;
 const camera = $("#camera");
 try {
   const savedCamera = localStorage.getItem("breakaway-camera");
@@ -230,7 +217,6 @@ function closeRadio() {
   run();
 }
 onTap($("#radio-open"), openRadio);
-onTap($("#pad-talk button"), openRadio);
 $("#back-to-race").onclick = closeRadio;
 radio.oncancel = (event) => {
   event.preventDefault();
@@ -262,17 +248,16 @@ function showPause() {
   const finished = !!r?.p.finish;
   dlg.classList.toggle("finished", finished);
   $("#soundmode").hidden = finished;
-  $("#touchmode").hidden = finished || !touchDevice;
   if (finished && crosswind) $("#info").innerHTML = windResult(r);
   else if (finished && descending) $("#info").innerHTML = descentResult(r);
   else if (finished) closeResults = results($("#info"), r, report(r, clock));
-  else if (pad?.enabled)
-    $("#info").innerHTML = `<div class="pad-help"><p><b>Left stick</b> Steer left or right. Push up to add effort or down to ease off. Push to the top to sprint or the bottom to brake. Release to return to your pace.</p>
-    <p><b>Right buttons</b> Tap Wheel to follow or release a rider. Hold Back to look behind you. Tap Fuel for a drink or gel, or Talk for team radio.</p>
-    <p>The bar under your speed shows sprint reserve. Tap ••• for tuck, team orders, race details and time controls.</p></div>`;
+  else if (pad)
+    $("#info").innerHTML = `<div class="pad-help"><p><b>Joystick</b> Drag the circle left or right to steer. Push up to go faster or pull down to slow down. Push all the way up to sprint or down to brake. Lift to centre the stick.</p>
+    <p><b>Right buttons</b> Tap Fuel for a drink or gel. Tap Tuck to get low or sit up. Hold Look Back for the rear view.</p>
+    <p>The bar under your speed shows sprint reserve. Tap ••• to follow a wheel, open team radio, check race details or speed up time.</p></div>`;
   else
     $("#info").innerHTML = `
- ${crosswind ? "Keep the yellow dot inside the teal band to get at least 30% draft. Try steering first, then use Wheel to compare." : descending ? "Brake before the hairpin. Steer with A/D or the arrows. Hold W or ↑ to accelerate. Q selects a wheel to follow." : practice ? "Use + and − to adjust effort. Save enough energy to pass before the line." : "On the standing grid, use + and − to set your effort before the countdown ends. The clock starts at GO."} Drag left or right to steer. Drag farther to lean harder. Return to the starting point or lift to release the bars. The white marker shows steering input and the yellow dot shows your road position. On touchscreens, slide up to raise effort. Push farther up and hold to sprint. Lift to return to your previous effort. Slide down to ease off or pull farther down to brake. The brake pull shortens near the bottom of the screen. Slide back to the starting point to release the brake without cutting effort. With a mouse, drag down to brake. A longer pull applies more pressure. Lift to release the brake and hold your effort setting.<p>Steer <kbd>A D · ← →</kbd></p><p>Adjust effort <kbd>W S · ↑ ↓</kbd></p><p>Sprint <kbd>Hold Shift</kbd></p><p>Light brake <kbd>X</kbd></p><p>Full brake <kbd>Space</kbd></p><p>Follow or release a wheel <kbd>Q</kbd></p><p>Bridge or cancel a chase <kbd>E</kbd></p><p>Aero tuck · 220 W cap <kbd>T</kbd></p><p>Drink / Eat gel <kbd>H / F</kbd></p><p>Call or release pacer <kbd>R</kbd></p><p>Request or cancel supplies <kbd>B</kbd></p><p>Team radio <kbd>G</kbd></p><p>Pause <kbd>Esc</kbd></p>
+ ${crosswind ? "Keep the yellow dot inside the teal band to get at least 30% draft. Try steering first, then use Wheel to compare." : descending ? "Brake before the hairpin. Steer with A/D or the arrows. Hold W or ↑ to accelerate. Q selects a wheel to follow." : practice ? "Use + and − to adjust effort. Save enough energy to pass before the line." : "On the standing grid, use + and − to set your effort before the countdown ends. The clock starts at GO."} Drag left or right to steer. Drag farther to lean harder. Return to the starting point or lift to release the bars. The white marker shows steering input and the yellow dot shows your road position. With a mouse, drag down to brake. A longer pull applies more pressure. Lift to release the brake and hold your effort setting.<p>Steer <kbd>A D · ← →</kbd></p><p>Adjust effort <kbd>W S · ↑ ↓</kbd></p><p>Sprint <kbd>Hold Shift</kbd></p><p>Light brake <kbd>X</kbd></p><p>Full brake <kbd>Space</kbd></p><p>Follow or release a wheel <kbd>Q</kbd></p><p>Bridge or cancel a chase <kbd>E</kbd></p><p>Aero tuck · 220 W cap <kbd>T</kbd></p><p>Drink / Eat gel <kbd>H / F</kbd></p><p>Call or release pacer <kbd>R</kbd></p><p>Request or cancel supplies <kbd>B</kbd></p><p>Team radio <kbd>G</kbd></p><p>Pause <kbd>Esc</kbd></p>
  Gears shift automatically. Tap Radio to check your gear, see group gaps and choose a teammate. Gaps are measured between groups. Press C to change camera. Side tracking follows you from the clearer side and pulls back in traffic. Hold L or the eye button to look back. Steering stays relative to your bike. Wind varies with altitude. The arrow shows where the air blows relative to you. Draft shows the reduction in air resistance. Radio estimates the extra watts you would need to ride solo at the same speed. The yellow dot is your line across the road. The teal band marks at least 30% draft behind the indicated bib at your current gap. In calm conditions the band appears when a drafting line is available. Traffic can narrow it. Sit just behind and to the indicated side of the rider ahead. Wheel follows the shelter and prioritizes your pacer when in reach. Wheel respects your set power. If Losing wheel appears, raise effort to stay with the rider. Tap Gap opening to start a chase. Tap a red Attack or Sprint label or press E to cover the move. Closing means you are gaining on the rider. Bridge spends reserve at up to 580 W for 38 seconds, then returns to your setting. It follows the wheel if you catch it. For supplies, hold a steady line until the handoff finishes. Steer or brake to release. Drink and eat early. ↑ beside Water or Fuel means absorption is in progress. Radio shows the time remaining. Stay below 337 W to recover. On descents, the turn arrow counts down to the apex. The speed below it is the target for your current line and weather. The countdown estimates when to start braking. Brake now is a cue for you to slow down. Braking means the brakes are engaged. The target turns teal when your speed is at or below it. You control corner braking unless you select Wheel or Bridge. The bike still slows for collision risks. A light brush with the verge lets you keep riding. Hard or sustained contact brings you to a stop. Tap 1× to speed up time.`;
   $("#departure").hidden = practice || (!!r && !r.p.finish);
   $("#display").hidden = !!r;
@@ -318,11 +303,16 @@ function onTap(button, action, enabled = () => true) {
     if (button.contains(document.elementFromPoint(event.clientX, event.clientY)))
       action(event);
   });
+  // WebKit can follow a touch release with a "mouse" click, even on the
+  // control revealed underneath a closing dialog. We already handled it.
+  button.addEventListener("touchend", (event) => {
+    if (event.cancelable) event.preventDefault();
+  }, { passive: false });
   button.onclick = (event) => {
     const touchClick =
       event.pointerType === "touch" ||
       event.sourceCapabilities?.firesTouchEvents ||
-      (!event.pointerType && touchDevice);
+      (!event.pointerType && navigator.maxTouchPoints > 0);
     if ((!event.detail || !touchClick) && enabled()) action(event);
   };
 }
@@ -332,7 +322,7 @@ dlg.oncancel = (e) => {
   if (r?.p.finish) return;
   $("#resume").click();
 };
-$("#resume").onclick = () => {
+onTap($("#resume"), () => {
   dlg.close();
   if (r) {
     if (r.p.finish) {
@@ -346,7 +336,7 @@ $("#resume").onclick = () => {
     }
     run();
   }
-};
+}, () => dlg.open);
 $("#quit").onclick = () => {
   if (practice) return location.assign("./");
   if (!saveOnExit() && !r.p.finish) {
@@ -414,19 +404,18 @@ const refreshControls = raceControls(buttons, $("#notice"));
 for (let b of buttons) {
   const code = b.dataset.code;
   const target = () => b.id === "bridge" ? Number(b.dataset.target) : undefined;
-  const inMenu = () => pad?.enabled && b.closest("#pad-drawer, #fuel-options");
-  b.onpointerdown = (e) => {
-    // Let the browser distinguish taps from scrolling the race menu.
-    if (inMenu()) return;
-    b.setPointerCapture(e.pointerId);
-    press(e.pointerId, code, target(), e.timeStamp);
-  };
-  if (pad && (b.closest("#actions, #fuel-options") || b.id === "bridge")) {
+  if (pad && b.closest("#pad-drawer, #fuel-options")) {
+    // Let the browser distinguish a tap from scrolling the race menu.
     onTap(b, (e) => {
       press(b, code, target(), e.timeStamp);
       keys.release(b, e.timeStamp);
       pad.close();
-    }, inMenu);
+    });
+  } else {
+    b.onpointerdown = (e) => {
+      b.setPointerCapture(e.pointerId);
+      press(e.pointerId, code, target(), e.timeStamp);
+    };
   }
   b.onlostpointercapture =
     b.onpointercancel =
@@ -469,7 +458,7 @@ async function waitForVisibility() {
   }
 }
 const mark = $("#mark");
-const displayPursuit = pursuitMarker(mark);
+const displayPursuit = pursuitMarker(mark, mobile);
 let trackPursuit = pursuitTracker();
 function coverMarked() {
   if (!playing || mark.hidden || mark.disabled || r.rear || r.bridgeId !== null)
@@ -541,13 +530,13 @@ function frame(now) {
   }
   const p = r.p;
   const refresh = now >= next || p.finish;
-  const reading = refresh && refreshReadouts(r, line.effort, riders, pad?.enabled);
+  const reading = refresh && refreshReadouts(r, line.effort, riders, mobile);
   line.update();
   sound.update(r, draw.impact, riders, rate);
   if (refresh) {
     next = now + 80;
     const compact = pad?.compact;
-    if (pad?.enabled) pad.update(r);
+    pad?.update(r);
     updateNavigation(r, now, riders, compact);
     if (!compact) telemetry(r, now, team, reading);
     const nutrition = nutritionCue(r, team, reading.stores);

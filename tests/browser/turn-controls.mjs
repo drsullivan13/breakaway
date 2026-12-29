@@ -49,7 +49,7 @@ try {
     assert.match(await cue.getAttribute("aria-label"), /left hairpin/);
     const conflicts = await cue.evaluate((el) => {
       const box = el.getBoundingClientRect();
-      return ["#top", "#raceboard", "#actions", "#drive", "#meters"].filter((id) => {
+      return ["#top", "#raceboard", "#stick", "#pad-keys"].filter((id) => {
         const b = document.querySelector(id).getBoundingClientRect();
         return b.right > box.left && b.left < box.right &&
           b.bottom > box.top && b.top < box.bottom;

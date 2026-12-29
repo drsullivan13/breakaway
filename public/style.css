@@ -604,7 +604,6 @@ kbd {
     font-size: 10px;
   }
 }
-#touchmode,
 #soundmode,
 #viewmode,
 #conditions,
@@ -618,7 +617,6 @@ kbd {
   padding: 6px 0 12px;
   border-bottom: 1px solid #ffffff26;
 }
-#touch-layout,
 #mix,
 #camera,
 #weather,
@@ -1342,18 +1340,6 @@ dialog.finished {
   border-color: #ffc0b650;
 }
 
-/* Keep the race actions within reach when dragging replaces the drive row. */
-@media (max-height: 540px) {
-  #bottom:has(#drive[hidden]) #actions {
-    bottom: 0;
-    transform: translateX(-50%);
-  }
-}
-@media (orientation: landscape) and (max-height: 540px) {
-  #bottom:has(#drive[hidden]) #actions {
-    transform: none;
-  }
-}
 .thumb-effort {color: var(--y);}
 .thumb-brake {color: #ffad8a;}
 
@@ -1367,8 +1353,8 @@ dialog.finished {
   --right: max(12px, env(safe-area-inset-right));
   --cap: max(8px, env(safe-area-inset-top));
   --heel: max(21px, calc(env(safe-area-inset-bottom) + 8px));
-  --pad-size: clamp(126px, min(37vw, 40vh), 162px);
-  --key: calc(var(--pad-size) * .368);
+  --pad-size: clamp(126px, min(38vw, 40dvh), 162px);
+  --key: calc(var(--pad-size) * .39);
   --glass: #081421d9;
   padding: var(--cap) var(--right) 0 var(--left);
   background: linear-gradient(#04101db3,transparent 24%,transparent 74%,#050d1a73);
@@ -1436,55 +1422,66 @@ dialog.finished {
 }
 #hud.pad #stick, #pad-keys {
   position:fixed; bottom:var(--heel); width:var(--pad-size); height:var(--pad-size);
-  -webkit-tap-highlight-color:transparent; touch-action:none;
+  -webkit-tap-highlight-color:transparent; touch-action:none; z-index:2;
 }
 #stick {
   left:calc(var(--left) + 4px); border-radius:50%;
-  border:1.5px solid #ffffff98;
-  background:radial-gradient(circle,#14223561 33%,#0c172950 37%,#0611229e 94%);
-  box-shadow:0 2px 8px #0003, inset 0 0 0 4px #0b132741;
+  background:radial-gradient(circle,#09142270 30%, #08142397 72%);
+  box-shadow:inset 0 0 0 2px #ffffff91, inset 0 0 0 6px #07152552, 0 2px 8px #0003;
 }
-#pad-controls svg {
-  pointer-events:none; fill:none; stroke:currentColor; stroke-width:2;
-  stroke-linecap:round;stroke-linejoin:round;
-}
-#stick svg {width:100%;height:100%}
 #stick i {
-  pointer-events:none; position:absolute; inset:30%; border-radius:50%;
-  background:radial-gradient(circle at 50% 35%, #46596b, #132231 72%);
-  border:2px solid #ffdf46; box-shadow:0 4px 10px #0007, inset 0 0 0 3px #101b2c;
+  pointer-events:none; position:absolute; inset:31%; border-radius:50%;
+  background:radial-gradient(circle at 45% 35%, #ffea73, var(--y) 65%, #eab921);
+  border:2px solid #fff4b5;
+  box-shadow:0 4px 12px #0007, 0 0 0 4px #09162580, inset 0 -3px 4px #bd800044;
+  transition:transform .1s ease-out;
 }
-#stick i::after {content:"";position:absolute;inset:39%;background:var(--y);border-radius:50%}
-#stick.held {border-color:var(--y); background-color:#111e32a1}
-#stick.held i {background:var(--y)}
-#stick.held i::after {background:#152139}
+#stick i::after {
+  content:"";position:absolute;inset:13%;border-radius:50%;
+  box-shadow:inset 0 1px 3px #8a610069,0 1px 0 #fff7;
+}
+#stick.held {box-shadow:inset 0 0 0 2px #ffdf46df; background-color:#111e325c}
+#stick.held i {transition:none}
+#stick.braking i {background:#ff947d;border-color:#ffdfd1}
+#stick.sprinting i {box-shadow:0 0 0 5px #ffdf465e,0 0 20px #ffdf46}
 #pad-keys {right:calc(var(--right) + 4px)}
+/* Three face buttons around a translucent diamond. */
+#pad-keys::before {
+  content:""; position:absolute; inset:12%; transform:rotate(45deg);
+  border-radius:23%; background:#09152485; border:1px solid #ffffff4d;
+  box-shadow:0 3px 9px #0002;
+}
 #pad-keys > div {
   position:absolute; width:var(--key); height:var(--key); top:50%; left:50%;
-  transform:translate(-50%, -50%); color:#f2f8ff;
+  transform:translate(-50%, -50%);
 }
-#pad-keys #pad-talk {top:18.4%; color:#d6b7ff}
-#pad-keys #pad-fuel {left:81.6%; color:#75e4d0}
-#pad-keys #pad-back {left:18.4%; color:#a4d3ff}
-#pad-keys #pad-wheel {top:81.6%; color:var(--y)}
+#pad-keys #pad-back {top:20%; color:#bbdcff}
+#pad-keys #pad-fuel {left:20%; color:#75e4d0}
+#pad-keys #pad-tuck {left:80%; color:var(--y)}
 #pad-keys button {
   height:100%; width:100%; padding:36% 0 0; border-radius:50%;
-  pointer-events:auto; backdrop-filter:none; color:inherit;
+  backdrop-filter:none; color:inherit;
   background:#0b1729eb; border:1.5px solid currentColor;
   box-shadow:0 3px 7px #0006, inset 0 0 0 3px #ffffff0a;
   font:bold clamp(10px, calc(var(--pad-size) * .076), 12px) Inter;
 }
+#pad-back span {
+  font-size:clamp(8px, calc(var(--pad-size) * .062), 10px);
+  white-space:nowrap; letter-spacing:-.3px;
+}
 #pad-keys svg {
   position:absolute; width:42%; height:42%; left:29%; top:13%; color:inherit;
+  pointer-events:none; fill:none; stroke:currentColor; stroke-width:2;
+  stroke-linecap:round;stroke-linejoin:round;
 }
-#pad-keys button:is(:active,.active,[aria-expanded=true]) {
-  background:var(--y); box-shadow:0 0 0 4px #ffffff54;
+#pad-keys button:is(:active,.active,[aria-expanded=true],[aria-pressed=true]) {
+  background:var(--y); box-shadow:0 0 0 3px #ffffff54;
 }
-#pad-keys button:is(:active,.active,[aria-expanded=true]),
+#pad-keys button:is(:active,.active,[aria-expanded=true],[aria-pressed=true]),
 #pad-keys button:is(:active,.active,[aria-expanded=true]) + svg {
   color:#081420; border-color:#fff;
 }
-#pad-back #rear:is(:active,.active) {background:#a4d3ff}
+#pad-back #rear:is(:active,.active,[aria-pressed=true]) {background:#bbdcff}
 #pad-fuel button[aria-expanded=true] {background:#75e4d0}
 #fuel-options {
   position:fixed; bottom:calc(var(--heel) + var(--pad-size) + 10px);
@@ -1496,8 +1493,6 @@ dialog.finished {
 #pad-controls:has(#fuel-options .needed) #pad-fuel button[aria-expanded=false] {
   border-color:#ff995b; box-shadow:0 0 0 3px #ff995b70;
 }
-#stick.braking i {background:#ff947d}
-#stick.sprinting i {box-shadow:0 0 0 5px #ffdf465e,0 0 20px #ffdf46}
 #hud.pad #pad-drawer {
   position:fixed; right:var(--right); top:calc(var(--cap) + 60px);
   width: min(248px, 92vw); max-height:calc(100dvh - var(--cap) - var(--heel) - 65px);
@@ -1534,6 +1529,7 @@ dialog.finished {
 }
 #pad-drawer #raceboard div:last-child {display:flex}
 #pad-drawer #actions {position:static;transform:none;display:grid;grid-template-columns:1fr 1fr;gap:6px;width:100%}
+#pad-drawer #actions button:first-child {grid-column:1/-1}
 #pad-drawer #actions button,#pad-drawer #bridge,#pad-drawer #rate {
   margin:0; width:100%; height:44px; min-height:44px; padding:4px; font-size:13px;
   position:static; transform:none; backdrop-filter:none;

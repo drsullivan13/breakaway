@@ -28,6 +28,9 @@ try {
         let now = performance.now();
         for (let i = 0; i <= 16; i++) window.ride((now += 250));
         const hud = document.querySelector("#hud");
+        const stick = document.querySelector("#stick");
+        const base = stick.getBoundingClientRect();
+        const centreX = base.left + base.width / 2, centreY = base.top + base.height / 2;
         let captured = false;
         hud.setPointerCapture = () => {
           captured = true;
@@ -41,19 +44,20 @@ try {
             pointerId: 42,
             pointerType: type,
             button: 0,
-            clientX: x,
-            clientY: y,
+            bubbles: true,
+            clientX: centreX + x,
+            clientY: centreY + y,
           });
           Object.defineProperty(e, "timeStamp", { value: now + time });
           return e;
         }
         const points = [
-          [12, 216, 400],
-          [36, 201, 544],
-          [67, 103, 544],
-          [91, 150, 400],
+          [12, 66, 0],
+          [36, 51, 48],
+          [67, -47, 48],
+          [91, 0, 0],
         ];
-        hud.dispatchEvent(event("pointerdown", [2, 150, 400]));
+        stick.dispatchEvent(event("pointerdown", [2, 0, 0]));
         const moves = points.map((p) => event("pointermove", p));
         if (mode === "batched") {
           const last = event("pointermove", points.at(-1));
@@ -69,7 +73,7 @@ try {
             hud.dispatchEvent(e);
           }
         }
-        hud.dispatchEvent(event("pointerup", [106, 150, 400]));
+        hud.dispatchEvent(event("pointerup", [106, 0, 0]));
         window.ride((now += 125));
         const { p, steer, brake } = window.sim;
         return {

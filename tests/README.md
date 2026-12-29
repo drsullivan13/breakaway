@@ -48,8 +48,8 @@ Run `npm ci` and `npm run build` at the repository root before running individua
 | `node tests/browser/checkpoint-controls.mjs` | Check quota recovery and protect another tab’s save during exit |
 | `node tests/visual/manual-descent-replay.mjs` | Render nine seconds at 1× with the same keyboard inputs as the 3D distance regression test. Requires Chromium, the local server and FFmpeg. |
 | `node tests/browser/desktop-controls.mjs` | Desktop steering, effort and sprint in Chromium |
-| `node tests/browser/touch-pad-test.mjs` | Check two-finger steering, sprint and brake holds, cancellation, layout switching and hit targets at seven viewport sizes |
-| `node tests/browser/line-controls.mjs --wind` | Exercise touch effort, braking and steering with a crosswind at fixed 250 ms intervals |
+| `node tests/browser/touch-pad-test.mjs` | Check two-finger steering, sprint and brake holds, cancellation, the three action buttons and hit targets at eight viewport sizes |
+| `node tests/browser/line-controls.mjs --wind` | Exercise desktop steering and braking with a crosswind at fixed 250 ms intervals |
 | `node tests/browser/clock-controls.mjs` | Replay slow frames, pause, resume and time acceleration with rendering disabled |
 | `node tests/browser/race-controls-test.mjs` | Check for redundant HUD writes, one inventory read per field across meters and warnings, matching practice distances and overlapping minimap markers by colour |
 

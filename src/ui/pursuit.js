@@ -193,7 +193,7 @@ export function pursuitTracker() {
   };
 }
 
-export function pursuitMarker(mark) {
+export function pursuitMarker(mark, mobile = false) {
   const label = mark.querySelector("b"),
     detail = mark.querySelector("span");
   let lastState = "",
@@ -227,13 +227,14 @@ export function pursuitMarker(mark) {
     }
     // At low camera angles use a small noninteractive pointer near HUD
     // controls. Never let an attack shortcut steal their touch events.
-    const pin = upright
-      ? y < 207 || y > height - 280 || (cue.state === "wheel" && y < 237)
-      : height <= 540
-        ? y < 144 || (left > width - 242 && y < 245)
-        : compact
-          ? y < 253
-          : y < 316 && left > width - 278;
+    // Portrait phones have a single top strip and thumb controls at the
+    // edges. Leave room for turn guidance and the joystick above the inset.
+    let pin;
+    if (upright && mobile) pin = y < 184 || y > height - 215;
+    else if (upright)
+      pin = y < 207 || y > height - 280 || (cue.state === "wheel" && y < 237);
+    else if (height <= 540) pin = y < 144 || (left > width - 242 && y < 245);
+    else pin = compact ? y < 253 : y < 316 && left > width - 278;
     if (lastPin !== pin) mark.classList.toggle("pin", (lastPin = pin));
     const disabled = pin || (cue.state !== "attack" && cue.state !== "bridge");
     if (mark.disabled !== disabled) mark.disabled = disabled;

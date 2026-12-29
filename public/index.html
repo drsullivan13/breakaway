@@ -83,7 +83,7 @@
         </div>
         <div id="numbers"></div>
         <button id="rear" data-code="KeyL" title="Hold to look back (L)" aria-label="Hold to look back" aria-pressed="false">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10c4-7 14-7 18 0-4 7-14 7-18 0Z"/><circle cx="12" cy="10" r="2.6"/><path d="m8 18 4 3 4-3"/></svg><span>Back</span>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10c4-7 14-7 18 0-4 7-14 7-18 0Z"/><circle cx="12" cy="10" r="2.6"/><path d="m8 18 4 3 4-3"/></svg><span>Look Back</span>
         </button>
         <button id="pad-menu" hidden aria-label="Race actions and details" aria-expanded="false" aria-controls="pad-drawer">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h.1M12 12h.1M20 12h.1" style="stroke-width:4"/></svg>
@@ -111,25 +111,17 @@
       </div>
       <div id="pad-controls" hidden>
         <div id="stick" role="group" aria-label="Drag left or right to steer. Push up to add effort or down to ease off. Push all the way to sprint or brake.">
-          <svg viewBox="0 0 120 120" aria-hidden="true">
-            <circle cx="60" cy="60" r="43" stroke-opacity=".22" stroke-dasharray="1 4"/>
-            <path d="M55 12h10m-5-5v10M55 108h10M15 55l-5 5 5 5m90-10 5 5-5 5"/>
-          </svg>
           <i></i>
         </div>
         <div id="pad-wind"></div>
         <div id="pad-keys" role="group" aria-label="Ride controls">
-          <div id="pad-talk">
-            <button aria-label="Talk to the team" aria-haspopup="dialog">Talk</button>
-            <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="8" y="2" width="8" height="13" rx="4"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4m-3 0h6"/></svg>
-          </div>
           <div id="pad-back"></div>
           <div id="pad-fuel">
             <button aria-controls="fuel-options" aria-expanded="false">Fuel</button>
             <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 3h6m-5 0v3L7 9v10a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2V9l-3-3V3M7 11h10m-10 6h10"/></svg>
           </div>
-          <div id="pad-wheel">
-            <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="8" cy="12" r="6"/><circle cx="16" cy="12" r="6"/></svg>
+          <div id="pad-tuck">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="17" cy="5" r="2.3"/><path d="M13 6 7 8a2 2 0 0 0-1 3l5 3-3 6m5-14 2 5h5l-1 3M3 5h4M2 15h4"/></svg>
           </div>
         </div>
         <div id="fuel-options" role="group" aria-label="Choose a drink or gel" hidden></div>
@@ -193,11 +185,6 @@
           <option value="track">Side tracking</option>
         </select></label
       >
-      <label id="touchmode" hidden>Touch controls<select id="touch-layout">
-          <option value="pad">Joystick + buttons</option>
-          <option value="buttons">Buttons + drag</option>
-          <option value="thumb">One thumb</option>
-        </select></label>
       <label id="soundmode"
         >Race sound<select id="mix">
           <option value="off">Off</option>

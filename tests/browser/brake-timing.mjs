@@ -1,4 +1,4 @@
-import { launchBrowser, manualRaceFrames } from "../helpers/browser.mjs";
+import { launchBrowser, manualRaceFrames, stickPoint } from "../helpers/browser.mjs";
 import assert from "node:assert/strict";
 
 // Feed real pointer capture and keyboard handlers the same timestamps.
@@ -38,12 +38,13 @@ try {
       await page.evaluate(t => { window.offset = t; window.seen = ""; }, offset);
     }
     if (input !== "Space") {
+      const point = await stickPoint(page);
       await cdp.send("Input.dispatchTouchEvent", {
-        type: "touchStart", touchPoints: [{ x: 150, y: 400, id: 1 }],
+        type: "touchStart", touchPoints: [point()],
       });
       await stamp(23);
       await cdp.send("Input.dispatchTouchEvent", {
-        type: "touchMove", touchPoints: [{ x: 150, y: 540, id: 1 }],
+        type: "touchMove", touchPoints: [point(0, 1.1)],
       });
       await page.waitForFunction(() => window.seen === "pointermove");
     }

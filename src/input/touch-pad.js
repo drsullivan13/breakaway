@@ -1,40 +1,31 @@
-// Move the real action buttons when the layout changes. Their pointer
-// bindings, hold state, labels and nutrition alerts all stay in one place.
+// Move the shared controls once, before the race starts. The mobile
+// controller and desktop buttons use the same bindings and readouts.
 export function touchPad(hud, crosswind, onTap) {
   const get = (selector) => hud.querySelector(selector);
   const menu = get("#pad-menu"),
     drawer = get("#pad-drawer");
   const fuel = get("#pad-fuel button"),
     options = get("#fuel-options");
-  const stats = get("#pad-stats"),
-    controls = get("#pad-controls");
   const reserve = get("#reserve-bar"),
     level = reserve.firstElementChild;
-  const drive = get("#drive");
   const levels = get("#supply-levels");
   const meters = get("#meters");
   const guide = get("#pad-wind");
-  const moves = [
-    ["#speed", stats],
-    ["#rear", get("#pad-back")],
-    ["[data-code=KeyW]", get("#pad-wheel")],
-    ["[data-code=KeyF]", options],
-    ["[data-code=KeyD]", options],
-    ["#raceboard", get("#pad-team")],
-    ["#meters", get("#pad-team")],
-    ["#course-info", crosswind ? guide : get("#pad-team")],
-    ...(crosswind ? [["#draft-host", guide]] : []),
-    ["#actions", drawer],
-    ["#bridge", drawer],
-    ["#rate", get("#pad-tools")],
-  ].map(([name, host]) => {
-    const node = get(name),
-      anchor = document.createComment(name);
-    node.before(anchor);
-    return { node, anchor, host };
-  });
-  let enabled = false,
-    charge;
+  const team = get("#pad-team");
+  hud.classList.add("pad");
+  get("#drive").remove();
+  get("#pad-stats").prepend(get("#speed"));
+  get("#pad-back").append(get("#rear"));
+  get("#pad-tuck").prepend(get("[data-code=KeyT]"));
+  options.append(get("[data-code=KeyD]"), get("[data-code=KeyF]"));
+  team.append(meters, get("#raceboard"));
+  if (crosswind) guide.append(get("#draft-host"), get("#course-info"));
+  else team.prepend(get("#course-info"));
+  drawer.prepend(get("#bridge"), get("#actions"));
+  get("#pad-tools").append(get("#rate"));
+  get("#pad-stats").hidden = get("#pad-controls").hidden = menu.hidden = false;
+
+  let charge;
   let panel;
   function close() {
     if (!panel) return;
@@ -66,19 +57,6 @@ export function touchPad(hud, crosswind, onTap) {
     )
       close();
   });
-  function layout(value) {
-    const next = value === "pad";
-    drive.hidden = next || value === "thumb";
-    if (enabled === next) return;
-    close();
-    enabled = next;
-    hud.classList.toggle("pad", enabled);
-    stats.hidden = controls.hidden = menu.hidden = !enabled;
-    for (const { node, anchor, host } of moves) {
-      if (enabled) host.prepend(node);
-      else anchor.after(node);
-    }
-  }
   function update(r) {
     const percent = Math.round(r.p.reserve * 100);
     if (percent !== charge) {
@@ -93,15 +71,11 @@ export function touchPad(hud, crosswind, onTap) {
     else menu.dataset.rate = rate + "×";
   }
   return {
-    layout,
     close,
     update,
     setRate,
-    get enabled() {
-      return enabled;
-    },
     get compact() {
-      return enabled && drawer.hidden;
+      return drawer.hidden;
     },
   };
 }

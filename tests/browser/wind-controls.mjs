@@ -11,12 +11,12 @@ try {
   });
   page.setDefaultTimeout(120000);
   const errors = trackErrors(page);
-  await page.addInitScript(() => localStorage.setItem("breakaway-touch", "buttons"));
   await page.goto("http://localhost:3000");
   await page.tap("#help");
   await page.selectOption("#wind", "1");
   await page.tap("#resume");
   await page.tap("#start");
+  await page.tap("#pad-menu");
   await page.waitForSelector(".wind");
   const key = "breakaway-stage17-v1";
   await page.tap("#pause");
@@ -47,6 +47,7 @@ try {
   }, key);
   await page.reload();
   await page.tap("#continue");
+  await page.tap("#pad-menu");
   await page.waitForFunction(
     () =>
       document
@@ -60,6 +61,7 @@ try {
   assert.equal(await page.inputValue("#wind"), "-1");
   await page.selectOption("#wind", "1");
   await page.tap("#resume");
+  await page.tap("#pad-menu");
   await page.waitForFunction(
     () =>
       document

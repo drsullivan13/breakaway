@@ -1,63 +1,51 @@
 import { launchBrowser } from "../helpers/browser.mjs";
 import assert from "node:assert/strict";
+
 const browser = await launchBrowser({ webgl: false });
 try {
-  for (const touch of [true, false]) {
+  for (const [width, height, touch, saved, mobile] of [
+    [390, 844, true, "buttons", true],
+    [844, 390, true, "thumb", true],
+    [1024, 768, true, "both", true],
+    [393, 710, false, "buttons", true],
+    [932, 430, false, "buttons", true],
+    [1280, 800, false, "pad", false],
+  ]) {
     const page = await browser.newPage({
       hasTouch: touch,
       isMobile: touch,
-      viewport: { width: 390, height: 844 },
+      viewport: { width, height },
     });
+    await page.addInitScript(
+      (layout) => localStorage.setItem("breakaway-touch", layout),
+      saved,
+    );
     await page.goto("http://localhost:3000/");
     await page.click("#help");
-    assert.equal(await page.isVisible("#touchmode"), touch);
-    if (!touch) continue;
-    await page.selectOption("#touch-layout", "thumb");
-    await page.reload();
-    await page.click("#help");
-    assert.equal(await page.inputValue("#touch-layout"), "thumb");
-    // Isolate responsive placement without waiting on the GPU.
+    assert.equal(await page.locator("#touchmode, #touch-layout").count(), 0);
+    assert.equal(await page.isVisible(".pad-help"), mobile);
+    // Inspect the actual controls before loading the WebGL scene.
+    await page.click("#resume");
     await page.evaluate(() => {
-      document.querySelector("dialog").close();
       document.querySelector("#hud").hidden = false;
-      document.querySelector("#speed").innerHTML = "45.4 km/h　410 W";
-      document.querySelector("#meters").innerHTML =
-        "Water 100%　Fuel 100%<br>Reserve 85%　Set 410 W";
     });
-    for (const [width, height] of [
-      [320, 640],
-      [390, 844],
-      [568, 320],
-      [844, 390],
-      [1024, 768],
+    for (const size of [
+      { width, height },
+      { width: height, height: width },
     ]) {
-      await page.setViewportSize({ width, height });
-      assert(!(await page.isVisible("#drive")));
-      const boxes = await page
-        .locator("#actions button")
-        .evaluateAll((nodes) =>
-          nodes.map((n) => n.getBoundingClientRect().toJSON()),
-        );
-      const panel = await page.locator(".panel").boundingBox();
-      for (const b of boxes) {
-        assert(
-          b.x >= 0 &&
-            b.right <= width &&
-            b.bottom <= height &&
-            b.width > 0 &&
-            b.height > 0,
-          JSON.stringify(b),
-        );
-        assert(
-          b.x >= panel.x + panel.width ||
-            b.right <= panel.x ||
-            b.y >= panel.y + panel.height ||
-            b.bottom <= panel.y,
-        );
-      }
-      console.log(width, height, "six action buttons clear");
+      await page.setViewportSize(size);
+      assert.equal(await page.isVisible("#stick"), mobile);
+      assert.equal(await page.isVisible("#drive"), !mobile);
+      assert.equal(await page.isVisible("#actions"), !mobile);
+      assert.equal(
+        await page.locator("#pad-keys button:visible").count(),
+        mobile ? 3 : 0,
+      );
+      if (mobile) assert.equal(await page.locator("#bottom button").count(), 0);
     }
+    await page.close();
   }
+  console.log("Phone, tablet, rotation, legacy preferences and desktop passed");
 } finally {
   await browser.close();
 }

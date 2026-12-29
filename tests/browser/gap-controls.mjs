@@ -15,7 +15,6 @@ try {
   page.setDefaultTimeout(85000);
   const errors = trackErrors(page);
   await page.addInitScript(manualRaceFrames);
-  await page.addInitScript(() => localStorage.setItem("breakaway-touch", "buttons"));
   await page.goto("http://localhost:3000");
   await page.evaluate(async () => {
     const { race } = await import("/race.js");
@@ -64,7 +63,9 @@ try {
   }
   await check("slipping", false);
   await page.evaluate(() => document.querySelector("#rate").click());
+  await page.tap("#pad-menu");
   await step(140);
+  await page.tap("#pad-menu");
   await check("bridge", true);
   const distance = (await mark.innerText()).match(/(\d+) m/)[1] + " m";
   assert(

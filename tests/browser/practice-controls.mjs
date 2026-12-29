@@ -47,16 +47,18 @@ try {
   if (drill === "descent") {
     await page.waitForSelector("#start-signal");
     assert.equal(await page.locator('[data-code="KeyW"].active').count(), 0);
+    await page.tap("#pad-menu");
     await page.tap('[data-code="KeyW"]');
-    await page.waitForSelector('[data-code="KeyW"].active');
+    await page.waitForSelector('[data-code="KeyW"].active', {state: "attached"});
   }
   await page.waitForFunction(() =>
     document.querySelector("#numbers").innerText.includes("m left"),
   );
   if (drill === "wind") {
     await page.waitForSelector(".draft-scale");
+    await page.tap("#pad-menu");
     await page.tap('[data-code="KeyW"]');
-    await page.waitForSelector('[data-code="KeyW"].active');
+    await page.waitForSelector('[data-code="KeyW"].active', {state: "attached"});
     assert(
       await page
         .locator(".draft-meter")

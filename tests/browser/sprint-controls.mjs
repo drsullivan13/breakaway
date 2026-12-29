@@ -42,13 +42,14 @@ try {
         callback(frameTime);
       });
   });
-  await page.addInitScript(() => localStorage.setItem("breakaway-touch", "buttons"));
   await page.goto("http://localhost:3000");
   await page.tap("#continue");
   const b = page.locator("#bridge");
+  await page.tap("#pad-menu");
   await b.waitFor({ state: "visible" });
   console.log(await b.innerText());
   assert.match(await b.innerText(), /Cover #9/);
+  await page.tap("#pad-menu");
   const marker = page.locator("#mark");
   const prefix = "../scratch/" + (desktop ? "wide-" : "") + "sprint-";
   await page.waitForSelector('#mark[data-state="attack"]:enabled');
@@ -60,7 +61,7 @@ try {
   await page.screenshot({ path: prefix + "offer.jpg", quality: 97 });
   if (desktop) await marker.click({ force: true });
   else await marker.tap({ force: true });
-  await page.waitForSelector("#bridge[aria-pressed=true]");
+  await page.waitForSelector("#bridge[aria-pressed=true]", {state: "attached"});
   await page.waitForSelector('#mark[data-state="chase"]:disabled');
   assert.deepEqual(errors, []);
   console.log("Sprint cue and Cover control passed");
