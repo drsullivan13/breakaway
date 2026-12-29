@@ -2691,27 +2691,10 @@ export function race(saved, start = "rolling") {
           r.checkTime = 0;
         ridingStance(r, g, dt);
       }
-      sprintGrip(
-        r,
-        g,
-        Math.abs(turnLoad) * v * v,
-        brake > 0 ||
-          (me && brakeInput) ||
-          index >= 0 ||
-          (mission && (me || r === helper)),
-        dt,
-      );
-      climbingGrip(
-        r,
-        g,
-        brake > 0 ||
-          tightTurn[station] ||
-          cornering ||
-          index >= 0 ||
-          (mission && (me || r === helper)) ||
-          (me && brakeInput),
-        dt,
-      );
+      const brakingNow = brake > 0 || (me && brakeInput);
+      const exchanging = index >= 0 || (mission && (me || r === helper));
+      sprintGrip(r, g, Math.abs(turnLoad) * v * v, brakingNow || exchanging, dt);
+      climbingGrip(r, g, tightTurn[station] || cornering || exchanging, dt, brakingNow);
       // Pre-position the outside foot while freewheeling. Keep it loaded
       // through the apex even if the next bend turns the other way.
       let pedalBend = turnLoad;

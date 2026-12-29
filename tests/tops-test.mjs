@@ -1,7 +1,7 @@
 import { fetchAsset } from "./assets.mjs";
 import assert from "node:assert/strict";
 import { Vector3 } from "three";
-import { balance, grip, topGrip, climbingGrip } from "../cycling-motion.js";
+import { balance, brakeHand, grip, topGrip, climbingGrip } from "../cycling-motion.js";
 import { bendElbow, feedPose } from "../render/riders/rider-motion.js";
 const old = global.fetch;
 global.fetch = fetchAsset;
@@ -59,6 +59,26 @@ for (let i = 0; i < 25; i++) {
   assert.equal(sim.p.tops, resumed.p.tops);
 }
 assert.equal(sim.p.tops, 1);
+// From the tops, get one hand to a lever in 100 ms, then the other.
+// A full squeeze must remain visible at rest, even with an unloaded torso.
+for (const hz of [8, 30, 60, 144]) {
+  const r = race(JSON.parse(sim.checkpoint()));
+  r.brake = 1;
+  for (let i = 1; i <= 4 * hz; i++) {
+    r.tick(1 / hz);
+    const elapsed = i / hz;
+    assert(Math.abs(r.p.tops - Math.max(0, 1 - 5 * elapsed)) < 1e-10);
+    assert.equal(brakeHand(r.p, r), r.p.lever);
+    assert(r.p.lever > 0);
+    if (elapsed >= 0.1) assert(topGrip(1, r.p.tops) < 1e-12);
+  }
+  assert.equal(r.p.v, 0);
+  assert.equal(r.p.brakeLoad, 0);
+  assert(brakeHand(r.p, r) > 0.999);
+  r.brake = 0;
+  for (let i = 0; i < hz / 2; i++) r.tick(1 / hz);
+  assert.equal(brakeHand(r.p, r), 0);
+}
 for (const key of ["KeyF", "KeyD"])
   for (const full of [true, false]) {
     const r = full ? race(JSON.parse(sim.checkpoint())) : resume();

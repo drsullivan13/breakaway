@@ -204,7 +204,7 @@ function trackDrive(r, start, gear) {
     ((r.cassetteAngle ?? start * gear.ratio) + delta * gear.ratio) % tau;
 }
 
-const attackGripRate = 5;
+const quickGripRate = 5;
 
 // Use separate entry and release loads. Once standing, the taller
 // climbing gear itself lowers cadence, so only use cadence on entry.
@@ -233,7 +233,7 @@ export function ridingStance(r, grade, dt) {
   // Reserve the first part of an attack for returning the right hand
   // from the tops to the hood. Use only the remaining fraction of this
   // tick for the rise, even on a frame longer than the hand transfer.
-  const wait = Math.max(0, (r.tops || 0) - 0.5) / attackGripRate;
+  const wait = Math.max(0, (r.tops || 0) - 0.5) / quickGripRate;
   const risingTime = Math.max(0, dt - wait);
   const prior = r.stand || 0;
   r.stand =
@@ -524,7 +524,7 @@ export function balance(
 
 // Rest on the bar tops during steady seated climbing. Allow a lower
 // gradient once settled so small changes in pitch don't cause fidgeting.
-export function climbingGrip(r, grade, busy, dt) {
+export function climbingGrip(r, grade, busy, dt, braking = false) {
   const tops = r.tops || 0;
   // The right hand is occupied while feeding. Keep the supporting
   // left glove planted on the top until the right returns to its hood.
@@ -536,6 +536,7 @@ export function climbingGrip(r, grade, busy, dt) {
   const style = (r.id * 13) % 17;
   const ready =
     !busy &&
+    !braking &&
     !r.tuck &&
     !r.posture &&
     !r.feed &&
@@ -551,12 +552,20 @@ export function climbingGrip(r, grade, busy, dt) {
   const settle = r.climbTime >= 2.6 + 0.34 * style;
   r.tops = settle
     ? Math.min(1, tops + dt * 1.32)
-    : Math.max(0, tops - dt * (r.effortTime ? attackGripRate : 3.2));
+    : Math.max(0, tops - dt * (braking || r.effortTime ? quickGripRate : 3.2));
 }
 
 export function topGrip(side, tops) {
   const v = saturate(2 * tops - (side > 0 ? 1 : 0));
   return v * v * (3 - 2 * v);
+}
+
+// The manual lever stays squeezed even when the bike has stopped.
+// Paced riders and rivals have no manual lever signal.
+export function brakeHand(r, race) {
+  if (r === race.p && race.followId === null && race.bridgeId === null)
+    return r.lever || (race.braking ? r.brakeLoad : 0);
+  return r.brakeLoad;
 }
 
 // Roll the fingers onto the lever around a planted palm. Blend out the

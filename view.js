@@ -78,7 +78,7 @@ import { detailSelection, riderProjection, riderFeatures, roadModel, backNumber,
 import { bankGround, bankGeometry, rockHeight } from "./road-bank.js";
 import { createValley, valleyShader } from "./valley.js";
 import { cutting } from "./cutting.js";
-import { balance, grip, gripPitch, topGrip } from "./cycling-motion.js";
+import { balance, brakeHand, grip, gripPitch, topGrip } from "./cycling-motion.js";
 import { flagClock, courseWind, flags } from "./flags.js";
 import { spectatorZone } from "./summit.js";
 import { buildVillage, lampAt, pavement, streetLamp } from "./village.js";
@@ -359,6 +359,7 @@ const strokeLeft = legBuffer(),
   handoffPoint = new V();
 function rider(batch, r, race, legs, arms, exchange, detailed, cast, turn, poses, direct) {
   const manual = direct && r === race.p;
+  const squeeze = detailed ? brakeHand(r, race) : 0;
   batch.riderId = r.id;
   const s = r.finishStation ?? r.s,
     t = r.phase,
@@ -702,7 +703,7 @@ function rider(batch, r, race, legs, arms, exchange, detailed, cast, turn, poses
       const top = topGrip(side, tops) * (1 - holding);
       const drop = gripDrop * (1 - holding);
       const palm = pose?.drink ? 0 : holding;
-      const glovePitch = gripPitch(top, drop, holding, r.brakeLoad),
+      const glovePitch = gripPitch(top, drop, holding, squeeze),
         gloveYaw = side * (0.2 * palm + 0.24 * top),
         gloveRoll = side * (0.18 * drop + 1.14 * palm);
       const gloveAngles =
