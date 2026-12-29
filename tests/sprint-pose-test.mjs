@@ -199,3 +199,51 @@ sprintGrip(r, 0.07, 2.1, false, 1);
 assert(!r.sprintGrip);
 sprintGrip(r, 0.07, 0, false, 1);
 assert(!r.sprintGrip);
+
+// Launch from both a freewheeling tuck and a pedalling tuck.
+for (const hz of [8, 30, 60, 144]) {
+  for (const power of [0, 220]) {
+    const sim = race();
+    sim.group.splice(1);
+    const p = sim.p;
+    Object.assign(p, { s: 14610, v: 13, x: 0, watts: power, pedalPower: power });
+    Object.assign(sim, { power, tuck: true, direct: true });
+    for (let i = 0; i < 2 * hz; i++) sim.tick(1 / hz);
+    assert.equal(p.posture, 1);
+    assert.equal(p.stand, 0);
+    sim.action("Sprint");
+    sim.sprinting = true;
+    for (let i = 0; i < 1.4 * hz; i++) {
+      const before = dragArea(p);
+      sim.tick(1 / hz);
+      assert.equal(p.posture, 1);
+      assert(dragArea(p) >= before && dragArea(p) <= 0.319001);
+      if (!i) assert(!p.sprintGrip && p.watts < 720);
+    }
+    assert(p.sprintGrip && p.stand === 1 && p.watts === 720);
+    sim.sprinting = false;
+    for (let i = 0; i < 2 * hz; i++) sim.tick(1 / hz);
+    assert.equal(p.posture, 0);
+  }
+}
+
+for (const [state, grade, load, busy, target] of [
+  [{}, 0, 0, true, 720],
+  [{ feed: true }, 0, 0, false, 720],
+  [{ v: 3 }, 0, 0, false, 720],
+  [{}, 0.13, 0, false, 720],
+  [{}, 0, 1.6, false, 720],
+  [{}, 0, 0, false, 220],
+]) {
+  const rider = { id: 0, mass: 70, v: 13, posture: 1, watts: 0, stand: 0, ...state };
+  sprintGrip(rider, grade, load, busy, 0.1, target);
+  assert(rider.posture < 1);
+}
+
+// Releasing a short sprint before standing must release the grip too.
+const tap = { id: 0, mass: 70, v: 13, posture: 1, watts: 0, stand: 0 };
+sprintGrip(tap, 0, 0, false, 1 / 60, 720);
+assert.equal(tap.posture, 1);
+assert.equal(tap.sprintGrip, false);
+sprintGrip(tap, 0, 0, false, 1 / 60, 0);
+assert(tap.posture < 1);
