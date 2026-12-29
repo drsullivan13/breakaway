@@ -11,6 +11,7 @@ import {
   advanceLever,
   timedLever,
   brakeLimit,
+  approachGuard,
   bikeHeading,
   cornerBrake,
   dragArea,
@@ -1168,7 +1169,7 @@ export function race(saved, start = "rolling") {
     traffic.mergeLimit = Infinity;
     // All candidate wheels share the same crosswind at following distance.
     // Delay the Wasm call until there is a wheel worth scoring.
-    let offset;
+    let offset, straightLimit;
     const canDraft = !airState || airState.along > 0;
     const metres = entryMetres[r.id], arc = insideScale[r.id];
     // A wake can extend past the usual flank only on its downwind side.
@@ -1276,10 +1277,19 @@ export function race(saved, start = "rolling") {
           // Budget space for the next step and a standing wheel. Start
           // matching speed while there is still room to pass.
           const safeGap = room - Math.min(0.55, 0.16 * closing);
-          emergency = Math.max(
-            emergency,
-            wheelBrake(v, entrySpeed[q.id], safeGap, applied[q.id]),
-          );
+          // Keep the full response to a braking wheel, including a
+          // chain reaction through the bunch. On a steady wheel, defer
+          // intervention until the player needs the stopping distance.
+          let guard = 1;
+          if (unassisted && state.direct && !applied[q.id]) {
+            straightLimit ??= brakeLimit(traction, state.tuck ? r.posture : 0);
+            guard = approachGuard(room, closing, straightLimit);
+          }
+          if (guard)
+            emergency = Math.max(
+              emergency,
+              guard * wheelBrake(v, entrySpeed[q.id], safeGap, applied[q.id]),
+            );
         }
         // Leave room to coast when the next wheel reaches the exit first.
         if (!unassisted && cornering && room < 8)
@@ -1326,6 +1336,7 @@ export function race(saved, start = "rolling") {
         }
       }
     }
+    traffic.straightLimit = straightLimit;
     traffic.emergency = emergency;
     traffic.draft =
       total > draft || (left && right && draft)
@@ -2347,7 +2358,7 @@ export function race(saved, start = "rolling") {
         ? leverRamp.pressure
         : advanceLever(r, Number(brakeInput), dt, ramp);
       const straight = pressure || traffic.emergency
-        ? brakeLimit(traction, r.tuck ? r.posture : 0)
+        ? traffic.straightLimit ?? brakeLimit(traction, r.tuck ? r.posture : 0)
         : 0;
       const requestedBrake = manual && straight
         ? Math.max(pressure * straight, Math.min(straight, traffic.emergency))

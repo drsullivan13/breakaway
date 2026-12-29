@@ -80,6 +80,16 @@ export function brakeLimit(grip, posture = 0) {
   return Math.min(lift, 5.6 * grip, 7.8 * grip * grip);
 }
 
+// Leave a direct rider room to pull out of a draft. Estimate how much
+// distance is needed to shed relative speed using 70% of available
+// straight-line braking. Ease in the spacing guard over the final part
+// of the approach. The margins are gameplay tuning, in metres and seconds.
+export function approachGuard(gap, closing, limit) {
+  const stopping = (closing * closing) / (1.4 * limit);
+  const spare = gap - 2.15 - stopping - 0.25 * closing;
+  return Math.max(0, Math.min(1, 1 - spare / (0.2 + 0.35 * closing)));
+}
+
 export function cornerBrake(limit, grip, lateralLoad) {
   return limit * brakeFraction(7.8 * grip * grip, lateralLoad);
 }
