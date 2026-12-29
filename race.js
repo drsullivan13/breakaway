@@ -29,7 +29,7 @@ import {
 } from "./nutrition.js";
 import { formGrid, launchPower } from "./start-grid.js";
 import { climbPlanner, attackStation } from "./climb.js";
-import { spunOut, gears, wheelRadius } from "./gearing.js";
+import { spunOut, wheelRadius } from "./gearing.js";
 import { relayPlanner, tailWheel } from "./relay.js";
 import {
   advanceBreath,
@@ -2480,7 +2480,7 @@ export function race(saved, start = "rolling") {
       const targetWatts = watts;
       // A moving freewheel reports zero rpm. Resolve the engagement
       // ratio once so the initial stroke and the cranks agree at any dt.
-      const engagement = r.rpm === 0 && v > 0.15 && watts > 1
+      let engagement = r.rpm === 0 && v > 0.15 && watts > 1
         ? selectGear(r, g, watts)
         : null;
       const pickup = engagement ? pickupTime(r, engagement) : 0;
@@ -2517,13 +2517,18 @@ export function race(saved, start = "rolling") {
       // The power meter and effort budget track average rider output.
       // Resolve the two individual pushes only at the driven wheel.
       let driven = unloaded === dt ? 0 : Math.max(0, watts - spinPower);
-      if (watts > 1 && r.rpm > 0 && v > 1.5 && gears[r.gear]) {
-        const sweep = (v * dt) / (wheelRadius * gears[r.gear].ratio);
+      // A loaded shift starts with this stroke. Select once at entry
+      // speed so the force wave, transfer dip and crank motion agree.
+      if (watts > 1 && r.rpm > 0 && v > 0.15)
+        engagement = selectGear(r, g, targetWatts);
+      if (engagement && r.rpm > 0 && v > 1.5) {
+        const omega = v / (wheelRadius * engagement.ratio);
+        const sweep = omega * dt;
         const wave =
           driveWave(r.phase, sweep, r.stand ?? 0) *
           (r.drive ?? 1) *
           Math.min(1, (v - 1.5) / 2);
-        driven = crankPower(watts, r.rpm, r.stand ?? 0, wave);
+        driven = crankPower(watts, omega * (30 / Math.PI), r.stand ?? 0, wave);
       }
       // A loaded shift briefly reduces the power reaching the wheel.
       // The rider still did the work. Braking or coasting clears the dip.

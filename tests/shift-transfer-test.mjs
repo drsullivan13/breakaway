@@ -117,3 +117,40 @@ for (let i = 0; i < 20; i++) {
 assert.equal(run.p.shiftRemaining, 0);
 assert(run.p.v < control.p.v);
 console.log({ shifted: run.p.v, uninterrupted: control.p.v });
+
+// The first stroke of a sprint must use the selected sprocket for both
+// force and crank travel. Compare to the same dip on a preselected gear.
+for (const hz of [8, 30, 60, 144]) {
+  const dt = 1 / hz;
+  for (const [from, to, speed] of [[5, 6, 9], [8, 7, 9], [9, 7, 9], [6, 8, 10.5]]) {
+    function sprint(gear) {
+      const sim = race();
+      sim.group.splice(1);
+      Object.assign(sim.p, {
+        s: 28205, x: 0, v: speed, gear, phase: 1, drive: 1,
+        watts: 320, pedalPower: 320,
+        // Match entry cadence so the rider ramps torque identically.
+        rpm: speed * 30 / (Math.PI * wheelRadius * gears[from].ratio),
+      });
+      sim.power = 720;
+      return sim;
+    }
+    const shift = sprint(from);
+    shift.tick(dt);
+    const p = shift.p;
+    assert.equal(p.gear, to);
+    assert.equal(p.shifts, 1);
+    assert.equal(p.shiftRemaining, Math.max(0, p.shiftDuration - dt));
+    const reference = sprint(p.gear), clear = sprint(p.gear);
+    Object.assign(reference.p, {
+      shiftDuration: p.shiftDuration, shiftRemaining: p.shiftDuration,
+      shiftDepth: p.shiftDepth,
+    });
+    reference.tick(dt);
+    clear.tick(dt);
+    for (const key of ["v", "phase", "rpm", "shiftRemaining"])
+      assert.equal(p[key], reference.p[key], key);
+    assert(p.v < clear.p.v);
+    assert.equal(shift.stats.work, clear.stats.work);
+  }
+}
