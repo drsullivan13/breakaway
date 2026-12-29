@@ -1,5 +1,7 @@
 # Breakaway
 
+[Ride the full stage](https://breakaway-4im.pages.dev/) · [Practice the descent](https://breakaway-4im.pages.dev/?practice=descent&camera=chase)
+
 A single-player, third-person cycling prototype inspired by the 65 km Bagnères-de-Luchon to Col du Portet mountain stage in 2018. The field has 176 simulated riders in 22 fictional teams. The road follows present-day map geometry with smoothed elevation and distance adjusted to the stage profile. Some turns and grades differ from the historical course.
 
 ## Ride physics
@@ -299,6 +301,12 @@ The visual references include the peloton at [Langon in 2023](https://commons.wi
 | `render/bikes/` | Bike models, components, steering, drivetrain and wheels. |
 | [tools/](tools/README.md) | Offline preparation of route, terrain and graphics assets. |
 | [tests/](tests/README.md) | Simulation tests, browser checks and benchmarks. |
+
+## Production deployment
+
+Cloudflare Pages builds `drsullivan13/breakaway` on each push to `main`. The `breakaway` project runs `npm run build:pages` at the repository root and publishes `dist/` after a successful build. Branch previews are disabled.
+
+To check the production files locally, run `npm ci`, then `npm run build:pages` and `python3 -m http.server 3000 --directory dist`. The build recreates `dist/` and reads the Git index to select runtime assets, so add new assets to Git before testing.
 
 ## Build and test
 
