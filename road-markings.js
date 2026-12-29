@@ -46,3 +46,24 @@ export function markingAt(styles, metres) {
   const cell = Math.floor(metres / cycleMetres);
   return styles[Math.max(0, Math.min(cell, styles.length - 1))];
 }
+
+// Origins are constant over a whole mesh. Remove complete paint cycles
+// before interpolation, keeping both sides of the 500 m scan joins in
+// phase without another vertex attribute.
+export const markingCoordinates = `
+float scanStart=floor((uv.y-roadPlace.w)*.01+.5)*500.;
+paintMetres=roadPlace.w*5.+mod(scanStart,${cycleMetres}.);
+`;
+
+// Integral of a periodic rectangular pulse at the two pixel boundaries.
+// A distant pixel can cover multiple strokes, or two ends across a gap.
+// Reduce the centre first so even a tiny footprint survives subtraction.
+export const markingShader = `
+float paintCoverage(float metres,float width,float period,float stroke){
+  float centre=mod(metres,period)+.5*stroke;
+  vec2 ends=centre+vec2(-.5,.5)*width;
+  vec2 cycles=floor(ends/period);
+  vec2 paint=cycles*stroke+min(ends-cycles*period,vec2(stroke));
+  return clamp((paint.y-paint.x)/width,0.,1.);
+}
+`;

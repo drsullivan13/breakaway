@@ -1,0 +1,91 @@
+import assert from "node:assert/strict";
+import { launchBrowser } from "./browser.mjs";
+import { markingCoordinates, markingShader, scanOrigin } from "../road-markings.js";
+
+// Compare both shipping shader stages with explicit stroke intersections.
+// Render one pixel per case in a single draw, including both mesh copies
+// at a scan wrap and 8 mm footprints near the end of the route.
+const probes = [];
+for (const [period, stroke] of [[13, 3], [13 / 3, 3], [2, 0.55]]) {
+  for (const width of [0.008, 0.17, 1.6, 3.6, 7, 13, 37]) {
+    for (const m of [-26, 0, 62790, 62998]) {
+      for (const shift of [0, stroke / 2 - 0.002, stroke / 2, period / 2]) {
+        const metres = m + shift;
+        const origins = period === 2 ? [0] : [scanOrigin(metres / 5), scanOrigin((metres - 160) / 5)];
+        for (const origin of new Set(origins)) {
+          if (period === 2 && m > 0) continue;
+          let sum = 0;
+          const start = metres - width / 2, end = start + width;
+          for (let i = Math.floor(start / period); i <= Math.ceil(end / period); i++) {
+            const left = Math.max(start, i * period - stroke / 2);
+            const right = Math.min(end, i * period + stroke / 2);
+            sum += Math.max(0, right - left);
+          }
+          probes.push([metres / 5, metres / 5 - origin, width, period, stroke, sum / width]);
+        }
+      }
+    }
+  }
+}
+const browser = await launchBrowser();
+try {
+  const page = await browser.newPage();
+  const pixels = await page.evaluate(({ probes, markingCoordinates, markingShader }) => {
+    const canvas = document.createElement("canvas");
+    canvas.width = probes.length;
+    canvas.height = 1;
+    const gl = canvas.getContext("webgl2", { antialias: false });
+    const program = gl.createProgram();
+    function attach(type, source) {
+      const shader = gl.createShader(type);
+      gl.shaderSource(shader, "#version 300 es\nprecision highp float;\n" + source);
+      gl.compileShader(shader);
+      if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(shader));
+      gl.attachShader(program, shader);
+    }
+    attach(gl.VERTEX_SHADER, `
+      layout(location=0) in vec2 coord;
+      layout(location=1) in vec3 shape;
+      out float paintMetres;
+      out vec3 params;
+      void main(){
+        vec2 uv=vec2(0.,coord.x);
+        vec4 roadPlace=vec4(0.,0.,0.,coord.y);
+        ${markingCoordinates}
+        params=shape;
+        gl_Position=vec4((float(gl_VertexID)+.5)*2./${probes.length}.-1.,0.,0.,1.);
+        gl_PointSize=1.;
+      }`);
+    attach(gl.FRAGMENT_SHADER, `
+      in float paintMetres;
+      in vec3 params;
+      out vec4 pixel;
+      ${markingShader}
+      void main(){
+        pixel=vec4(paintCoverage(paintMetres,params.x,params.y,params.z),0.,0.,1.);
+      }`);
+    gl.linkProgram(program);
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program));
+    gl.useProgram(program);
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(probes.flat()), gl.STATIC_DRAW);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 24, 0);
+    gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 24, 8);
+    gl.enableVertexAttribArray(0);
+    gl.enableVertexAttribArray(1);
+    gl.drawArrays(gl.POINTS, 0, probes.length);
+    const data = new Uint8Array(probes.length * 4);
+    gl.readPixels(0, 0, probes.length, 1, gl.RGBA, gl.UNSIGNED_BYTE, data);
+    return [...data];
+  }, { probes, markingCoordinates, markingShader });
+  let worst = 0;
+  for (const [i, probe] of probes.entries()) {
+    assert.equal(pixels[4 * i + 3], 255);
+    const error = Math.abs(pixels[4 * i] / 255 - probe[5]);
+    worst = Math.max(worst, error);
+    assert(error < 0.01, JSON.stringify({ probe, error }));
+  }
+  console.log({ samples: probes.length, worst });
+} finally {
+  await browser.close();
+}

@@ -1,3 +1,4 @@
+import { markingCoordinates, markingShader } from "./road-markings.js";
 import { unpack } from "./packed.js";
 import { chalk, paintShader } from "./chalk.js";
 import * as T from "three";
@@ -8,20 +9,22 @@ import { cols, rows, sections, span } from "./woodland.js";
 export const canopyVertex = `
 attribute vec4 roadPlace; attribute vec3 chalkPlace; varying vec3 vChalk;
 varying vec2 canopyUV;
-varying float pavementMetres, markingStyle, edgeInset;
+varying float pavementMetres, paintMetres, markingStyle, edgeInset;
 `;
 export const canopyCoordinates = `
 vChalk=chalkPlace;
 pavementMetres=uv.y*5.;
+${markingCoordinates}
 markingStyle=roadPlace.z;
 edgeInset=roadPlace.x;
 canopyUV=vec2(uv.x*5.,roadPlace.y)*vec2(1./${span}.,1./640.)+vec2(.5,0.);
 `;
 export const canopyFragment =
+  markingShader +
   paintShader +
   `
 varying vec2 canopyUV;
-varying float pavementMetres, markingStyle, edgeInset;
+varying float pavementMetres, paintMetres, markingStyle, edgeInset;
 uniform sampler2D forestShade;
 float roadLateral(){ return (canopyUV.x-.5)*${span}.; }
 float canopyCover(){

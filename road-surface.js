@@ -71,25 +71,28 @@ export function roadSurface(map, uv, color) {
     // edges and the gaps between dashes don't flash as they recede.
     float laneMetres=roadLateral();
     float px=max(.006,fwidth(edgeInset));
-    float py=max(.008,fwidth(pavementMetres));
-    float edge=clamp((.055-abs(edgeInset-.24))/px+.5,0.,min(1.,.11/px));
-    // Keep the centre stripe 12 cm wide even when the road narrows.
+    float py=max(.008,fwidth(paintMetres));
+    float ringWidth=max(.008,fwidth(station));
     float cx=max(.006,fwidth(laneMetres));
-    float centre=clamp((.06-abs(laneMetres))/cx+.5,0.,min(1.,.12/cx));
-    float strokes=1.+2.*step(.5,markingStyle);
-    float period=${cycleMetres}./strokes;
-    float gap=abs(mod(pavementMetres+.5*period,period)-.5*period);
-    float dash=clamp((${strokeMetres / 2}-gap)/py+.5,0.,1.);
-    dash=mix(dash,${strokeMetres}./period,smoothstep(.25*period,period,py));
-    dash=max(dash,step(1.5,markingStyle));
-    float ring=clamp((.275-abs(mod(station-.725,2.)-1.))/py+.5,0.,1.);
-    ring=mix(ring,.275,smoothstep(.5,2.,py));
-    float line=max(centre*dash*(1.-circular),edge*mix(1.,ring,circular));
-    float chips=smoothstep(.52,.76,wear.g-grit*.72+repair*.24);
-    // Tar repairs interrupt the paint. Filter the wear with the same
-    // samples as the surrounding pavement to avoid crawling speckles.
-    float pigment=clamp(.54+grain+grit*.92-.34*chips,.1,.9)*(1.-.78*repair);
-    pavementColor=mix(pavementColor,vec3(.88,.875,.84),line*pigment);
+    // Skip the paint model across the unmarked road. Include the full
+    // pixel footprint in the test to retain distant subpixel stripes.
+    if(abs(laneMetres)<.06+.5*cx || abs(edgeInset-.24)<.055+.5*px){
+      float chips=smoothstep(.52,.76,wear.g-grit*.72+repair*.24);
+      // Old paint breaks up first at its edges. Use the same filtered
+      // grit and tar as the road, with up to 11 mm lost on each side.
+      float loss=.011*chips;
+      float edge=clamp((.055-loss-abs(edgeInset-.24))/px+.5,0.,min(1.,(.11-2.*loss)/px));
+      float centre=clamp((.06-loss-abs(laneMetres))/cx+.5,0.,min(1.,(.12-2.*loss)/cx));
+      if(centre>0. && markingStyle<1.5){
+        float strokes=1.+2.*step(.5,markingStyle);
+        centre*=paintCoverage(paintMetres,py,${cycleMetres}./strokes,${strokeMetres}.);
+      }
+      if(circular>0. && edge>0.)
+        edge*=mix(1.,paintCoverage(station-1.725,ringWidth,2.,.55),circular);
+      float line=max(centre*(1.-circular),edge);
+      float pigment=clamp(.54+grain+grit*.92-.34*chips,.1,.9)*(1.-.78*repair);
+      pavementColor=mix(pavementColor,vec3(.88,.875,.84),line*pigment);
+    }
     float shoulder=smoothstep(3.28,3.83,3.7-edgeInset+grain*.56+grit*.16)*(1.-circular);
     ${color}=mix(pavementColor,vec3(.30,.24,.165)*(1.+grit),shoulder);
   `;
