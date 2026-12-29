@@ -186,6 +186,10 @@ for (const dt of [0.125, 0.05, 1 / 60, 1 / 120]) {
   assert.equal(resumed.p.posture, 1);
   sim.brake = true;
   for (let i = 0; i < 0.6 / dt; i++) sim.tick(dt);
+  assert(!sim.p.sprintGrip);
+  sim.brake = false;
+  sim.power = 0;
+  for (let i = 0; i < 1 / dt; i++) sim.tick(dt);
   assert.equal(sim.p.posture, 0);
   console.log({ dt, passed: true });
 }
@@ -232,12 +236,12 @@ for (const [state, grade, load, busy, target] of [
   [{ feed: true }, 0, 0, false, 720],
   [{ v: 3 }, 0, 0, false, 720],
   [{}, 0.13, 0, false, 720],
-  [{}, 0, 1.6, false, 720],
+  [{ posture: 0.6 }, 0, 1.6, false, 720],
   [{}, 0, 0, false, 220],
 ]) {
   const rider = { id: 0, mass: 70, v: 13, posture: 1, watts: 0, stand: 0, ...state };
   sprintGrip(rider, grade, load, busy, 0.1, target);
-  assert(rider.posture < 1);
+  assert(rider.posture < (state.posture ?? 1));
 }
 
 // Releasing a short sprint before standing must release the grip too.
@@ -247,3 +251,45 @@ assert.equal(tap.posture, 1);
 assert.equal(tap.sprintGrip, false);
 sprintGrip(tap, 0, 0, false, 1 / 60, 0);
 assert(tap.posture < 1);
+
+// Leave both palms on the levers as the rider sits down under braking.
+// A release into another sprint should also avoid a trip to the hoods.
+for (const hz of [8, 30, 60, 144]) {
+  for (const attack of [true, false]) {
+    const sim = race();
+    sim.group.splice(1);
+    const p = sim.p;
+    Object.assign(p, { s: 14610, x: 0, v: 15 });
+    Object.assign(sim, { direct: true, sprinting: true, power: 0 });
+    for (let i = 0; i < 2 * hz; i++) sim.tick(1 / hz);
+    assert(p.sprintGrip && p.stand === 1 && p.posture === 1);
+    sim.sprinting = false;
+    sim.brake = true;
+    for (let i = 0; i < 0.75 * hz; i++) {
+      sim.tick(1 / hz);
+      assert.equal(p.posture, 1);
+      assert(!p.sprintGrip);
+    }
+    assert(p.stand === 0 && p.brakeLoad > 0.95 && p.watts === 0);
+    sim.brake = false;
+    sim.sprinting = attack;
+    for (let i = 0; i < 1.5 * hz; i++) {
+      sim.tick(1 / hz);
+      if (p.lever || attack) assert.equal(p.posture, 1);
+    }
+    assert.equal(p.posture, Number(attack));
+    assert.equal(p.sprintGrip, attack);
+  }
+}
+
+// Trail off the brake into a turn. Keep an established grip until exit.
+for (const posture of [0, 1]) {
+  const rider = { id: 0, mass: 70, v: 13, posture, watts: 0, stand: 0 };
+  for (const load of [0, 1, 2, 4, 3, 2, 1.5]) {
+    sprintGrip(rider, 0, load, false, 0.1, 0, load < 1.5);
+    assert.equal(rider.posture, posture);
+    assert.equal(rider.sprintGrip, false);
+  }
+  sprintGrip(rider, 0, 1, false, 0.1, 0, false);
+  assert.equal(rider.posture, posture * 0.75);
+}

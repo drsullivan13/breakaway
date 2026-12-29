@@ -618,7 +618,7 @@ export function grip(hand, side, posture) {
 
 // Sprinting in the drops still uses full power. Only a tuck caps power.
 // Keep the hoods for slower climbs.
-export function sprintGrip(r, grade, lateralLoad, busy, dt, targetWatts = r.watts) {
+export function sprintGrip(r, grade, lateralLoad, exchanging, dt, targetWatts = r.watts, braking = false) {
   const previous = r.posture ?? 0;
   const holding = !!r.sprintGrip;
   const start = 505 + (r.mass - 70) * 2 + ((r.id * 13) % 23);
@@ -626,7 +626,8 @@ export function sprintGrip(r, grade, lateralLoad, busy, dt, targetWatts = r.watt
     !r.tuck &&
     !r.tops &&
     !r.feed &&
-    !busy &&
+    !exchanging &&
+    !braking &&
     r.v >= (holding ? 4 : 4.8) &&
     grade < (holding ? 0.145 : 0.12) &&
     lateralLoad < (holding ? 2 : 1.45);
@@ -636,7 +637,11 @@ export function sprintGrip(r, grade, lateralLoad, busy, dt, targetWatts = r.watt
     r.watts >= start - (holding ? 65 : 0);
   // Keep a hand already in the drops there while the drivetrain engages.
   const keepDrops = available && previous >= 0.5 && targetWatts >= start;
-  const drops = !r.feed && !r.tops && (r.tuck || r.sprintGrip || keepDrops);
+  // A seated rider can brake from the drops. Avoid switching hands under
+  // load, but never initiate a move down the bars just to brake.
+  const planted = previous === 1 && (braking || lateralLoad >= 1.45) &&
+    r.v > 1 && !exchanging;
+  const drops = !r.feed && !r.tops && (r.tuck || r.sprintGrip || keepDrops || planted);
   const rate = drops && !r.tuck ? 1.65 : 2.5;
   r.posture =
     previous +
