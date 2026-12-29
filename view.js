@@ -2330,7 +2330,7 @@ export async function create(mode = "auto", initial = 0, progress) {
         tmp.set(
           yawSin * back + yawCos * offset,
           height + lift - slope * back +
-            0.004 * (p.drive ?? 1) * Math.sin(p.phase * 2),
+            0.004 * (p.frameLoad ?? p.drive ?? 1) * Math.sin(p.phase * 2),
           yawCos * back - yawSin * offset,
         ),
       );

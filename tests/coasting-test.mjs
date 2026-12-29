@@ -117,12 +117,22 @@ for (const initial of [-7.5, 0, 6]) {
     const gear = gears[9];
     const r = {
       id: 0, v: 10 * wheelRadius * gear.ratio, gear: 9, phase: 0,
-      coastOmega: initial, watts: 320, rpm: 0, drive: 0,
+      coastOmega: initial, watts: 950, rpm: 0, drive: 0, stand: 1, barLoad: 0,
     };
     const pickup = (10 - initial) / 100;
     for (let i = 1; i <= hz / 4; i++) {
-      advanceCranks(r, 1 / hz, 0, 0, r.v, undefined, 320, gear);
+      advanceCranks(r, 1 / hz, 0, 0, r.v, undefined, 950, gear);
       const t = i / hz, free = Math.min(t, pickup);
+      // At this torque the bar target saturates. The hands and frame
+      // should load only for the part of the step after contact.
+      near(r.drive, Math.min(1, 4 * t));
+      near(r.frameLoad, Math.min(1, 4 * (t - free)));
+      near(r.barLoad, 1 - Math.exp(-(t - free) / 0.15));
+      if (t <= pickup) {
+        const pose = balance(r, 0, 0, 1, t);
+        near(pose.rock, 0);
+        near(pose.tension, 0);
+      }
       near(r.phase, initial * free + 50 * free ** 2 + 10 * (t - free));
       near(r.wheelAngle, 10 * gear.ratio * t % tau);
       near(r.cassetteAngle, r.phase * gear.ratio % tau);

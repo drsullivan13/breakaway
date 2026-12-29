@@ -35,15 +35,18 @@ function strokeLoad(r) {
   return saturate((r.watts ?? 310) / 430);
 }
 
-function followEffort(r, target, decay) {
-  const previous = r.barLoad ?? target;
-  r.barLoad = target + (previous - target) * decay;
+function followEffort(r, decay, loadedDecay = decay) {
+  // Residual force fades over the entire step. Only the interval after
+  // freehub contact can add new force to the bars.
+  const target = r.rpm ? barEffort(r) : 0;
+  const previous = r.barLoad ?? (loadedDecay === decay ? target : 0);
+  r.barLoad = previous * decay + target * (1 - loadedDecay);
   // Power can cut instantly when braking. Carry the last loaded stroke
   // through the existing drive fade so the frame and hips settle together.
   // During lighter pedalling, release the weight with the bar response.
-  const load = strokeLoad(r);
+  const load = r.rpm ? strokeLoad(r) : 0;
   const excess = (r.strokeLoad ?? load) - load;
-  r.strokeLoad = !r.drive ? 0 : excess > 0 ? load + excess * decay : load;
+  r.strokeLoad = !r.frameLoad ? 0 : excess > 0 ? load + excess * decay : load;
 }
 
 // A climbing attack uses a longer gear as the rider leaves the saddle.
@@ -79,8 +82,10 @@ export function advanceCranks(
   pickup,
 ) {
   const active = r.watts > 1 && r.v > 0.15;
-  const drive = r.drive ?? (active ? 1 : 0);
-  r.drive = drive + Math.max(-dt * 4, Math.min(dt * 4, Number(active) - drive));
+  const drive = r.drive ?? (active && r.rpm !== 0 ? 1 : 0);
+  // Leg motion and the force wave begin with the pedal input. Weight
+  // transfer through the frame waits for resistance from the wheel.
+  const frame = r.frameLoad ?? drive;
   const start = r.phase;
   // Stage distance is calibrated along the centreline. Every wheel
   // follows its own velocity, including while the cassette freewheels.
@@ -91,23 +96,29 @@ export function advanceCranks(
   // Time in the freewheel counts toward the shift interval too.
   if (r.shiftWait > 0) r.shiftWait = Math.max(0, r.shiftWait - dt);
   if (active) {
+    r.drive = Math.min(1, drive + 4 * dt);
     const gear = engagement ?? selectGear(r, grade, targetWatts);
     const omega = travelSpeed / (wheelRadius * gear.ratio);
     const delay = pickup ?? (r.rpm === 0 ? pickupTime(r, gear) : 0);
     const spinning = delay > dt + 1e-12;
+    let loadedDecay = decay;
     if (delay > 0) {
       // Integrate the unloaded arc, then follow the wheel for the remainder.
       const free = Math.min(dt, delay);
+      const loaded = dt - free;
+      r.frameLoad = Math.min(1, Math.max(0, frame - 4 * free) + 4 * loaded);
+      loadedDecay = loaded > 0 ? barLoadDecay(loaded) : 1;
       const initial = r.coastOmega || 0;
       const next = Math.min(omega, initial + pickupAccel * free);
-      r.phase += free * (initial + next) * 0.5 + (dt - free) * omega;
+      r.phase += free * (initial + next) * 0.5 + loaded * omega;
       r.coastOmega = spinning ? next : 0;
     } else {
+      r.frameLoad = Math.min(1, frame + 4 * dt);
       r.phase += dt * omega;
       r.coastOmega = 0;
     }
     r.rpm = spinning ? 0 : (omega * 60) / tau;
-    followEffort(r, barEffort(r), decay);
+    followEffort(r, decay, loadedDecay);
     trackDrive(r, start, gear);
     r.coastSide = 0;
     return;
@@ -115,7 +126,9 @@ export function advanceCranks(
   // Unloaded foot motion never contributes to powered cadence or work.
   const omega = r.rpm ? r.rpm * (tau / 60) : r.coastOmega || 0;
   r.rpm = 0;
-  followEffort(r, 0, decay);
+  r.drive = Math.max(0, drive - 4 * dt);
+  r.frameLoad = Math.max(0, frame - 4 * dt);
+  followEffort(r, decay);
   if (r.v <= 1) {
     r.coastOmega = 0;
     return;
@@ -358,7 +371,9 @@ export function balance(
   // at either endpoint, preserving the rider's fitted leg extension.
   const transfer = 4 * stand * (1 - stand);
   const advance = stand - 0.085 * transfer;
-  const drive = (r.drive ?? 1) * (1 - 0.72 * reach);
+  const grip = 1 - 0.72 * reach;
+  const drive = (r.frameLoad ?? r.drive ?? 1) * grip;
+  const pedal = (r.drive ?? 1) * grip;
   const load = drive * (r.strokeLoad ?? strokeLoad(r));
   // While standing, delay peak rock until the loaded downstroke.
   // Warp only between pedal changes to keep the upright crossings
@@ -439,7 +454,7 @@ export function balance(
   const turnYaw = direct ? steeringLook(r) * available * (1 - free) : 0;
   const roll = -rock * 1.27 - corner * (0.22 + (r.id % 5) * 0.018);
   const headRoll = -rock * 0.8 - corner * (0.64 + (r.id % 7) * 0.024);
-  const kneeOpen = corner * (1 - drive) * (0.48 + (r.id % 6) * 0.04);
+  const kneeOpen = corner * (1 - pedal) * (0.48 + (r.id % 6) * 0.04);
   const twist =
     0.21 * glance +
     0.1 * turnYaw * (1 - stand) +
@@ -466,9 +481,9 @@ export function balance(
     rock,
     rise,
     // Keep heels up until seated, even if the rider stops pedalling.
-    ankleDrive: stand + (1 - stand) * drive,
+    ankleDrive: stand + (1 - stand) * pedal,
     brakeBrace: r.brakeLoad ? r.brakeLoad * (1 - drive) * (1 - stand) * (1 - free) : 0,
-    footLoad: corner * (1 - drive) * (1 - free),
+    footLoad: corner * (1 - pedal) * (1 - free),
     // Crank torque relative to 55 Nm. Limit the low-cadence estimate
     // around push-off and suppress it entirely while freewheeling.
     tension:

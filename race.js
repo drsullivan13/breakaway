@@ -321,6 +321,7 @@ export function race(saved, start = "rolling") {
       feed: undefined,
       nextFeed: undefined,
       checkTime: undefined,
+      frameLoad: undefined,
       barLoad: undefined,
       strokeLoad: undefined,
       breathPhase: i ? undefined : 0,

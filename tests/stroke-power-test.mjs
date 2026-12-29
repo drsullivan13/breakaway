@@ -34,7 +34,7 @@ for (const hz of [8, 20, 30, 60, 120, 144]) {
     r.tick(dt);
     resumed.tick(dt);
     assert(p.watts >= prev && p.watts <= 640);
-    for (const k of ["watts", "v", "phase", "pedalPower", "reserve"])
+    for (const k of ["watts", "v", "phase", "pedalPower", "reserve", "frameLoad", "barLoad"])
       assert.equal(resumed.p[k], p[k]);
   }
   assert.equal(p.watts, 640);
@@ -83,6 +83,8 @@ for (const initial of [-6, 0, 4]) {
     if (!push.p.rpm) {
       assert.equal(coast.p.v, push.p.v);
       assert.equal(push.stats.revolutions, 0);
+      assert.equal(push.p.frameLoad, 0);
+      assert(push.p.drive > 0);
     }
     assert(++steps < 30);
   } while (!push.p.rpm);
