@@ -52,6 +52,8 @@ At a clear-weather grid start, the regional survey and street panorama are ready
 
 ## Simulation and browser checks
 
+With the game served locally, run `node tests/paired-render.mjs path/to/previous/engine.js` to compare the portrait Performance renderer at a dry bend, in the forest and in rain. Add `--high` for desktop High. Each pair uses identical rider positions, speed and framebuffer dimensions. The median covers 12 frames per build and scene, including a blocking pixel read. Use `node tests/perf.mjs --descent` and repeat with `--mobile` to measure the live frame loop with the HUD.
+
 Run `node tests/simulation-bench.mjs` for CPU timings in Node and checkpoint digests. Each timing sample is the average of ten simulation steps. With the game served on localhost port 3000, run `node tests/simulation-browser.mjs` for the Chromium comparison. An optional path to another race.js tests both versions against the same assets, Blood module and imported helpers. Set REVERSE=1 to swap their order. The comparison checks all serialized fields of the 176 riders, team and race state at four points in each scenario.
 
 The browser measures a single 1/60 s step in the opening bunch and batches of five 0.1 s steps in three accelerated scenarios. These represent the CPU simulation work per presented frame at a nominal 60 Hz and 1× or 30× speed. The four starting fields are staged with the same spacing. Wind is enabled in the accelerated opening and Portet tests. Each page warms up separately. The timings exclude WebGL, UI, saving and rendering.
