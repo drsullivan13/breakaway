@@ -8,7 +8,8 @@ import { raceReadouts } from "./race-readouts.js";
 import { sprintPractice } from "./finish-practice.js";
 import { practiceMenu } from "./practice-menu.js";
 import { descentPractice, descentResult } from "./descent-practice.js";
-const drill = new URLSearchParams(location.search).get("practice");
+const params = new URLSearchParams(location.search);
+const drill = params.get("practice");
 const descending = drill === "descent",
   crosswind = drill === "wind",
   practice = descending || crosswind || drill === "finish";
@@ -109,7 +110,10 @@ try {
   if (["chase", "shoulder", "pack", "track"].includes(savedCamera))
     camera.value = savedCamera;
 } catch {}
-const requestedCamera = new URLSearchParams(location.search).get("camera");
+const requestedWeather = params.get("weather");
+if (requestedWeather === "rain" || requestedWeather === "snow")
+  $("#weather").value = requestedWeather === "rain" ? "1" : "2";
+const requestedCamera = params.get("camera");
 if (["chase", "shoulder", "pack", "track"].includes(requestedCamera))
   camera.value = requestedCamera;
 // Earlier descent invitations opened the side view on every restart.

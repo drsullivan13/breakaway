@@ -82,6 +82,10 @@ A 256 KiB single-channel texture adds tree crown lighting to wooded slopes. It c
 
 Long triangles in the distant mountain meshes can cross switchbacks even where the detailed ground stays below the asphalt. Run `node tools/mountain-cut.mjs` after changing the stage or terrain to regenerate the elevation corrections, then rebuild. Run `node tests/mountain-cut-test.mjs` to sample five lines every half metre on both rendered grids, including refined crests in High mode.
 
+Rain and snow use a two-layer approximation for mountain visibility. Terrain matches roadside fog for the first 312.5 m in rain and 156.25 m in snow, then fades more gradually so successive ridges remain visible. Both graphics modes reuse the sky panorama under overcast lighting. Performance evaluates mountain mist at vertices and High evaluates it per fragment using camera depth. Run `node tests/fog-test.mjs` to check the WebGL opacity curve through the horizon.
+
+Compare [wet roads](./?practice=descent&camera=chase&weather=rain) and [snow](./?practice=descent&camera=chase&weather=snow) on the same descent. These links preselect the weather for a new ride. You can change it before starting.
+
 Run `node tests/skyline-test.mjs` for mesh coverage, boundary stitching, triangle counts and elevation comparisons. Run `node tests/woodlight-test.mjs` for texture wrapping and failure handling, and `node tests/verge-height-test.mjs` for 4,800 grass contact checks. With the server running, `node tests/skyline-view.mjs` stages a rider in pack camera view across six locations and weather combinations in both graphics modes. An optional first argument points to a previous engine.js for comparison.
 
 ## Loading the stage

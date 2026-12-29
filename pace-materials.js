@@ -4,10 +4,7 @@ import { chalk } from "./chalk.js";
 import { canopyFragment, canopyVertex, canopyCoordinates } from "./canopy.js";
 import * as T from "three";
 import { climate } from "./effects.js";
-
-// The shaders below output display RGB directly. Match the horizon to
-// the scene fog (0xbccbd8) when rain or snow obscures the mountains.
-const mistRGB = "vec3(188.,203.,216.)/255.";
+import { fogDensity, mistRGB, stormDensity } from "./fog.js";
 
 // Forward lighting for the low-power path. The road and roadside ribbon
 // have a low frequency lighting gradient, so interpolate it across cells.
@@ -61,7 +58,7 @@ export function ribbon(map, road, stone = null, shade = null) {
           tint=diffuse;
         #endif
       #endif
-      float d=weather<.5?.00018:weather<1.5?.0016:.0032;
+      float d=weather<.5?${fogDensity[0]}:${stormDensity};
       haze=1.-exp(-d*d*dot(eye.xyz,eye.xyz));
     }`,
     fragmentShader:
@@ -115,11 +112,19 @@ export function skyMaterial(clouds, mask = false) {
      void main(){
        vec3 d=normalize(ray);
        vec3 c=texture2D(clouds,st).rgb;
-       float sun=max(0.,dot(d,normalize(vec3(-20.,15.,14.))));
-       c=mix(vec3(.89,.89,.88),c,smoothstep(-.12,.28,d.y));
-       vec3 overcast=vec3(.66,.72,.79)*(.83+.24*c.g);
-       overcast=mix(${mistRGB},overcast,smoothstep(.08,.52,d.y));
-       gl_FragColor=vec4(mix(c+vec3(.49,.34,.18)*pow(sun,16.)+pow(sun,450.),overcast,min(1.,weather)),${mask ? ".8" : "1."});
+       if(weather>.5){
+         // Desaturate the panorama, retaining the changing cloud density.
+         // A lower, brighter deck softens the contrast during snowfall.
+         float light=dot(c,vec3(.24,.66,.10));
+         vec3 cloud=vec3(.44,.50,.57)+.37*light;
+         if(weather>1.5)cloud=mix(cloud,vec3(.86,.88,.91),.45);
+         c=mix(${mistRGB},cloud,smoothstep(.015,.36,d.y));
+       }else{
+         float sun=max(0.,dot(d,normalize(vec3(-20.,15.,14.))));
+         c=mix(vec3(.89,.89,.88),c,smoothstep(-.12,.28,d.y));
+         c+=vec3(.49,.34,.18)*pow(sun,16.)+pow(sun,450.);
+       }
+       gl_FragColor=vec4(c,${mask ? ".8" : "1."});
      }`,
   });
 }

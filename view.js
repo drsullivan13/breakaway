@@ -115,6 +115,7 @@ import { raceKit, bibPanel, packShoe } from "./render/riders/rider-kit.js";
 import { chainOffset, driveRatio } from "./render/bikes/drivetrain.js";
 import { buildBike } from "./render/bikes/player-bike.js";
 import { equipment } from "./render/bikes/equipment.js";
+import { fogDensity, mistColor, terrainFog } from "./fog.js";
 import { terrainMaterial } from "./terrain-material.js";
 import { snowTracks } from "./snow-tracks.js";
 import {
@@ -1225,13 +1226,13 @@ async function mountains(scene, baseMaps, volume) {
       );
     shader.uniforms.outcrop = { value: rock.map };
     shader.fragmentShader = shader.fragmentShader
-      .replace("void main() {", aerialShade + "void main() {")
+      .replace("void main() {", terrainFog + aerialShade + "void main() {")
       .replace(
         "#include <fog_fragment>",
         `
       #ifdef USE_FOG
       float density=fogDensity*(mountainWeather<.5?.57:1.);
-      float amount=1.-exp(-density*density*vFogDepth*vFogDepth);
+      float amount=terrainMist(density*vFogDepth,mountainWeather);
       vec3 haze=mountainWeather<.5?mix(vec3(.61,.72,.85),vec3(.88,.89,.89),smoothstep(4500.,10800.,vFogDepth)):fogColor;
       gl_FragColor.rgb=mix(gl_FragColor.rgb,haze,amount);
       #endif`,
@@ -1977,7 +1978,7 @@ export async function create(mode = "auto", initial = 0, progress) {
   bikes.rod = bikes.rod.bind(bikes);
   bikes.ball = bikes.shape.bind(null, "ball");
   bikes.renderOrder = -4;
-  scene.fog = new T.FogExp2(0xf0e6d7, 0.00018);
+  scene.fog = new T.FogExp2(0xf0e6d7, fogDensity[0]);
   const baseMaps = Promise.all([
     texture("grass_path_2"),
     texture("rocky_terrain_02"),
@@ -2503,8 +2504,8 @@ export async function create(mode = "auto", initial = 0, progress) {
       previousWeather = climate.value = weather;
       sun.color.set(weather ? 0xe8f5ff : 0xffe3bd);
       sun.intensity = [3.52, 1.48, 1.96][weather];
-      scene.fog.density = [0.00018, 0.0016, 0.0032][weather];
-      scene.fog.color.set(weather ? 0xbccbd8 : 0xf0e6d7);
+      scene.fog.density = fogDensity[weather];
+      scene.fog.color.set(weather ? mistColor : 0xf0e6d7);
       asphalt.specular.set(weather ? 0x989da0 : 0x34302e);
       asphalt.shininess = weather ? 52 : 11;
     }

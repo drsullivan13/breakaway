@@ -6,6 +6,7 @@ import { reliefShader } from "./alpine.js";
 import { ridgeShader } from "./ridge.js";
 import * as T from "three";
 import { climate } from "./effects.js";
+import { mistRGB, stormDensity, terrainFog } from "./fog.js";
 
 // The low-power path shares the same DEM, surface photos and IGN coordinates.
 // Compute light and fog at mesh vertices. Keep the orthophoto at full resolution.
@@ -22,6 +23,7 @@ export function terrainMaterial(ortho, ridges, ground, rock) {
     },
     defines: ground ? { NEAR_GROUND: 1 } : {},
     vertexShader:
+      terrainFog +
       (ground ? "" : mountainBlend) +
       `
   varying vec2 photo,bankNormal;
@@ -38,8 +40,8 @@ export function terrainMaterial(ortho, ridges, ground, rock) {
     vec4 viewPos=modelViewMatrix*vec4(terrainPoint,1.);
     photo=vec2((position.x/28.06-255.5)/2048.,1.-(position.z/28.06+.5)/1024.);
     float distanceToEye=length(viewPos.xyz);
-    float density=weather<.5?.000106:weather<1.5?.0016:.0032;
-    float mist=1.-exp(-distanceToEye*distanceToEye*density*density);
+    float density=weather<.5?.000106:${stormDensity};
+    float mist=terrainMist(distanceToEye*density,weather);
     bankNormal=normal.xz;
     float light=dot(normal,vec3(-.69,.52,.49));
     slope=vec4(terrainPoint.y,normal.y,smoothstep(28.,430.,distanceToEye),-viewPos.z);
@@ -103,7 +105,7 @@ export function terrainMaterial(ortho, ridges, ground, rock) {
       vec4 snow=snowLayer(photo,slope.x,vec3(bankNormal.x,slope.y,bankNormal.y),weather);
       ground=mix(ground,sqrt(snow.rgb)*tint.r,snow.a);
     }
-    gl_FragColor=vec4(mix(ground,weather>.5?vec3(.74,.8,.85):mix(vec3(.61,.72,.85),vec3(.88,.89,.89),smoothstep(.19,.74,tint.g)),tint.g),1.);
+    gl_FragColor=vec4(mix(ground,weather>.5?${mistRGB}:mix(vec3(.61,.72,.85),vec3(.88,.89,.89),smoothstep(.19,.74,tint.g)),tint.g),1.);
   }`,
   });
 }
