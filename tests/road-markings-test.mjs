@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { fetchAsset } from "./assets.mjs";
 import {
+  grainAlong,
   markingAt,
   scanOrigin,
   pavementVertex,
@@ -54,7 +55,7 @@ console.log({ transitions, largest, bytes: marks.byteLength });
 
 // The asphalt scan, grain, aggregate and wet ripples must retain their
 // phase at every shared row in both compressed and JPEG orientations.
-const scales = [1, 0.22, 1.73, 0.21];
+const scales = [1, grainAlong, 1.73, 0.21];
 const f = Math.fround;
 const uv = [],
   place = [];

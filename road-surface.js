@@ -1,4 +1,4 @@
-import { cycleMetres, strokeMetres } from "./road-markings.js";
+import { cycleMetres, grainAlong, strokeMetres } from "./road-markings.js";
 import { unpack } from "./packed.js";
 import * as T from "three";
 export const pavementField = { value: null };
@@ -43,7 +43,10 @@ export function roadSurface(map, uv, color) {
     float station=canopyUV.y*640.;
     float x=abs(${uv}.x*5.);
     float circular=1.-smoothstep(26.,34.,abs(station-16010.));
-    float grain=texture2D(${map},${uv}*.22).r;
+    // Offset foreshortening at chase-camera angles. The broader grain
+    // runs along the lane and stays filtered by the texture mip chain.
+    float grain=texture2D(${map},${uv}*vec2(.47,${grainAlong})).r;
+    float grainContrast=clamp(grain-.11,-.08,.095);
     // Slowly shift the aggregate and longitudinal cracks across the lane.
     // Tap a second scale for broken stone and flecks in the old paint.
     vec2 pavement=${uv}+vec2(.053*sin(.23*pavementMetres)+.021*sin(.51*pavementMetres),0.);
@@ -58,7 +61,7 @@ export function roadSurface(map, uv, color) {
     float repair=wear.r*(1.-circular);
     float basin=wear.g+.091*polish-.16*repair+.10*grit;
     float waterFilm=step(.5,weather)*smoothstep(.56,.78,basin);
-    vec3 pavementColor=scan*(.94+1.55*grain+grit*1.26-.19*polish);
+    vec3 pavementColor=scan*(1.11+3.1*grainContrast+grit*1.26-.24*polish);
     pavementColor*=mix(vec3(1.),vec3(.42,.47,.53),repair);
     // Exposed aggregate in the wheel tracks and loose fines at the verge.
     float fines=smoothstep(2.92,3.76,3.7-edgeInset+.42*(wear.g-.5)+.32*grit)*(1.-circular);

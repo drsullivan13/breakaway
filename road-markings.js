@@ -4,7 +4,9 @@
 export const cycleMetres = 13;
 export const strokeMetres = 3;
 
-// Grain (.22), stone (1.73) and wet ripples (.21) repeat together
+export const grainAlong = 0.13;
+
+// Longitudinal grain, stone (1.73) and wet ripples (.21) repeat together
 // every 100 scan lengths. Shift a whole section by a common period so
 // interpolation never crosses a wrap and nearby texels retain precision.
 export function scanOrigin(roadV) {
