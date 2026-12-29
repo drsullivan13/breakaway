@@ -10,6 +10,7 @@
     "compact": "node tools/compact.mjs",
     "prebuild": "npm run lint && node tools/route-pack.mjs && node tools/survey.mjs && node tools/relief-mips.mjs",
     "build": "node tools/build-engine.mjs",
+    "build:pages": "npm run build -- --pages",
     "start": "python3 -m http.server 3000 --bind 0.0.0.0"
   },
   "keywords": [],

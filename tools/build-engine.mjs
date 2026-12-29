@@ -23,3 +23,8 @@ await build({
   outfile: "engine.js",
   logLevel: "info",
 });
+
+if (process.argv.includes("--pages")) {
+  const { publishFiles } = await import("./pages.mjs");
+  publishFiles(external);
+}

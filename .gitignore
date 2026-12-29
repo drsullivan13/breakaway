@@ -36,3 +36,6 @@ __pycache__/
 /rocky_terrain_02.ktx2
 /village.ktx2
 /village.png
+
+# Cloudflare Pages build output
+/dist/
