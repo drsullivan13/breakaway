@@ -18,10 +18,12 @@ const sections = [
   [296, 49, 959, 5, 7, 16],
 ];
 
-export function saddleShell(low) {
-  const n = low ? 8 : 20;
+export function saddleShell(low, pack = false) {
+  const n = pack ? (low ? 4 : 6) : (low ? 8 : 20);
   const xyz = [], uv = [], indices = [];
-  const rings = low ? [0, 1, 3, 4, 6, 8, 10, 11] : sections.keys();
+  const rings = pack
+    ? (low ? [1, 7, 11] : [1, 4, 7, 11])
+    : (low ? [0, 1, 3, 4, 6, 8, 10, 11] : sections.keys());
   let row = 0;
   for (const i of rings) {
     const [z, width, height, radius, dip, setback] = sections[i];

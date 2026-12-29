@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { wheels } from "../render/bikes/drivetrain.js";
 import { equipment } from "../render/bikes/equipment.js";
 import { buildBike } from "../render/bikes/player-bike.js";
 import { bikeSelection } from "../render/bikes/rival-bike.js";
@@ -52,6 +53,25 @@ for (const low of [false, true]) {
   // Distant tyres share a single instance with the frame and both
   // axle ends. Check the rolling envelope, ground contact and paint.
   assert(!g.distantWheel);
+  // The instanced pack frame includes both chain runs in either mode.
+  // Keep them out of the shadow pass and within the old mesh budgets.
+  const pack = g.frameset;
+  const bytes = Object.values(pack.attributes).reduce(
+    (total, attr) => total + attr.array.byteLength, pack.index.array.byteLength,
+  );
+  assert(bytes <= (low ? 135 * 45 + 720 : 285 * 45 + 1560));
+  assert(pack.index.count / 3 <= (low ? 120 : 260));
+  const [ring, cog, , pulley] = wheels;
+  const point = new Vector3();
+  for (const [gear, sign] of [[ring, 1], [ring, -1], [cog, 1], [pulley, -1]]) {
+    const anchor = new Vector3(gear.x, gear.y + sign * gear.r, gear.z);
+    let closest = Infinity;
+    for (let i = pack.userData.shadowIndices; i < pack.index.count; i++) {
+      point.fromBufferAttribute(pack.attributes.position, pack.index.getX(i));
+      closest = Math.min(closest, point.distanceTo(anchor));
+    }
+    assert(closest < 0.006, "missing chain at ring, cassette or pulley");
+  }
   const bunch = g.bunchFrame;
   assert(bunch.index.count / 3 <= (low ? 204 : 228));
   const { position, teamPaint } = bunch.attributes;

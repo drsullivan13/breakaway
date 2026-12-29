@@ -583,6 +583,7 @@ function rider(batch, r, race, legs, arms, exchange, detailed, cast, turn, poses
       side < 0 ? strokeLeft : strokeRight,
     );
     const { hip, knee, ankle, pedal, shoe, pitch: shoePitch } = leg;
+    crank.x = side * 0.077;
     if (cast) {
       cast.limb(hip, knee, 0.081);
       cast.limb(knee, ankle, 0.053, true);

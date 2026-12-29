@@ -1,4 +1,6 @@
 import { wheelRadius } from "../../gearing.js";
+import { wheels } from "./drivetrain.js";
+import { saddleShell } from "./saddle.js";
 import { saddleRise, raceTyre } from "../../bike-fit.js";
 import * as T from "three";
 import { teamFinish } from "./rival-bike.js";
@@ -26,8 +28,6 @@ function bunchWheel(segments) {
   const wheel = new T.BufferGeometry();
   wheel.setAttribute("position", new T.Float32BufferAttribute(pos, 3));
   wheel.setAttribute("normal", new T.Float32BufferAttribute(normals, 3));
-  // Match the tube attributes for the shared frame assembly.
-  wheel.setAttribute("uv", new T.BufferAttribute(new Float32Array(segments * 6), 2));
   wheel.setIndex(indices);
   return wheel;
 }
@@ -46,9 +46,12 @@ export function equipment(geo, materials, low) {
   const batch = bikeParts(low ? 4 : 6);
   const { parts, frontParts, paint, tube } = batch;
   function finish(key, finishMaterial, pieces = parts) {
+    // The pack uses vertex paint only. Skip merging unused UV buffers.
+    for (const piece of pieces) piece.deleteAttribute("uv");
     geo[key] = assembleBikeParts(pieces, finishMaterial ? team : null);
     materials[key] = finishMaterial ? teamFinish(finishMaterial) : metal;
   }
+  const sides = low ? 3 : 6;
   const crank = [0, 0.32, 0.03],
     seat = [0, 0.79, 0.15],
     head = [0, 0.86, -0.39],
@@ -56,8 +59,8 @@ export function equipment(geo, materials, low) {
   for (const side of [-1, 1]) {
     const rear = [side * 0.062, 0.344, 0.51],
       front = [side * 0.046, 0.344, -0.51];
-    tube(rear, seat, 0.009, team, 0.015);
-    tube(rear, crank, 0.012, graphite, 0.023);
+    tube(rear, seat, 0.009, team, 0.015, sides);
+    tube(rear, crank, 0.012, graphite, 0.023, sides);
     batch.rotating = true;
     tube(front, head, 0.011, team, 0.024);
     tube(stem, [side * 0.208, 0.945, -0.533], 0.017, rubber);
@@ -76,31 +79,33 @@ export function equipment(geo, materials, low) {
     }
     batch.rotating = false;
   }
-  tube(crank, seat, 0.033, team, 0.024);
-  tube(seat, [0, 0.93 + saddleRise, 0.19], 0.018, graphite);
-  tube(seat, head, 0.02, graphite, 0.026);
+  tube(crank, seat, 0.033, team, 0.024, sides);
+  tube(seat, [0, 0.952 + saddleRise, 0.19], 0.018, graphite, 0.018, sides);
+  tube(seat, head, 0.02, graphite, 0.026, sides);
   batch.rotating = true;
   tube(head, stem, 0.018, graphite);
   batch.rotating = false;
   finish("raceFork", metal, frontParts);
-  // The bottle is instanced separately so it can leave the cage.
-  paint(
-    new T.SphereGeometry(1, 8, 4)
-      .scale(0.085, 0.026, 0.14)
-      .translate(0, 0.947 + saddleRise, 0.16),
-    rubber,
-  );
-  if (!low) {
-    // Cassette, chain, front chainring and derailleur.
-    tube([0.053, 0.344, 0.51], [0.075, 0.344, 0.51], 0.063, alloy, 0.029, 14);
-    tube([0.063, 0.32, 0.03], [0.078, 0.32, 0.03], 0.097, graphite, 0.097, 20);
-    tube([0.072, 0.416, 0.03], [0.064, 0.399, 0.51], 0.004, alloy);
-    tube([0.072, 0.224, 0.03], [0.064, 0.234, 0.5], 0.004, alloy);
-    tube([0.064, 0.234, 0.5], [0.064, 0.344, 0.51], 0.014, graphite);
-  }
-  tube(crank, head, 0.039, team, 0.029);
-  tube([0, 0.666, -0.176], [0, 0.674, -0.182], 0.018, team);
+  paint(saddleShell(low, true), rubber);
+  tube(crank, head, 0.039, team, 0.029, sides);
+  tube([-0.077, 0.32, 0.03], [0.077, 0.32, 0.03], 0.022, graphite, 0.022, sides);
+  // Share a fixed 50/23 silhouette across the pack. Only the two
+  // detailed bicycles need moving cassettes and per-gear chain paths.
+  const [ring, cog, , pulley] = wheels;
+  tube([ring.x - 0.005, ring.y, ring.z], [ring.x + 0.005, ring.y, ring.z],
+    ring.r, graphite, ring.r, low ? 8 : 20);
+  tube([0.039, cog.y, cog.z], [0.065, cog.y, cog.z],
+    0.06, alloy, 0.022, low ? 6 : 14);
+  const shadowIndices = parts.reduce((count, part) => count + part.index.count, 0);
+  const top = [cog.x, cog.y + cog.r, cog.z];
+  const tail = [cog.x, pulley.y - pulley.r, pulley.z];
+  const chain = low ? 0.005 : 0.004;
+  tube([ring.x, ring.y + ring.r, ring.z], top, chain, alloy, chain, sides);
+  tube([ring.x, ring.y - ring.r, ring.z], tail, chain, alloy, chain, sides);
+  tube(tail, [cog.x, cog.y, cog.z], 0.012, graphite, 0.014, sides);
   finish("frameset", metal);
+  // The two chain runs and cage are narrower than the sun map texels.
+  geo.frameset.userData.shadowIndices = shadowIndices;
   // Both wheels share the frame transform at distance. Keep the stays
   // and fork on either side of the tyres as the close model recedes.
   const rim = bunchWheel(low ? 10 : 12);
