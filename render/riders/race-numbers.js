@@ -58,38 +58,59 @@ function numberSheet() {
   return sheet;
 }
 
-export function raceNumbers(g, materials, low, profile, atlas) {
-  // Follow the back of the actual jersey, including its taper.
+// Fit each paper to the actual pocket triangles, including their sag and
+// seams. Only the paper bulges between pins. Both meshes move as one.
+export function pinnedNumbers(shell, low) {
+  const { position, uv } = shell.attributes;
+  const segments = shell.userData.segments;
+  const stride = segments + 1;
+  const point = new T.Vector3(),
+    edge = new T.Vector3();
   const papers = [-1, 1].map((side) => {
     const geometry = new T.PlaneGeometry(1, 1, low ? 5 : 8, low ? 3 : 6);
     const a = geometry.attributes.position;
     for (let j = 0; j < a.count; j++) {
-      const y = 0.101 + a.getY(j) * 0.095 + side * a.getX(j) * 0.008;
-      const angle = side * 0.475 + a.getX(j) * 0.81;
-      const k = profile.findIndex(([v]) => v >= y),
-        p = profile[k - 1],
-        q = profile[k],
-        t = (y - p[0]) / (q[0] - p[0]);
-      const w = p[1] + t * (q[1] - p[1]),
-        d = p[2] + t * (q[2] - p[2]);
-      // A small ridge between the pins keeps the race paper off the
-      // pocket and adds a changing highlight as the rider rocks.
+      const x = a.getX(j),
+        y = a.getY(j);
+      const v = (0.101 + y * 0.095 + side * x * 0.008) / 0.52;
+      const angle = side * 0.475 + x * 0.81;
+      const col = (0.5 + angle / (2 * Math.PI)) * segments;
+      let k = Math.floor(col);
+      while (uv.getY(k + stride) < v) k += stride;
+      const u = col - Math.floor(col);
+      const t = (v - uv.getY(k)) / (uv.getY(k + stride) - uv.getY(k));
+      // The shared diagonal runs from lower right to upper left.
+      const upper = u + t > 1;
+      point
+        .fromBufferAttribute(position, upper ? k + stride + 1 : k)
+        .multiplyScalar(Math.abs(1 - u - t))
+        .addScaledVector(
+          edge.fromBufferAttribute(position, k + 1),
+          upper ? 1 - t : u,
+        )
+        .addScaledVector(
+          edge.fromBufferAttribute(position, k + stride),
+          upper ? 1 - u : t,
+        );
       const lift =
-        0.0045 *
-        Math.cos(a.getX(j) * Math.PI) *
-        (0.6 + 0.4 * Math.sin(12 * a.getX(j) + 5 * a.getY(j)));
+        0.003 +
+        0.003 * Math.cos(x * Math.PI) * (0.6 + 0.4 * Math.sin(12 * x + 5 * y));
       a.setXYZ(
         j,
-        (w + 0.006 + lift) * Math.sin(angle),
-        y,
-        (d + 0.007 + lift) * Math.cos(angle) + 0.027 * Math.sin(y * 6),
+        point.x + lift * Math.sin(angle),
+        point.y,
+        point.z + lift * Math.cos(angle),
       );
     }
     geometry.computeVertexNormals();
     return geometry;
   });
   // Both sides share a jersey transform, rider ID and material.
-  g.number = mergeGeometries(papers);
+  return mergeGeometries(papers);
+}
+
+export function raceNumbers(g, materials, low, atlas) {
+  g.number = pinnedNumbers(g.jersey, low);
   materials.number = atlas(
     g.number,
     new T.MeshLambertMaterial(),

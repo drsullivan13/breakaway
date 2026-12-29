@@ -10,7 +10,9 @@ export function bunchKit(g, materials, low) {
   const pos = [],
     uv = [],
     index = [];
-  for (const ring of [0, 1, 5, 8, 11, 13, 14]) {
+  // Use the pocket base. Connecting the raised lip directly to the waist
+  // stretches the coarse panel through the pinned race numbers.
+  for (const ring of [0, 1, 4, 8, 11, 13, 14]) {
     for (let j = 0; j <= n; j++) {
       const src = ring * stride + (j * (stride - 1)) / n;
       const k = pos.length / 3;

@@ -3,7 +3,7 @@ import { knitLayer, insignia } from "./render/riders/racewear.js";
 import { crown, crownMaterial } from "./treeline.js";
 import { slates, pavingMaterial } from "./village.js";
 import { treeEdges } from "./woodland.js";
-import { fabricNormals, sleeveSheet } from "./render/riders/tailoring.js";
+import { fabricNormals, jerseyShell, sleeveSheet } from "./render/riders/tailoring.js";
 import { meadowMaterial } from "./roadside.js";
 import * as T from "three";
 
@@ -61,72 +61,7 @@ export function sleeves(g, low) {
 function jersey(g, low) {
   const relief = fabricNormals();
   const knit = knitLayer(relief);
-  const segments = low ? 24 : 40;
-  let pos = [],
-    idx = [],
-    uv = [];
-  const rows = [
-    [0, 0.142, 0.098],
-    [0.045, 0.163, 0.125],
-    [0.088, 0.165, 0.122],
-    [0.125, 0.166, 0.124],
-    [0.154, 0.163, 0.124],
-    [0.17, 0.16, 0.128],
-    [0.176, 0.156, 0.12],
-    [0.18, 0.154, 0.121],
-    [0.23, 0.151, 0.125],
-    [0.315, 0.169, 0.13],
-    [0.38, 0.2, 0.134],
-    [0.43, 0.211, 0.129],
-    [0.473, 0.198, 0.107],
-    [0.503, 0.147, 0.08],
-    [0.52, 0.073, 0.064],
-  ];
-  rows.forEach(([y, w, d], i) => {
-    for (let j = 0; j <= segments; j++) {
-      let t = (j / segments - 0.5) * Math.PI * 2,
-        k = pos.length / 3;
-      // Seams across the rear pockets and the shoulder blades are part of
-      // the silhouette, while the fine fabric pattern is drawn on the atlas.
-      const rear = Math.max(0, Math.cos(t));
-      // Three gathered pockets. Anchor the elastic to the vertical seams
-      // and let the openings stand proud of the lumbar panel.
-      const bay = Math.abs(t) < 1.32 ? Math.cos((t * Math.PI) / 0.88) ** 2 : 0;
-      const lip = i === 5 ? 1 : i === 4 ? 0.36 : 0;
-      const sag = bay * (i === 5 || i === 6 ? 0.006 : i === 4 ? 0.002 : 0);
-      const bulge =
-        bay *
-        (0.007 * lip + 0.0025 * Math.max(0, 1 - Math.abs(y - 0.098) / 0.065));
-      const seam = 0.002 * Math.cos(t * 7.14) * Math.max(0, 1 - y / 0.18);
-      const spine =
-        -0.012 * Math.exp(-t * t * 7) * Math.exp(-((y - 0.39) ** 2) * 90);
-      const ripple =
-        0.004 * Math.sin(53 * y + Math.abs(t) * 5) * Math.sin(y * 6);
-      pos.push(
-        Math.sin(t) * (w + bulge),
-        y - sag,
-        (d + bulge) * Math.cos(t) +
-          0.027 * Math.sin(y * 6) +
-          rear * (seam + spine + ripple),
-      );
-      uv.push(j / segments, y / 0.52);
-      if (i && j)
-        idx.push(
-          k - segments - 2,
-          k - segments - 1,
-          k - 1,
-          k - 1,
-          k - segments - 1,
-          k,
-        );
-    }
-  });
-  g.jersey = new T.BufferGeometry();
-  g.jersey.userData.segments = segments;
-  g.jersey.setAttribute("position", new T.Float32BufferAttribute(pos, 3));
-  g.jersey.setAttribute("uv", new T.Float32BufferAttribute(uv, 2));
-  g.jersey.setIndex(idx);
-  g.jersey.computeVertexNormals();
+  g.jersey = jerseyShell(low);
   let canvas = document.createElement("canvas");
   canvas.width = 2048;
   canvas.height = 1536;
@@ -258,7 +193,7 @@ function jersey(g, low) {
     materials.jersey.normalMap = relief;
     materials.jersey.normalScale.set(0.85, 0.85);
   }
-  raceNumbers(g, materials, low, rows, atlas);
+  raceNumbers(g, materials, low, atlas);
 }
 export async function assets(renderer, g, road, low) {
   const loader = new KTX2Loader()
