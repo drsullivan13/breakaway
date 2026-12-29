@@ -4,17 +4,22 @@ export function touchPad(hud, crosswind, onTap) {
   const get = (selector) => hud.querySelector(selector);
   const menu = get("#pad-menu"),
     drawer = get("#pad-drawer");
+  const fuel = get("#pad-fuel button"),
+    options = get("#fuel-options");
   const stats = get("#pad-stats"),
     controls = get("#pad-controls");
   const reserve = get("#reserve-bar"),
     level = reserve.firstElementChild;
   const drive = get("#drive");
+  const levels = get("#supply-levels");
+  const meters = get("#meters");
   const guide = get("#pad-wind");
   const moves = [
     ["#speed", stats],
-    ["[data-code=KeyT]", get("#pad-tuck")],
+    ["#rear", get("#pad-back")],
     ["[data-code=KeyW]", get("#pad-wheel")],
-    ["[data-code=Space]", get("#pad-brake")],
+    ["[data-code=KeyF]", options],
+    ["[data-code=KeyD]", options],
     ["#raceboard", get("#pad-team")],
     ["#meters", get("#pad-team")],
     ["#course-info", crosswind ? guide : get("#pad-team")],
@@ -30,20 +35,34 @@ export function touchPad(hud, crosswind, onTap) {
   });
   let enabled = false,
     charge;
-  function expand(open) {
-    drawer.hidden = !open;
-    menu.setAttribute("aria-expanded", String(open));
-    hud.classList.toggle("details", open);
-  }
+  let panel;
   function close() {
-    if (!drawer.hidden) expand(false);
+    if (!panel) return;
+    if (panel === options) meters.prepend(levels);
+    panel.hidden = true;
+    (panel === drawer ? menu : fuel).setAttribute("aria-expanded", "false");
+    hud.classList.remove("details");
+    panel = null;
   }
-  onTap(menu, () => expand(drawer.hidden));
-  hud.addEventListener("pointerdown", (event) => {
+  function bind(button, target) {
+    onTap(button, () => {
+      const open = panel !== target;
+      close();
+      if (!open) return;
+      panel = target;
+      if (panel === options) options.prepend(levels);
+      panel.hidden = false;
+      button.setAttribute("aria-expanded", "true");
+      if (panel === drawer) hud.classList.add("details");
+    });
+  }
+  bind(menu, drawer);
+  bind(fuel, options);
+  hud.addEventListener("pointerdown", ({ target }) => {
     if (
-      !drawer.hidden &&
-      !drawer.contains(event.target) &&
-      !menu.contains(event.target)
+      panel &&
+      !panel.contains(target) &&
+      !(panel === drawer ? menu : fuel).contains(target)
     )
       close();
   });

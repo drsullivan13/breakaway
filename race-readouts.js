@@ -49,7 +49,9 @@ export function raceReadouts(numbers, progress, speed, meters, clock) {
   // All consumers read this frame synchronously before the next refresh.
   const reading = { altitude: 0, finalDistance: "", stores: {} };
 
-  const supplies = field(meters);
+  const supplyLabel = meters.appendChild(document.createElement("span"));
+  supplyLabel.id = "supply-levels";
+  const supplies = field(supplyLabel);
   meters.appendChild(document.createElement("br"));
   const reserve = field(meters);
   const cue = document.createElement("b");

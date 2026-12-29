@@ -48,7 +48,7 @@ try {
         callback(frameTime);
       });
   });
-  await page.addInitScript(() => localStorage.setItem("breakaway-touch", "both"));
+  await page.addInitScript(() => localStorage.setItem("breakaway-touch", "buttons"));
   await page.goto("http://localhost:3000");
   await page.tap("#continue");
   const b = page.locator("#bridge");

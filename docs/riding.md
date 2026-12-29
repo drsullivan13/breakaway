@@ -62,7 +62,9 @@ New races begin on a standing grid. You start tenth. Use + or − during the thr
 
 The [2018 Stage 17 grid](https://www.cyclingweekly.com/news/racing/tour-de-france/who-will-start-where-in-the-grid-start-on-stage-17-of-the-2018-tour-de-france-387956) gave the top 20 individual positions and grouped the rest by classification. The game adapts that format to 176 fictional riders in nine groups. The [stage report](https://www.cyclingnews.com/races/tour-de-france-2018/stage-17/results/) describes the attacks from the gun.
 
-Phones start with **Joystick + buttons**. Move the left stick sideways to steer and up or down to change effort. Release to centre steering and keep the new effort. The yellow bar under your speed shows sprint reserve. Hold Sprint or Brake on the right while steering. Tap Tuck for an aero position or Wheel to follow or release a rider. Use **•••** for team radio, nutrition, race details and time controls. If time is accelerated the menu shows the current multiplier.
+Phones start with **Joystick + buttons**. Move the left stick sideways to steer and up or down to change effort. Release to centre steering and hold that effort. Push to the upper edge to sprint, then release to restore your previous pace. Pull to the lower edge to brake. The yellow bar under your speed shows sprint reserve.
+
+**Wheel** follows or releases a rider. **Fuel** shows water and energy levels and lets you choose a drink or gel. Hold **Back** for the rear view. **Talk** opens team radio. Use **•••** for Tuck, team orders, race details and time controls.
 
 On touch devices, open Controls before a race or Pause while riding and select **Touch controls → One thumb** to hide the steering, brake and effort buttons. Select **Buttons + drag** to restore them. The preference is saved on this device. While dragging, an arrow beside your power setting shows the direction of effort adjustment. Brake appears when you pull down far enough.
 

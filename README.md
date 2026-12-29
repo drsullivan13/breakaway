@@ -14,6 +14,6 @@ Breakaway recreates the challenge of the 2018 Tour de France’s 17th stage. Rea
 
 **Keyboard**  A / D steer · W / S raise or lower effort · Shift sprints · Space brakes · T tucks
 
-**Touch**  Steer and adjust effort with the left stick. Hold Sprint or Brake on the right. Tap **•••** for supplies and team radio. **One thumb** is available in Controls.
+**Touch**  Steer and change effort with the left stick. Push fully up to sprint or down to brake. Tap **Wheel**, **Fuel** or **Talk**, or hold **Back** to look behind you.
 
 [Ride guide](docs/riding.md) · [Physics](docs/physics.md) · [Development](docs/development.md) · [Credits and data](docs/credits.md)

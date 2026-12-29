@@ -23,7 +23,7 @@ try {
     );
     if (tile) surveyRequests.add(tile[1]);
   });
-  await page.addInitScript(() => localStorage.setItem("breakaway-touch", "both"));
+  await page.addInitScript(() => localStorage.setItem("breakaway-touch", "buttons"));
   await page.goto("http://localhost:3000");
   await page.tap("#start");
   await page.waitForSelector("#start-signal");

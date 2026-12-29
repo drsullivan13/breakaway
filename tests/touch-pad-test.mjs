@@ -42,11 +42,15 @@ try {
       for (let i = 0; i <= 16; i++) window.ride((window.now += 250));
     });
   };
+  // Returning phones can have the original button grid saved.
+  await page.goto("http://localhost:3000/");
+  await page.evaluate(() => localStorage.setItem("breakaway-touch", "both"));
   await start("?practice=descent");
   assert((await page.isHidden("#drive")) && (await page.isHidden("#actions")));
-  for (const id of ["#pad-tuck", "#pad-wheel"]) {
-    const control = id + " button";
+  assert.equal(await page.locator("#pad-keys button").count(), 4);
+  for (const control of ["#pad-wheel button", "#actions [data-code=KeyT]"]) {
     for (const active of ["true", "false"]) {
+      if (control.startsWith("#actions")) await page.tap("#pad-menu");
       await page.tap(control);
       await frame();
       assert.equal(await page.getAttribute(control, "aria-pressed"), active);
@@ -67,7 +71,7 @@ try {
   const up = await frame();
   assert.equal(up.steer, 1);
   assert(up.power > original.power && !up.sprinting);
-  await touch("Move", offset(-50, 60));
+  await touch("Move", offset(-50, 37));
   await page.waitForFunction(() => window.sim.pointerSteer === -1);
   const down = await frame();
   assert(down.power < up.power && !down.brake);
@@ -77,15 +81,17 @@ try {
     ["sprint", "End"],
     ["brake", "Cancel"],
   ]) {
-    const selector = "#pad-" + control + " button";
+    const sprint = control === "sprint";
+    const selector = sprint ? "#stick.sprinting" : "#stick.braking";
     const left = offset(-48, 0);
     await touch("Start", left);
-    await touch("Start", left, await at(selector, 2));
+    await touch("Move", offset(-48, sprint ? -69 : 69));
+    await page.waitForSelector(selector);
     const hold = await frame();
     assert.equal(hold.steer, -1);
     assert.equal(hold.brake, +(control === "brake"));
     assert.equal(hold.sprinting, control === "sprint");
-    assert(await page.isVisible(selector + ".active"));
+    assert(await page.isVisible(selector));
     await touch(end);
     const released = await frame();
     assert.equal(released.steer, 0);
@@ -95,6 +101,18 @@ try {
       "",
     );
   }
+  const left = offset(-48, 0);
+  await touch("Start", left);
+  await touch("Start", left, await at("#pad-back button", 2));
+  assert.equal((await frame()).steer, -1);
+  assert.equal(await page.getAttribute("#rear", "aria-pressed"), "true");
+  await touch("End");
+  await frame();
+  assert.equal(await page.getAttribute("#rear", "aria-pressed"), "false");
+  await page.tap("#pad-talk button");
+  assert(await page.isVisible("#radio[open]"));
+  await page.tap("#back-to-race");
+  await frame();
   await touch("Start", centre);
   await touch("Move", await at("#pause"));
   await touch("End");
@@ -103,15 +121,31 @@ try {
   await page.tap("#pad-menu");
   await frame();
   assert(await page.isVisible("#radio-open"));
-  assert(await page.isVisible("#actions [data-code=KeyD]"));
+  assert(await page.isVisible("#actions [data-code=KeyT]"));
   assert(await page.isVisible("#pad-drawer #meters"));
   await page.tap("#rate");
   assert.equal(await page.getAttribute("#pad-menu", "data-rate"), "4×");
   await page.tap("#stick");
   assert(await page.isHidden("#pad-drawer"));
   await page.tap("#pad-menu");
-  await page.tap("#actions [data-code=KeyD]");
+  await page.tap("#pad-fuel button");
   assert(await page.isHidden("#pad-drawer"));
+  await page.evaluate(() => {
+    window.sim.water = window.sim.food = 0.5;
+  });
+  for (const [code, item] of [
+    ["KeyD", "bottles"],
+    ["KeyF", "gels"],
+  ]) {
+    if (await page.isHidden("#fuel-options"))
+      await page.tap("#pad-fuel button");
+    assert(await page.isVisible("#fuel-options #supply-levels"));
+    const before = await page.evaluate((k) => window.sim[k], item);
+    await page.tap("#fuel-options [data-code=" + code + "]");
+    await frame();
+    assert.equal(await page.evaluate((k) => window.sim[k], item), before - 1);
+    assert(await page.isHidden("#fuel-options"));
+  }
   await page.tap("#pause");
   await page.selectOption("#touch-layout", "thumb");
   await page.tap("#resume");
@@ -120,13 +154,21 @@ try {
   );
   assert(await page.isVisible("#actions [data-code=KeyW]"));
   await page.tap("#pause");
-  await page.selectOption("#touch-layout", "both");
+  await page.selectOption("#touch-layout", "buttons");
   await page.tap("#resume");
   assert(await page.isVisible("#drive [data-code=Space]"));
+  assert(await page.isVisible("#actions [data-code=KeyD]"));
+  assert(await page.isVisible("#top #rear"));
+  assert(await page.isVisible("#meters #supply-levels"));
+  assert.equal(
+    await page.evaluate(() => localStorage.getItem("breakaway-touch")),
+    "buttons",
+  );
   await page.tap("#pause");
   await page.selectOption("#touch-layout", "pad");
   await page.tap("#resume");
-  assert(await page.isVisible("#pad-brake [data-code=Space]"));
+  assert(await page.isVisible("#pad-back [data-code=KeyL]"));
+  assert(await page.isHidden("#drive"));
   assert.equal(await page.locator("[data-code=Space]").count(), 1);
   console.log(
     "Proportional steering, effort, two-finger holds, cancellation, Pause and saved layouts passed",
@@ -141,6 +183,7 @@ try {
     [320, 568],
     [375, 667],
     [390, 844],
+    [430, 777],
     [430, 932],
     [568, 320],
     [844, 390],
@@ -157,13 +200,7 @@ try {
         r.bottom <= innerHeight &&
         r.top >= 0;
       let edge = 0;
-      for (const id of [
-        "#pad-stats",
-        "#numbers",
-        "#rear",
-        "#pad-menu",
-        "#pause",
-      ]) {
+      for (const id of ["#pad-stats", "#numbers", "#pad-menu", "#pause"]) {
         const r = box(id);
         if (r.left < edge || !fits(r) || r.height < 44) issues.push(id);
         edge = r.right;
@@ -196,7 +233,7 @@ try {
     );
   }
   assert.deepEqual(errors, []);
-  console.log("Crosswind guidance and seven phone/tablet layouts passed");
+  console.log("Crosswind guidance and eight phone/tablet layouts passed");
 } finally {
   await browser.close();
 }

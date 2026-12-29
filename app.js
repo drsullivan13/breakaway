@@ -96,12 +96,16 @@ const refreshReadouts = raceReadouts(
 const layout = $("#touch-layout");
 const touchDevice = navigator.maxTouchPoints > 0;
 const pad = touchDevice ? touchPad($("#hud"), crosswind, onTap) : null;
-if (!matchMedia("(pointer: coarse)").matches) layout.value = "both";
-try {
-  const saved = localStorage.getItem("breakaway-touch");
-  if (saved === "pad" || saved === "thumb" || saved === "both") layout.value = saved;
-} catch {}
-pad?.layout(layout.value);
+// Old clients saved "both" for the original button grid. Start those
+// riders on the stick too, and keep an explicit return to the grid.
+if (touchDevice) {
+  layout.value = "pad";
+  try {
+    const saved = localStorage.getItem("breakaway-touch");
+    if (saved === "thumb" || saved === "buttons") layout.value = saved;
+  } catch {}
+  pad.layout(layout.value);
+}
 layout.onchange = () => {
   line.reset();
   pad?.layout(layout.value);
@@ -226,6 +230,7 @@ function closeRadio() {
   run();
 }
 onTap($("#radio-open"), openRadio);
+onTap($("#pad-talk button"), openRadio);
 $("#back-to-race").onclick = closeRadio;
 radio.oncancel = (event) => {
   event.preventDefault();
@@ -262,9 +267,9 @@ function showPause() {
   else if (finished && descending) $("#info").innerHTML = descentResult(r);
   else if (finished) closeResults = results($("#info"), r, report(r, clock));
   else if (pad?.enabled)
-    $("#info").innerHTML = `<div class="pad-help"><p><b>Left stick</b> Steer left or right. Push up to add effort or down to ease off. Release to keep the new effort.</p>
-    <p><b>Right buttons</b> Hold Brake or Sprint. Tap Wheel to follow or release a rider. Tap Tuck for a lower position.</p>
-    <p>The bar below your speed shows sprint reserve. Tap ••• for drinks, gels, team radio, race details and time controls.</p></div>`;
+    $("#info").innerHTML = `<div class="pad-help"><p><b>Left stick</b> Steer left or right. Push up to add effort or down to ease off. Push to the top to sprint or the bottom to brake. Release to return to your pace.</p>
+    <p><b>Right buttons</b> Tap Wheel to follow or release a rider. Hold Back to look behind you. Tap Fuel for a drink or gel, or Talk for team radio.</p>
+    <p>The bar under your speed shows sprint reserve. Tap ••• for tuck, team orders, race details and time controls.</p></div>`;
   else
     $("#info").innerHTML = `
  ${crosswind ? "Keep the yellow dot inside the teal band to get at least 30% draft. Try steering first, then use Wheel to compare." : descending ? "Brake before the hairpin. Steer with A/D or the arrows. Hold W or ↑ to accelerate. Q selects a wheel to follow." : practice ? "Use + and − to adjust effort. Save enough energy to pass before the line." : "On the standing grid, use + and − to set your effort before the countdown ends. The clock starts at GO."} Drag left or right to steer. Drag farther to lean harder. Return to the starting point or lift to release the bars. The white marker shows steering input and the yellow dot shows your road position. On touchscreens, slide up to raise effort. Push farther up and hold to sprint. Lift to return to your previous effort. Slide down to ease off or pull farther down to brake. The brake pull shortens near the bottom of the screen. Slide back to the starting point to release the brake without cutting effort. With a mouse, drag down to brake. A longer pull applies more pressure. Lift to release the brake and hold your effort setting.<p>Steer <kbd>A D · ← →</kbd></p><p>Adjust effort <kbd>W S · ↑ ↓</kbd></p><p>Sprint <kbd>Hold Shift</kbd></p><p>Light brake <kbd>X</kbd></p><p>Full brake <kbd>Space</kbd></p><p>Follow or release a wheel <kbd>Q</kbd></p><p>Bridge or cancel a chase <kbd>E</kbd></p><p>Aero tuck · 220 W cap <kbd>T</kbd></p><p>Drink / Eat gel <kbd>H / F</kbd></p><p>Call or release pacer <kbd>R</kbd></p><p>Request or cancel supplies <kbd>B</kbd></p><p>Team radio <kbd>G</kbd></p><p>Pause <kbd>Esc</kbd></p>
@@ -409,14 +414,14 @@ const refreshControls = raceControls(buttons, $("#notice"));
 for (let b of buttons) {
   const code = b.dataset.code;
   const target = () => b.id === "bridge" ? Number(b.dataset.target) : undefined;
-  const inMenu = () => pad?.enabled && b.closest("#pad-drawer");
+  const inMenu = () => pad?.enabled && b.closest("#pad-drawer, #fuel-options");
   b.onpointerdown = (e) => {
     // Let the browser distinguish taps from scrolling the race menu.
     if (inMenu()) return;
     b.setPointerCapture(e.pointerId);
     press(e.pointerId, code, target(), e.timeStamp);
   };
-  if (pad && (b.closest("#actions") || b.id === "bridge")) {
+  if (pad && (b.closest("#actions, #fuel-options") || b.id === "bridge")) {
     onTap(b, (e) => {
       press(b, code, target(), e.timeStamp);
       keys.release(b, e.timeStamp);

@@ -974,6 +974,7 @@ main:has(#continue[hidden]) #start,
 @media(max-width: 760px),(max-height:540px) {
   #course-info .wind {font-size: 10px;}
 }
+#top #rear span {display:none}
 #rear[aria-pressed="true"] { background:var(--y);color:#091220; }
 @media (max-width:410px){
   #top{gap:4px}
@@ -1383,7 +1384,7 @@ dialog.finished {
   background: var(--glass); display:flex; flex-direction:column;
   justify-content:center; white-space:nowrap;
 }
-#hud.pad #pad-stats {width:clamp(119px,calc(100vw - 256px),148px)}
+#hud.pad #pad-stats {width:clamp(119px,calc(100vw - 209px),160px)}
 #hud.pad #speed {font:clamp(17px,4.7vw,21px)/1.1 Race; letter-spacing:-.25px; display:flex; align-items:baseline}
 #hud.pad #speed .watts {margin-left:auto; font-size:.88em; color:var(--y)}
 #hud.pad #speed :is(.cadence,.ratio), #hud.pad .elapsed {display:none}
@@ -1398,6 +1399,11 @@ dialog.finished {
 #hud.pad #numbers span:first-child {font:19px/1 Race; margin-bottom:3px}
 #hud.pad #track {height:2px;margin:6px 0 0}
 #hud.pad #bottom, #hud.pad #bottom .panel {display:contents}
+#hud.pad #attribution {
+  top:auto!important; bottom:max(4px, env(safe-area-inset-bottom));
+  right:50%!important; transform:translateX(50%); white-space:nowrap;
+  font-size:9px!important; line-height:13px;
+}
 #hud.pad #navigation {left:var(--left); top:calc(var(--cap) + 62px)}
 #hud.pad #navigation:has(#turn-guide:not([hidden])) {top:calc(var(--cap) + 112px)}
 #hud.pad:not(.details) #navigation > :is(svg,span) {display:none}
@@ -1457,10 +1463,10 @@ dialog.finished {
   position:absolute; width:var(--key); height:var(--key); top:50%; left:50%;
   transform:translate(-50%, -50%); color:#f2f8ff;
 }
-#pad-keys #pad-tuck {top:18.4%; color:#75e4d0}
-#pad-keys #pad-brake {left:81.6%; color:#ff947d}
-#pad-keys #pad-wheel {left:18.4%; color:#a4d3ff}
-#pad-keys #pad-sprint {top:81.6%; color:var(--y)}
+#pad-keys #pad-talk {top:18.4%; color:#d6b7ff}
+#pad-keys #pad-fuel {left:81.6%; color:#75e4d0}
+#pad-keys #pad-back {left:18.4%; color:#a4d3ff}
+#pad-keys #pad-wheel {top:81.6%; color:var(--y)}
 #pad-keys button {
   height:100%; width:100%; padding:36% 0 0; border-radius:50%;
   pointer-events:auto; backdrop-filter:none; color:inherit;
@@ -1471,13 +1477,27 @@ dialog.finished {
 #pad-keys svg {
   position:absolute; width:42%; height:42%; left:29%; top:13%; color:inherit;
 }
-#pad-keys button:is(:active,.active) {background:var(--y); box-shadow:0 0 0 4px #ffffff54}
-#pad-keys button:is(:active,.active), #pad-keys button:is(:active,.active) + svg {
+#pad-keys button:is(:active,.active,[aria-expanded=true]) {
+  background:var(--y); box-shadow:0 0 0 4px #ffffff54;
+}
+#pad-keys button:is(:active,.active,[aria-expanded=true]),
+#pad-keys button:is(:active,.active,[aria-expanded=true]) + svg {
   color:#081420; border-color:#fff;
 }
-#pad-brake button:is(:active,.active) {background:#ff947d}
-#pad-wheel button:is(:active,.active) {background:#a4d3ff}
-#pad-tuck button:is(:active,.active) {background:#75e4d0}
+#pad-back #rear:is(:active,.active) {background:#a4d3ff}
+#pad-fuel button[aria-expanded=true] {background:#75e4d0}
+#fuel-options {
+  position:fixed; bottom:calc(var(--heel) + var(--pad-size) + 10px);
+  right:var(--right); display:grid; grid-template-columns:1fr 1fr; gap:6px; padding:8px; z-index:4;
+  border-radius:14px; background:var(--glass); box-shadow:0 3px 12px #0006;
+}
+#fuel-options #supply-levels {grid-column:1/-1;text-align:center;font:600 12px/1.4 Inter}
+#fuel-options button {min-width:78px; min-height:46px; padding:6px; font-size:14px}
+#pad-controls:has(#fuel-options .needed) #pad-fuel button[aria-expanded=false] {
+  border-color:#ff995b; box-shadow:0 0 0 3px #ff995b70;
+}
+#stick.braking i {background:#ff947d}
+#stick.sprinting i {box-shadow:0 0 0 5px #ffdf465e,0 0 20px #ffdf46}
 #hud.pad #pad-drawer {
   position:fixed; right:var(--right); top:calc(var(--cap) + 60px);
   width: min(248px, 92vw); max-height:calc(100dvh - var(--cap) - var(--heel) - 65px);
@@ -1527,7 +1547,7 @@ dialog.finished {
 @media (max-width:374px) {
   #hud.pad {--left:max(6px,env(safe-area-inset-left));--right:max(6px,env(safe-area-inset-right))}
   #hud.pad #top {gap:3px}
-  #hud.pad #pad-stats {width:calc(100vw - 224px);padding:0 6px}
+  #hud.pad #pad-stats {width:calc(100vw - 183px);padding:0 6px}
   #hud.pad #speed {font-size:clamp(14px,calc(10vw - 18px),18px)}
   #hud.pad #numbers {font-size:10px;min-width:68px;padding:0 3px}
 }

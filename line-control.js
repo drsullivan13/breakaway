@@ -67,7 +67,7 @@ export function lineControl(hud, guide, current, timing, thumbBrake, thumbEffort
     if (onStick) {
       onStick = false;
       knob.style.transform = "";
-      stick.classList.remove("held");
+      stick.classList.remove("held", "sprinting", "braking");
     }
     if (pointer !== null && hud.hasPointerCapture(pointer))
       hud.releasePointerCapture(pointer);
@@ -170,6 +170,10 @@ export function lineControl(hud, guide, current, timing, thumbBrake, thumbEffort
       startX = bounds.left + bounds.width / 2;
       startY = bounds.top + bounds.height / 2;
       radius = bounds.width * .31;
+      // Inner travel adjusts effort. The outer ring is a proportional
+      // brake below centre and a momentary sprint above it.
+      brakeStart = radius;
+      brakeTravel = radius * 0.45;
       stick.classList.add("held");
       move(event);
       return;
@@ -201,17 +205,19 @@ export function lineControl(hud, guide, current, timing, thumbBrake, thumbEffort
     if (!braking && pressure) race.action("Space");
     if (pressure !== braking) thumbBrake?.(pressure, event.timeStamp);
     braking = pressure;
-    if (touch) {
+    if (touch || onStick) {
       // A thumb sweeps in an arc. Widen the neutral band during turns
       // while keeping full effort at the same vertical reach.
-      const neutral = clamp(sideways * 0.5, 16, 32);
+      const neutral = onStick ? Math.min(16, 8 + sideways * .15) : clamp(sideways * 0.5, 16, 32);
       // Sliding back from the lever crosses the entire effort zone.
       // Hold watts until the thumb returns to centre or pushes forward.
       releasingBrake = !!pressure || (releasingBrake && dy > 16);
       // A long push acts like Shift. Restore the pace from the start
       // of the push, including any frames spent crossing the effort zone.
-      // Leave 24 px of slack so steering doesn't toggle the sprint.
-      const sprint = dy <= (sprinting ? -104 : -128);
+      // A shorter release threshold avoids toggling on a turn.
+      const sprint = onStick
+        ? dy <= -radius * (sprinting ? 1 : 1.25)
+        : dy <= (sprinting ? -104 : -128);
       if (sprint && !sprinting) {
         if (effort > 0) race.power = pace;
         race.action("Sprint");
@@ -219,9 +225,10 @@ export function lineControl(hud, guide, current, timing, thumbBrake, thumbEffort
       if (sprint !== sprinting) thumbSprint?.(sprint, event.timeStamp);
       sprinting = sprint;
       releasingSprint = sprint || (releasingSprint && dy < -16);
+      const limit = onStick ? radius : 84;
       const next = releasingBrake || releasingSprint
         ? 0
-        : -Math.sign(dy) * clamp((vertical - neutral) / (84 - neutral), 0, 1);
+        : -Math.sign(dy) * clamp((vertical - neutral) / (limit - neutral), 0, 1);
       // A sprint restores the pre-push pace. Discard any pending
       // effort from crossing that zone since the last display frame.
       setEffort(next, sprint && effort > 0 ? undefined : event.timeStamp);
@@ -231,18 +238,13 @@ export function lineControl(hud, guide, current, timing, thumbBrake, thumbEffort
     const dx = event.clientX - startX,
       dy = event.clientY - startY;
     const sideways = Math.abs(dx), vertical = Math.abs(dy);
-    if (onStick) {
-      // A shallow dead zone rejects resting-thumb drift. Keep the axes
-      // independent so the player can turn fully while applying power.
-      if (paint) {
-        const scale = radius / Math.max(radius, Math.hypot(dx, dy));
-        knob.style.transform = "translate3d(" + Math.round(dx * scale) + "px," +
-          Math.round(dy * scale) + "px,0)";
-      }
-      const neutral = Math.min(16, 8 + sideways * .15);
-      setEffort(-Math.sign(dy) * clamp((vertical - neutral) / (radius - neutral), 0, 1), event.timeStamp);
-    } else {
-      dragEffort(event, dy, sideways, vertical);
+    dragEffort(event, dy, sideways, vertical);
+    if (onStick && paint) {
+      const scale = radius / Math.max(radius, Math.hypot(dx, dy));
+      knob.style.transform = "translate3d(" + Math.round(dx * scale) + "px," +
+        Math.round(dy * scale) + "px,0)";
+      stick.classList.toggle("braking", braking > 0);
+      stick.classList.toggle("sprinting", sprinting);
     }
     if (race.pointerSteer === null) {
       // Ignore incidental drift on a vertical drag. The fixed stick

@@ -15,7 +15,7 @@ try {
   page.on("console", (m) => {
     if (m.type() === "error") errors.push(m.text().slice(0, 500));
   });
-  await page.addInitScript(() => localStorage.setItem("breakaway-touch", "both"));
+  await page.addInitScript(() => localStorage.setItem("breakaway-touch", "buttons"));
   await page.goto("http://localhost:3000");
   await page.tap("#help");
   await page.selectOption("#wind", "1");

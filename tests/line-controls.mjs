@@ -39,7 +39,7 @@ try {
     },
     [key, r.checkpoint()],
   );
-  await page.addInitScript(() => localStorage.setItem("breakaway-touch", "both"));
+  await page.addInitScript(() => localStorage.setItem("breakaway-touch", "buttons"));
   await page.goto("http://localhost:3000");
   await page.tap("#continue");
   await page.waitForSelector("#hud");
@@ -218,7 +218,7 @@ try {
   assert.equal(await watts(), preSprint);
   console.log("One-thumb sprint, steering reversal and pace recovery passed");
   await page.keyboard.press("Escape");
-  await page.selectOption("#touch-layout", "both");
+  await page.selectOption("#touch-layout", "buttons");
   await resume();
   assert(await page.locator("#drive").isVisible());
   await step();
