@@ -27,8 +27,9 @@ try {
     hud.setPointerCapture = () => {};
     const results = [];
     const tick = window.sim.tick;
-    let sprint = 0;
+    let sprint = 0, work = 0;
     window.sim.tick = function (dt) {
+      work += (this.power - 310) * dt;
       if (this.sprinting) sprint += dt;
       return tick.call(this, dt);
     };
@@ -36,7 +37,7 @@ try {
       for (const code of ["KeyW", "KeyS", "push", "ease", "ShiftLeft", "ShiftRight", "sprint"]) {
         const start = now;
         window.sim.power = 310;
-        sprint = 0;
+        sprint = work = 0;
         const key = code.startsWith("Key") || code.startsWith("Shift");
         const events = key
           ? [
@@ -67,14 +68,14 @@ try {
           }
           window.ride(now);
         }
-        results.push({ hz, code, sprint, delta: window.sim.power - 310 });
+        results.push({ hz, code, sprint, work, seconds: (now - start) / 1000, delta: window.sim.power - 310 });
       }
     }
     return results;
   });
   console.table(runs);
   assert.deepEqual(errors, []);
-  for (const { code, delta, sprint } of runs) {
+  for (const { code, delta, sprint, work, seconds } of runs) {
     if (code === "sprint" || code.startsWith("Shift")) {
       assert(Math.abs(sprint - 0.06) < 1e-6);
       assert.equal(delta, 0);
@@ -84,6 +85,12 @@ try {
     const sign = code === "KeyW" || code === "push" ? 1 : -1;
     const expected = sign * (360 * 0.06 + (code.startsWith("Key") ? 10 : 0));
     assert(Math.abs(delta - expected) < 1e-6);
+    if (!code.startsWith("Key")) {
+      // Area under the requested power curve: a 60 ms ramp, followed
+      // by a constant setting. Nothing before the 23 ms touch move.
+      const area = delta * (seconds - 0.083 + 0.03);
+      assert(Math.abs(work - area) < 1e-6);
+    }
   }
 } finally {
   await browser.close();

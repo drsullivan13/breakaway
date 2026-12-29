@@ -161,3 +161,30 @@ mixed.release("ShiftLeft", 115);
 mixed.clear();
 mixed.firstStep(bike, 0.02, 0, null, false, 120, 0.02);
 assert.deepEqual(samples, [[false, 20], [false, 20]]);
+
+// Saturate after 25 ms, hold the limit, then reverse at 60 ms. A Shift
+// tap splits the same physics step without replaying the effort ramp.
+for (const sign of [-1, 1]) {
+  const input = raceInputs();
+  const limit = sign > 0 ? 720 : 0;
+  let work = 0, duration = 0, calls = 0;
+  const rider = {
+    power: limit - sign * 9,
+    tick(dt) {
+      work += (limit - this.power) * dt;
+      duration += dt;
+      calls++;
+    },
+  };
+  input.thumbEffort(sign, 0);
+  input.press("ShiftLeft", "Sprint", 15);
+  input.release("ShiftLeft", 45);
+  input.thumbEffort(-sign, 60);
+  rider.power = input.adjustPower(rider.power, 100, 0.1, 0, 0.1);
+  input.firstStep(rider, 0.05, 0, null, false, 100, 0.1);
+  input.tick(rider, 0.05);
+  close(work, sign * 0.5 * (9 * 0.025 + 14.4 * 0.04));
+  close(rider.power, limit - sign * 14.4);
+  close(duration, 0.1);
+  assert.equal(calls, 4);
+}

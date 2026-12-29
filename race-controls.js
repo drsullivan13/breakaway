@@ -43,20 +43,45 @@ export function raceInputs() {
     else effortTiming.reset();
   }
 
-  // Effort changes at 360 W per real second, even in fast-forward.
-  // Clamp after each reversal so time spent against a limit cannot
-  // cancel the first correction away from that limit.
-  function adjustPower(power, now, dt, flick = 0) {
+  // Map physics time back to the presentation interval once per frame.
+  // A held key or drag adjusts the setting at 360 W per real second.
+  let effortFrame, effortScale = 0, effortRate = 0, meanPower = 0;
+  function adjustPower(power, now, dt, flick = 0, simulated = 0) {
     const held = effort();
-    const timeline = effortTiming.frame(held, now, dt);
-    if (!timeline)
-      return Math.max(0, Math.min(720, power + 10 * flick + dt * 360 * held));
+    effortFrame = effortTiming.frame(held, now, dt);
+    effortRate = 360 * held;
+    if (!effortFrame && flick)
+      power = Math.max(0, Math.min(720, power + 10 * flick));
+    effortScale = simulated && (held || effortFrame) ? dt / simulated : 0;
+    return simulated || !dt ? power : advanceEffort(power, dt);
+  }
+
+  // Integrate each ramp up to the power limit, then hold that limit.
+  // Reversals share the same timeline across all steps and sprint splits.
+  function advanceEffort(power, dt) {
+    let work = 0;
+    const start = effortFrame?.elapsed ?? 0;
     for (let t = 0; t < dt;) {
-      const h = Math.min(dt - t, timeline.sample(t));
-      power = Math.max(0, Math.min(720, power + h * 360 * timeline.value));
+      const h = effortFrame ? Math.min(dt - t, effortFrame.sample(start + t)) : dt;
+      const rate = effortFrame ? 360 * effortFrame.value : effortRate;
+      const wanted = power + rate * h;
+      const next = Math.max(0, Math.min(720, wanted));
+      const ramp = next === wanted ? h : (next - power) / rate;
+      work += h * next - 0.5 * ramp * (next - power);
+      power = next;
       t += h;
     }
+    if (effortFrame) effortFrame.elapsed += dt;
+    meanPower = work / dt;
     return power;
+  }
+
+  function ride(r, step) {
+    if (!effortScale) return r.tick(step);
+    const end = advanceEffort(r.power, step * effortScale);
+    r.power = meanPower;
+    r.tick(step);
+    r.power = end;
   }
 
   function record(code, time) {
@@ -103,7 +128,7 @@ export function raceInputs() {
   // Only split a tick on an actual sprint transition. Keep the stroke
   // ramp, freewheel engagement and work drawn from reserve in sync.
   function tick(r, step) {
-    if (!sprintFrame) return r.tick(step);
+    if (!sprintFrame) return ride(r, step);
     const held = r.sprinting;
     const end = sprintFrame.elapsed + step;
     while (sprintFrame.elapsed < end) {
@@ -111,7 +136,7 @@ export function raceInputs() {
       r.sprinting = !!sprintFrame.value;
       // Snap roundoff at a step boundary to avoid a near-zero field update.
       const until = next < end - 1e-10 ? next : end;
-      r.tick(until - sprintFrame.elapsed);
+      ride(r, until - sprintFrame.elapsed);
       sprintFrame.elapsed = until;
     }
     r.sprinting = held;
@@ -155,6 +180,8 @@ export function raceInputs() {
     timing.reset();
     brakeTiming.reset();
     effortTiming.reset();
+    effortFrame = null;
+    effortScale = 0;
     sprintTiming.reset();
     pushingSprint = false;
     sprintFrame = null;

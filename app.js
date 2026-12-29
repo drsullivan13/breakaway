@@ -472,7 +472,10 @@ function frame(now) {
   firstFrame = false;
   last = now;
   const pulse = line.sample();
-  r.power = keys.adjustPower(r.power, now, dt, pulse?.effort);
+  // Keep held effort on wall time through ordinary slow frames without
+  // charging catch-up time twice or replaying an extended interruption.
+  const effortTime = active > 0.25 && active <= 1 ? Math.min(active, 0.75) : dt;
+  r.power = keys.adjustPower(r.power, now, effortTime, pulse?.effort, simulated);
   const steps = physicsSteps(simulated, rate);
   const step = simulated / steps;
   keys.firstStep(r, step, line.braking, pulse, line.sprinting, now, rate === 1 ? simulated : 0);
