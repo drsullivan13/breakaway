@@ -167,6 +167,21 @@ export function feedingGlove(hand, elbow, reach, pitch, yaw, roll, drink = false
   gripFrame.setFromEuler(angles.set(pitch, yaw, roll)).slerp(held, reach);
   return angles.setFromQuaternion(gripFrame);
 }
+// One left/right pair per rider. Only test neighbours against the
+// player during the existing visibility walk, before camera culling.
+export function closePass(arms, player, rival, gap) {
+  if (gap >= 1.35) return;
+  const dx = rival.x - player.x;
+  const width = Math.abs(dx);
+  if (width >= 1.05 || width < 0.35) return;
+  const amount = (1 - smooth(gap, 0.25, 1.35)) *
+    (1 - smooth(width, 0.68, 1.05)) * smooth(width, 0.35, 0.58);
+  const side = dx > 0 ? 1 : 0;
+  const index = 2 * player.id + side;
+  arms[index] = Math.max(arms[index], amount);
+  arms[2 * rival.id + 1 - side] = amount;
+}
+
 // Solve the elbow on the circle shared by fixed upper- and lower-arm lengths.
 // Shared scratch for the two-bone solve across all visible riders.
 const armAxis = new Vector3(),
@@ -181,6 +196,7 @@ export function bendElbow(
   feeding = 0,
   footLoad = 0,
   barPull = 0,
+  close = 0,
 ) {
   const axis = armAxis.subVectors(hand, shoulder),
     distance = axis.length();
@@ -193,8 +209,13 @@ export function bendElbow(
   const open =
     (inside * (inside > 0 ? 0.68 : 0.32) + pull * (pull > 0 ? 0.36 : 0.12)) *
     (1 - flick);
+  // Fold the near elbow around the grip axis. Keep the inside arm
+  // free on a bend and preserve the reach needed for a relay or bottle.
+  const fold = close
+    ? 0.30 * close * (1 - Math.abs(footLoad)) * (1 - flick) * (1 - exchange) * (1 - feeding)
+    : 0;
   const pole = armPole.set(
-    side * (0.52 - 0.42 * exchange + 1.25 * flick + 0.58 * feeding + open),
+    side * (0.52 - 0.42 * exchange + 1.25 * flick + 0.58 * feeding + open - fold),
     -1 + 0.86 * clear,
     0.86 - 1.35 * exchange - 0.8 * clear,
   );

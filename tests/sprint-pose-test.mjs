@@ -3,10 +3,39 @@ import assert from "node:assert/strict";
 import { Vector3 } from "three";
 import { dragArea } from "../handling.js";
 import { sprintGrip, balance, grip } from "../cycling-motion.js";
-import { feedPose, bendElbow } from "../render/riders/rider-motion.js";
+import { feedPose, bendElbow, closePass } from "../render/riders/rider-motion.js";
 import { pedalStroke } from "../render/riders/rider-leg.js";
 global.fetch = fetchAsset;
 const { race } = await import("../race.js");
+// Passing either shoulder affects only the facing arms. A second
+// wheel on that side cannot override the closer one, even in rear view.
+const arms = new Float32Array(2 * 176);
+const player = { id: 0, x: -0.7 };
+for (const side of [-1, 1]) {
+  const near = { id: 175, x: player.x + side * 0.66 };
+  const other = { id: 1, x: player.x - side * 0.66 };
+  const weaker = { id: 9, x: player.x + side * 0.78 };
+  const facing = side > 0 ? 1 : 0;
+  for (const order of [[near, weaker], [weaker, near]]) {
+    arms.fill(0);
+    for (const q of order) closePass(arms, player, q, q === near ? 0 : 0.9);
+    assert.equal(arms[facing], 1);
+    assert.equal(arms[1 - facing], 0);
+    assert.equal(arms[2 * near.id + 1 - facing], 1);
+    assert.equal(arms[2 * near.id + facing], 0);
+    closePass(arms, player, other, 0.8);
+    assert.equal(arms[1 - facing], 0.5);
+  }
+  let previous = 1;
+  for (let i = 0; i <= 150; i++) {
+    arms.fill(0);
+    closePass(arms, player, near, i / 100);
+    assert(arms[facing] <= previous && previous - arms[facing] < 0.014);
+    previous = arms[facing];
+  }
+  assert.equal(previous, 0);
+}
+
 // Compare against the same shoulder and grip without the pulling force.
 for (const loaded of [-1, 1]) {
   const phase = 1.8 + (loaded > 0 ? Math.PI : 0);
@@ -23,6 +52,13 @@ for (const loaded of [-1, 1]) {
     const elbow = new Vector3();
     bendElbow(shoulder, hand, side, elbow);
     const neutral = elbow.x;
+    // A handoff, elbow signal or feed takes priority on the occupied arm.
+    for (const action of [[1, 0, 0], [0, 1, 0], [0, 0, 1]]) {
+      bendElbow(shoulder, hand, side, elbow, ...action);
+      const free = elbow.clone();
+      bendElbow(shoulder, hand, side, elbow, ...action, 0, 0, 1);
+      assert.deepEqual(elbow, free);
+    }
     bendElbow(shoulder, hand, side, elbow, 0, 0, 0, 0, b.barPull);
     const outward = (elbow.x - neutral) * side;
     assert(side === loaded ? outward > 0.025 && outward < 0.045 : outward < 0);
@@ -77,12 +113,19 @@ for (let id = 0; id < 176; id++) {
         assert(Math.abs(knee.distanceTo(ankle) - 0.439) < 1e-7);
         assert(knee.x * side >= 0.08699);
         minClearance = Math.min(minClearance, knee.distanceTo(elbow));
+        const open = elbow.x;
+        bendElbow(shoulder, hand, side, elbow, 0, 0, 0, b.footLoad, b.barPull, 1);
+        assert(side * (open - elbow.x) > 0);
+        assert(Math.abs(elbow.distanceTo(hand) - 0.315) < 1e-7);
+        assert(Math.abs(elbow.distanceTo(shoulder) - 0.304) < 1e-7);
+        minClearance = Math.min(minClearance, knee.distanceTo(elbow));
         cases++;
       }
       assert(contacts >= 1);
     }
   }
 }
+assert(minClearance > 0.16);
 console.log({ cases, maximum, minClearance });
 for (const dt of [0.125, 0.05, 1 / 60, 1 / 120]) {
   const sim = race();

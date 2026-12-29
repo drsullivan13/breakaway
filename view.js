@@ -108,6 +108,7 @@ import {
   cageLean,
   feedPose,
   bendElbow,
+  closePass,
   shoulderClearance,
 } from "./render/riders/rider-motion.js";
 import { legSurface, pedalStroke, legBuffer } from "./render/riders/rider-leg.js";
@@ -684,6 +685,7 @@ function rider(batch, r, race, legs, arms, exchange, detailed, cast, turn, poses
       side === 1 ? reach : 0,
       body.footLoad,
       body.barPull,
+      batch.closeArms[2 * r.id + (side > 0 ? 1 : 0)],
     );
     if (cast) {
       cast.limb(shoulder, elbow, 0.052);
@@ -2073,6 +2075,7 @@ export async function create(mode = "auto", initial = 0, progress) {
   // Refill only the slots considered this frame, before any consumers run.
   const centre = {};
   const poses = new Float64Array(4 * lightHits.length);
+  bikes.closeArms = new Float32Array(2 * lightHits.length);
   const riderBounds = new T.Sphere(new V(), 1.9);
   let selectBike, selectDetail;
   const detailRange = soft ? 4.35 : 9;
@@ -2407,6 +2410,7 @@ export async function create(mode = "auto", initial = 0, progress) {
     // Reserve the nearest helper's model before the crowd uses the leg pool.
     let marked = null;
     visibleRiders.length = 0;
+    bikes.closeArms.fill(0);
     if (exchange) {
       const helper = exchange.helper;
       sampleRoadPose(poses, helper.id * 4, helper.s, helper.x);
@@ -2423,6 +2427,7 @@ export async function create(mode = "auto", initial = 0, progress) {
         if (!r) continue;
       }
       const gap = sense * (r.s - s);
+      if (r !== p) closePass(bikes.closeArms, p, r, Math.abs(gap));
       if (
         gap >= (rear ? -0.25 : trackSide ? -10 : -chaseRearLimit) &&
         gap < (rear ? 155 : 170) &&
