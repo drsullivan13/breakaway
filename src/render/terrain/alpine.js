@@ -62,9 +62,15 @@ vec3 mountainAir(vec3 colour, vec2 m, float h, float depth, float storm){
   // A blue layer collects below the peaks. Keep the roadside bank
   // crisp and let the distant fog shader take over at the horizon.
   float valley=1.-smoothstep(80.,650.,h-cameraPosition.y);
-  float mist=mix(.32,.14,clearAir)*path/(path+1350.);
-  mist+=.18*valley*smoothstep(180.,2400.,path);
-  return mix(colour,vec3(.235,.405,.665),mist);
+  float mist=mix(.34,.16,clearAir)*path/(path+1350.);
+  mist+=.23*valley*smoothstep(150.,2100.,path);
+  // Forward scattering warms the sunward valley. Reconstruct horizontal
+  // world coordinates from the aerial UV, shared by both terrain paths.
+  vec2 ray=vec2(m.x+255.5*28.06,1023.5*28.06-m.y)-cameraPosition.xz;
+  float facing=dot(ray,vec2(-.819,.573))*inversesqrt(max(dot(ray,ray),1.));
+  float glow=smoothstep(.22,.99,facing)*valley;
+  vec3 air=mix(vec3(.20,.325,.52),vec3(.78,.655,.494),glow);
+  return mix(colour,air,mist*(1.+.28*glow));
 }
 // Forest crowns retain roughly their physical size. Mix a rotated second
 // stand with the first to avoid visible rows from the plantation survey.
@@ -144,7 +150,9 @@ vec3 alpineLight(vec2 uv,float storm){
  float energy=texture2D(reliefMap,vec2(uv.x,1.-uv.y)).r*1.6;
  float sky=1.-smoothstep(.48,.97,energy);
  vec3 irradiance=vec3(energy)*mix(vec3(1.11,1.025,.89),vec3(.79,.94,1.22),sky);
- return mix(irradiance,vec3(.7)+.28*irradiance,step(.5,storm));
+ // Recover depth in shaded gullies from the baked sunlight field.
+ vec3 daylight=irradiance*mix(vec3(1.16,1.075,.98),vec3(.56,.69,.88),sky);
+ return mix(daylight,vec3(.7)+.28*irradiance,step(.5,storm));
 }`;
 
 import * as T from "three";

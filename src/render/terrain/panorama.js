@@ -127,7 +127,18 @@ export function photoStart(scene, soft, initial) {
    // behind the avenue of trees. Avoid two translucent skylines.
    float exitAt=mix(875.,828.,smoothstep(-.46,.38,x));
    mask*=1.-smoothstep(exitAt-25.,exitAt+25.,progress);
-   return vec4(texture2D(photo,uv).rgb,mask);
+   // Carry the cool valley air into the distant photo. Keep the nearer
+   // tree line darker so the bank reads in front of the ridge.
+   vec3 ridgeColour=texture2D(photo,uv).rgb;
+   // Reveal the moving cloud layer above the treetops before the
+   // cutting ends. Keep the photographed foliage opaque until exitAt.
+   float sky=smoothstep(.065,.21,ridgeColour.b-ridgeColour.r);
+   mask*=1.-sky*smoothstep(700.,865.,progress);
+   float canopy=smoothstep(.39,.69,uv.y);
+   float green=smoothstep(.015,.11,ridgeColour.g-ridgeColour.b);
+   vec3 haze=mix(vec3(.57,.67,.79),vec3(.28,.39,.43),canopy);
+   ridgeColour=mix(ridgeColour,haze,green*(.34-.20*canopy));
+   return vec4(ridgeColour,mask);
  }
  vec4 samplePhoto(sampler2D photo,vec2 angles,float ground,float a,float advance){
  float x=angles.x+a;

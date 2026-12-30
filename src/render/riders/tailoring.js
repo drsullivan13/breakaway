@@ -134,6 +134,22 @@ export function sleeveRotation(rotation, axis) {
   return rotation.setFromUnitVectors(gravity, axis).multiply(hanging);
 }
 
+// The two ends of a UV wrap have different texture coordinates but
+// share one surface normal. Sleeve and torso rings use opposite strides.
+export function garmentNormals(mesh, stride, offset) {
+  mesh.computeVertexNormals();
+  const n = mesh.attributes.normal;
+  const average = new T.Vector3();
+  for (let i = 0; i + offset < n.count; i += stride) {
+    const j = i + offset;
+    average
+      .set(n.getX(i) + n.getX(j), n.getY(i) + n.getY(j), n.getZ(i) + n.getZ(j))
+      .normalize();
+    n.setXYZ(i, average.x, average.y, average.z);
+    n.setXYZ(j, average.x, average.y, average.z);
+  }
+}
+
 export function jerseyShell(low) {
   const segments = low ? 24 : 40;
   let pos = [],
@@ -176,10 +192,20 @@ export function jerseyShell(low) {
         -0.012 * Math.exp(-t * t * 7) * Math.exp(-((y - 0.39) ** 2) * 90);
       const ripple =
         0.004 * Math.sin(53 * y + Math.abs(t) * 5) * Math.sin(y * 6);
+      // Gather the jersey at the side seams and tension it over the
+      // shoulder blades. Keep the number and pocket panels flat.
+      const side = Math.sin(t);
+      const gather =
+        y > 0.18 && y < 0.47
+          ? side *
+            side *
+            (0.006 * Math.sin(54 * y + 4 * t) +
+              0.004 * Math.cos(31 * y - 6 * t))
+          : 0;
       pos.push(
-        Math.sin(t) * (w + bulge),
+        side * (w + bulge + gather),
         y - sag,
-        (d + bulge) * Math.cos(t) +
+        (d + bulge + gather) * Math.cos(t) +
           0.027 * Math.sin(y * 6) +
           rear * (seam + spine + ripple),
       );
@@ -200,6 +226,6 @@ export function jerseyShell(low) {
   shell.setAttribute("position", new T.Float32BufferAttribute(pos, 3));
   shell.setAttribute("uv", new T.Float32BufferAttribute(uv, 2));
   shell.setIndex(idx);
-  shell.computeVertexNormals();
+  garmentNormals(shell, segments + 1, segments);
   return shell;
 }

@@ -1,4 +1,5 @@
 import * as T from "three";
+import { garmentNormals } from "./tailoring.js";
 
 // Profiles run from the proximal joint to the distal joint, in local metres.
 const profiles = {
@@ -37,6 +38,21 @@ export function armKit(geo, materials, low) {
       sides,
     );
   }
+  // Tension folds above the elastic cuff. Offset the existing rings
+  // along their radius so the print and shading follow the moving arm.
+  const sleeve = geo.sleeve;
+  const points = sleeve.attributes.position;
+  for (let i = 0; i < points.count; i++) {
+    const y = points.getY(i) + 0.5;
+    if (y < 0.18 || y > 0.94) continue;
+    const angle = sleeve.attributes.uv.getX(i) * 2 * Math.PI;
+    const pull =
+      Math.sin(3 * angle + 11 * y) + 0.65 * Math.cos(2 * angle - 14 * y);
+    const scale = 1 + (y > 0.7 ? 0.042 : 0.024) * pull;
+    points.setX(i, points.getX(i) * scale);
+    points.setZ(i, points.getZ(i) * scale);
+  }
+  garmentNormals(sleeve, 1, points.count - sleeve.parameters.points.length);
   // Soften the wrist transition into the glove and the inner elbow.
   const armPos = geo.arm.attributes.position;
   const tones = new Float32Array(armPos.count * 3);

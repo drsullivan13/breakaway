@@ -896,6 +896,7 @@ function woodland(pts = [], ox, oz, gardens = []) {
     indices = [],
     uv = [],
     colors = [];
+  const sunLength = Math.hypot(sunVector[0], sunVector[2]);
   for (let i = 0; i < pts.length; i += soft ? 6 : 3) {
     let x = ox + pts[i],
       z = oz + pts[i + 1],
@@ -911,12 +912,19 @@ function woodland(pts = [], ox, oz, gardens = []) {
       let dx = w * Math.cos(angle),
         dz = w * Math.sin(angle),
         first = positions.length / 3;
+      // Bake one continuous light gradient across both crossing crowns.
+      const exposure = (dx * sunVector[0] + dz * sunVector[2]) / (w * sunLength);
       for (let j = 0; j < 4; j++) {
         let side = j % 2 ? 1 : -1;
         positions.push(x + dx * side, y + (j < 2 ? h : 0), z + dz * side);
         uv.push(edges.getX(variation < 0.5 ? j ^ 1 : j), edges.getY(j));
         let intensity = (j < 2 ? 0.84 : 0.23) * (0.73 + seed * 0.27);
-        colors.push(0.85 * intensity, intensity, 0.88 * intensity);
+        const sunlit = exposure * side * (j < 2 ? 1 : 0.25);
+        colors.push(
+          (0.85 + 0.32 * sunlit) * intensity,
+          (1 + 0.23 * sunlit) * intensity,
+          (0.92 + 0.08 * sunlit) * intensity,
+        );
       }
       indices.push(
         first,
@@ -1729,6 +1737,18 @@ function* segment(n) {
         // Only the crowns on the falling bank rise above road level.
         // Keep the join covered when the camera lifts over a dense pack.
         const depth = 8.2 + 1.7 * Math.cos(s * 0.53);
+        // Stagger small stands below the rail. Two intersecting crowns
+        // retain volume in rear views without another tree material.
+        if (s % 8 === 0) {
+          const stand = 0.5 + 0.5 * Math.sin(s * 0.097 + Math.sin(s));
+          const rise = 1.3 + stand * stand * 6 + Math.sin(s * 0.51);
+          const offset = -edge - 19 - 4 * Math.sin(s * 0.33);
+          const width = 9 + 4 * brush;
+          const turn = 0.85 + Math.sin(s * 0.26) * 0.45;
+          const species = s % 24 ? "leaf3" : "leaf2";
+          shape(species, 0xb0c7b7, offset, rise - 7, 0, width, 14, 1, 0, turn);
+          shape(species, 0x98adad, offset, rise - 7, 0, width, 14, 1, 0, turn + Math.PI / 2);
+        }
         const top = 1.7 + 0.6 * Math.sin(s * 0.23) + 0.5 * Math.cos(s);
         shape(
           s % 12 ? "leaf3" : "leaf2", 0xb6c8c4, -edge - depth, top - 5, -1,

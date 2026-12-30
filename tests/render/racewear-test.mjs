@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import * as T from "three";
-import { sleeveRotation } from "../../src/render/riders/tailoring.js";
+import { armKit } from "../../src/render/riders/arm-kit.js";
+import {
+  jerseyShell,
+  sleeveRotation,
+} from "../../src/render/riders/tailoring.js";
 import { legSurface } from "../../src/render/riders/rider-leg.js";
 import { armSurface } from "../../src/render/riders/rider-arm.js";
 import { limbFinish, fabricFinish } from "../../src/render/riders/racewear.js";
@@ -58,3 +62,27 @@ for (const type of ["standard", "lambert", "phong"]) {
   assert.notEqual(m.customProgramCacheKey(), "atlas4x6");
 }
 console.log("Sleeve rotation, skin and kit shader setup passed");
+
+function checkWrap(mesh, stride, offset) {
+  const { position, normal } = mesh.attributes;
+  for (const attr of [position, normal]) {
+    assert(attr.array.every(Number.isFinite));
+    for (let i = 0; i + offset < attr.count; i += stride) {
+      const a = new T.Vector3().fromBufferAttribute(attr, i);
+      const b = new T.Vector3().fromBufferAttribute(attr, i + offset);
+      assert(a.distanceTo(b) < 1e-6, "discontinuous garment wrap");
+    }
+  }
+}
+for (const low of [true, false]) {
+  const geo = {};
+  armKit(geo, {}, low);
+  const { sleeve } = geo;
+  checkWrap(
+    sleeve,
+    1,
+    sleeve.parameters.points.length * sleeve.parameters.segments,
+  );
+  const jersey = jerseyShell(low);
+  checkWrap(jersey, jersey.userData.segments + 1, jersey.userData.segments);
+}

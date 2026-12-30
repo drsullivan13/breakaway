@@ -338,7 +338,12 @@ export function lens(renderer, soft) {
  // helmet vents and the number panels retain their edge contrast.
  float luma=dot(c,vec3(.213,.715,.072));
  float day=1.-step(.5,weather);
- c=mix(vec3(luma),c,1.065);
+ // Keep the kit colours intact. Cool the toe and warm sunlit stone
+ // before the vignette, using the existing resolve and rider mask.
+ float landscape=day*smoothstep(.75,.8,centre.a);
+ c=mix(vec3(luma),c,1.065-.105*landscape);
+ vec3 light=mix(vec3(-.12,-.048,.075),vec3(.23,.10,-.105),smoothstep(.19,.68,luma));
+ c+=landscape*light*c*(1.-c);
  c+=c*(1.-c)*(.46*(luma-.36)+vec3(-.04,.014,.105)*(1.-luma)
      +day*vec3(.125,.035,-.15)*luma);
  c*=1.-.15*dot(r,r);
