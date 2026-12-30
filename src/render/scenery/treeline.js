@@ -171,6 +171,7 @@ export function crownMaterial(map, low) {
         "#include <color_vertex>",
         `
       #include <color_vertex>
+      vec2 habit = fract(instanceMatrix[3].xz * vec2(.319,.237)) - .5;
       vec3 radial = mat3(instanceMatrix)*vec3(position.x,.06,position.z);
       vec3 sunDir = normalize(vec3(-20.,15.,14.));
       float sunlight = smoothstep(-.6,.93,dot(normalize(radial),sunDir));
@@ -184,8 +185,15 @@ export function crownMaterial(map, low) {
         vec3 ray = (instanceMatrix * vec4(position,1.)).xyz-cameraPosition;
         float through = smoothstep(.12,.94,dot(normalize(ray),sunDir));
         float thin = fract(uv.y*2.);
+        // A shared branch key keeps both crossed sprays the same colour.
+        // Use a cool interior, warmer new growth and a different balance
+        // of old and young leaves on each tree.
+        float age = fract(growth.w*7.13 + habit.x*2.7);
+        float flush = thin*(.23+.77*age);
+        vColor.rgb *= mix(vec3(.45,.59,.79),vec3(1.19,1.12,.81),flush);
+        vColor.rgb *= 1.+.36*habit.y;
         float glow = through*thin*(.35+.65*sky)*(weather>.5?.14:1.);
-        vColor.rgb *= vec3(1.+sunlight*.32,1.,.89)
+        vColor.rgb *= vec3(1.+sunlight*.18,1.,1.03)
                     + vec3(1.18,.87,.23)*glow;
       }
     `,
@@ -195,7 +203,6 @@ export function crownMaterial(map, low) {
     shader.vertexShader = shader.vertexShader.replace(
       "#include <begin_vertex>",
       `#include <begin_vertex>
-      vec2 habit = fract(instanceMatrix[3].xz * vec2(.319,.237)) - .5;
       // The same tree and branch always resolve to the same two values.
       // Move the whole tip together, including both sides of each spray.
       vec2 shape = fract((habit.xy + habit.yx*.47) * (growth.w*19.+1.));
@@ -235,6 +242,27 @@ export function crownMaterial(map, low) {
   };
   mat.customProgramCacheKey = () => (low ? "staticCrown" : "windCrown");
   return mat;
+}
+
+// The roadside fallback uses a whole-tree atlas. Shade both crossed
+// planes by world position so the same side of the tree faces the sun.
+// Reuse the vertical colour ramp and the four vertices already in the mesh.
+export function roadsideLeafLight(material) {
+  material.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader.replace(
+      "#include <color_vertex>",
+      `#include <color_vertex>
+      #ifdef USE_INSTANCING
+        vec2 across = normalize(instanceMatrix[0].xz);
+        float sun = dot(across,vec2(-.819,.573))*position.x;
+        float standTint = fract(dot(instanceMatrix[3].xz,vec2(.083,.031)))-.5;
+        float top = uv.y;
+        vColor.rgb *= mix(vec3(.52,.67,.96),vec3(.99,1.02,.94),top)
+          + vec3(.98,.81,.39)*sun*(.33+.67*top)
+          + vec3(.36,.20,-.19)*standTint;
+      #endif`,
+    );
+  };
 }
 
 // Every grove quad has two vertices per row. Thin out the cropped sides

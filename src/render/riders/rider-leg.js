@@ -233,7 +233,16 @@ export function legSurface(low) {
       for (const [i, [sin, cos]] of ring.entries()) {
         const inside = Math.max(0, -side * sin);
         const rear = Math.max(0, cos);
-        const panel = zone === 0 && side * sin > 0.55 ? 1.52 : 1;
+        // The outer compression panel sweeps back from the hip to the
+        // gripper. The narrow dark join and brighter raised fabric are
+        // baked into the existing vertex tint, never into the stroke loop.
+        let panel = 1;
+        if (zone === 0 && f < 0.6) {
+          const seam = side * sin - (0.73 - 0.59 * f);
+          panel = seam > 0 ? 1.72 : 1;
+          if (rear > 0) panel *= 1 - 0.41 * Math.max(0, 1 - 4 * Math.abs(seam));
+          if (f > 0.55) panel *= 0.66;
+        }
         const muscle =
           zone === 2
             ? 0.88 -

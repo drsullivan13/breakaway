@@ -1,12 +1,26 @@
-import { crown } from "../../src/render/scenery/treeline.js";
+import { ShaderLib } from "three";
+import { crown, crownMaterial, roadsideLeafLight } from "../../src/render/scenery/treeline.js";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+
+const card = {};
+roadsideLeafLight(card);
+const cardShader = { ...ShaderLib.basic };
+card.onBeforeCompile(cardShader);
+assert(cardShader.vertexShader.includes("vec2 across"));
+assert.equal(cardShader.fragmentShader, ShaderLib.basic.fragmentShader);
 
 const tex = readFileSync("dist/branches.ktx2");
 assert.equal(tex.readUInt32LE(20), 1024);
 assert.equal(tex.readUInt32LE(24), 1024);
 assert.equal(tex.readUInt32LE(40), 11);
 for (const low of [true, false]) {
+  const shader = { ...ShaderLib.basic, uniforms: {} };
+  crownMaterial(null, low).onBeforeCompile(shader);
+  const declaration = shader.vertexShader.indexOf("vec2 habit =");
+  assert(declaration >= 0 && declaration < shader.vertexShader.indexOf("float age ="));
+  assert.equal(shader.vertexShader.includes("uniform float treeTime"), !low);
+  assert.equal(shader.fragmentShader, ShaderLib.basic.fragmentShader);
   let bytes = 0;
   for (let kind = 0; kind < 4; kind++) {
     const g = crown(kind, low),

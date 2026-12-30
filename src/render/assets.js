@@ -1,6 +1,6 @@
 import { loadPavement } from "./road/road-surface.js";
 import { knitLayer, insignia } from "./riders/racewear.js";
-import { crown, crownMaterial } from "./scenery/treeline.js";
+import { crown, crownMaterial, roadsideLeafLight } from "./scenery/treeline.js";
 import { villageWall } from "./scenery/wall.js";
 import { slates, pavingMaterial } from "./scenery/village.js";
 import { treeEdges } from "./scenery/woodland.js";
@@ -266,6 +266,7 @@ export async function assets(renderer, g, road, low) {
       materials["crown" + i] = foliage;
     }
   }
+  roadsideLeafLight(mat);
   const edges = treeEdges;
   for (let i = 0; i < 4; i++) {
     plane(g, "leaf" + i, mat, edges[i] + 0.009, edges[i + 1] - 0.009);

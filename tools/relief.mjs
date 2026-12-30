@@ -1,7 +1,7 @@
 // Bake one byte of irradiance per DEM cell. The source is the ungraded
 // survey so the road cut does not cast a second shadow on valley walls.
 import { readFileSync, writeFileSync } from "node:fs";
-import { basinSampler } from "./basin.mjs";
+import { basinSampler, spurSampler } from "./basin.mjs";
 const dem = new Int16Array(readFileSync("assets/source/dem.bin").buffer);
 const w = 2048,
   h = 1024,
@@ -10,6 +10,7 @@ const result = new Uint8Array(w * h);
 const clamp = (t) => Math.min(1, Math.max(0, t));
 const height = (x, y) => dem[Math.max(0, Math.min(1279, y)) * 2560 + x + 256];
 const exposure = basinSampler(height, pitch);
+const spur = spurSampler(height, pitch);
 const rays = Array.from({ length: 8 }, (_, i) => {
   const angle = (i * Math.PI) / 4;
   return [1, 3, 7, 14, 25, 44, 78].map((d) => {
@@ -50,6 +51,12 @@ for (let y = 0; y < h; y++)
     const open = exposure(x, y, a);
     const light =
       0.1 + 0.5 * sky * open + 0.92 * diffuse * visibility * (0.5 + 0.5 * open);
-    result[y * w + x] = Math.round(255 * clamp(light / 1.6));
+    // Bring out secondary spurs in the shaded valleys. Roll off the
+    // correction on bright faces to leave headroom for sunlit rock.
+    const detail = spur(x, y, a);
+    const energy = light + detail * light * (1 - light / 1.6);
+    // Seven bits keep the residuals compact. Filtering restores smooth
+    // gradients between survey samples at the original irradiance scale.
+    result[y * w + x] = 2 * Math.round(127 * clamp(energy / 1.6));
   }
 writeFileSync("assets/stage/relief.bin", result);

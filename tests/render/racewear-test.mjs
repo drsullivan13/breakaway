@@ -48,6 +48,7 @@ for (const low of [true, false]) {
 assert.equal(programs.size, 3);
 for (const type of ["standard", "lambert", "phong"]) {
   const m = {
+    isMeshStandardMaterial: type === "standard",
     customProgramCacheKey: () => "atlas4x6",
     onBeforeCompile(s) {
       s.vertexShader = "attribute float tile;\n" + s.vertexShader;
@@ -58,6 +59,9 @@ for (const type of ["standard", "lambert", "phong"]) {
   m.onBeforeCompile(shader);
   assert(shader.vertexShader.includes("attribute float tile;"));
   assert(shader.fragmentShader.includes("float nap"));
+  assert.equal(shader.vertexShader.includes("shoulderFinish ="), type === "standard");
+  assert.equal(shader.fragmentShader.includes("roughnessFactor -="), type === "standard");
+  assert(!shader.fragmentShader.includes("texture2D("));
   assert.equal(shader.uniforms.fabricWeather, climate);
   assert.notEqual(m.customProgramCacheKey(), "atlas4x6");
 }

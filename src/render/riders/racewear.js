@@ -44,7 +44,22 @@ export function knitLayer(normals) {
     c.restore();
   }
   occlusion(256, 3, 74, 51, 0.53);
-  occlusion(256, 51, 18, 51, 0.26);
+  occlusion(256, 51, 16, 63, 0.39);
+  // Tension ridges radiate from the collar over the shoulder blades.
+  // Bake them under the same mip chain as the print for distant riders.
+  for (const side of [-1, 1]) {
+    c.save();
+    c.translate(256 + side * 57, 41);
+    c.rotate(side * .55);
+    const ridge = c.createRadialGradient(0, 0, 0, 0, 0, 1);
+    ridge.addColorStop(0, "#fffceb55");
+    ridge.addColorStop(1, "#fffceb00");
+    c.scale(48, 19);
+    c.fillStyle = ridge;
+    c.fillRect(-1, -1, 2, 2);
+    c.restore();
+    occlusion(256 + side * 75, 65, 43, 13, .25);
+  }
   occlusion(256, 252, 134, 24, 0.45);
   for (const s of [-1, 1]) {
     occlusion(256 + s * 117, 83, 49, 97, 0.52);
@@ -199,6 +214,20 @@ export function fabricFinish(material, climate) {
   material.onBeforeCompile = (shader, renderer) => {
     atlas.call(material, shader, renderer);
     shader.uniforms.fabricWeather = climate;
+    // The standard jersey has its own local UVs before team atlas packing.
+    // Calendered shoulder panels catch a tighter glint than vented sides.
+    // Interpolate the finish, retaining the same texture budget on mobile.
+    if (material.isMeshStandardMaterial) {
+      shader.vertexShader = "varying float shoulderFinish;\n" +
+        shader.vertexShader.replace("#include <uv_vertex>", `
+          #include <uv_vertex>
+          shoulderFinish = smoothstep(.54,.85,uv.y) *
+            (1.-smoothstep(.16,.30,abs(uv.x-.5)));`);
+      shader.fragmentShader = "varying float shoulderFinish;\n" +
+        shader.fragmentShader.replace("#include <roughnessmap_fragment>", `
+          #include <roughnessmap_fragment>
+          roughnessFactor -= .27*shoulderFinish + .105*step(.5,fabricWeather);`);
+    }
     shader.fragmentShader =
       "uniform float fabricWeather;\n" +
       shader.fragmentShader.replace(
@@ -213,6 +242,10 @@ export function fabricFinish(material, climate) {
       vec3 fabricN=transformDirectionByInverseViewMatrix(normal,viewMatrix);
       float skyView=clamp(.48+.52*fabricN.y,0.,1.);
       vec3 fill=mix(vec3(.35,.27,.24),vec3(.93,1.,1.),skyView);
+      // Reflected sky is broad along the shoulder, with a dark return
+      // under the arm. Keep this independent of the printed team colours.
+      float loft=skyView*skyView;
+      outgoingLight*=.71+.40*loft;
       outgoingLight=outgoingLight*(1.18-.14*rain)
         +diffuseColor.rgb*fill*(.17+.06*rain);
       // Compress only the brightest fibres so light team colours retain folds.
@@ -220,7 +253,7 @@ export function fabricFinish(material, climate) {
       // Grazing light glances off the knit. The hem underneath the
       // pockets faces the ground and gets very little of this sheen.
       vec3 fuzz=mix(vec3(.81,.91,1.),diffuseColor.rgb,.52);
-      outgoingLight+=fuzz*nap*skyView*(.21+.085*rain);
+      outgoingLight+=fuzz*nap*skyView*(.15+.085*rain);
       #include <opaque_fragment>
       `,
       );
