@@ -113,10 +113,14 @@ vec3 pastureLight(vec2 m,float h,float up,float warp,float depth,float storm,vec
   float exposure=smoothstep(.035,.34,1.-up+.42*broad.g-.25*broad.r+.32*fracture);
   float rock=exposure*smoothstep(-.17,.15,fracture+.43*fine.g);
   float dry=smoothstep(-.12,.21,broad.r+.42*fine.r-.31*broad.g);
-  vec3 grass=mix(vec3(.65,.92,.58),vec3(1.16,1.12,.49),dry);
+  // Cooler, darker grass follows drainage lines. Keep exposed scree
+  // pale against the pasture instead of tinting the whole slope yellow.
+  float drainage=smoothstep(-.06,.24,-broad.g-.55*fine.g-.32*fracture);
+  vec3 grass=mix(vec3(.41,.78,.49),vec3(1.09,1.05,.68),dry);
+  grass*=mix(vec3(1.),vec3(.54,.72,.81),drainage);
   float light=mix(1.32*broad.g+1.14*fine.g,.91*broad.r+1.15*fine.r,turf);
   vec3 tint=mix(vec3(.85,.86,.89),grass,turf);
-  tint=mix(tint,vec3(1.22,1.05,1.31),.78*rock);
+  tint=mix(tint,vec3(1.28,1.03,1.56),.91*rock);
   light+=exposure*clamp(1.52*fracture+.66*fine.g,-.58,.65);
   return mix(vec3(1.),tint*clamp(1.+light,.27,2.05),mask*(storm>.5?.56:1.));
 }

@@ -74,7 +74,13 @@ export function roadSurface(map, uv, color) {
     // Exposed aggregate in the wheel tracks and loose fines at the verge.
     float fines=smoothstep(2.92,3.76,3.7-edgeInset+.42*(wear.g-.5)+.32*grit)*(1.-circular);
     pavementColor*=vec3(.91,.98,1.08)*(1.+.62*(wear.g-.5));
-    pavementColor+=vec3(.013,.017,.022)*burnish*(1.-repair);
+    // Fine tar in the worn tracks and pale loose chips along the margins.
+    // Reuse the filtered aggregate so streaks stay fixed to the road.
+    float aggregate=smoothstep(.036,.21,grit+.45*grainContrast);
+    float compacted=burnish*(1.-repair);
+    pavementColor*=1.-.29*compacted+.14*(wear.g-.5);
+    pavementColor+=vec3(.009,.014,.021)*compacted;
+    pavementColor+=vec3(.068,.062,.051)*aggregate*(.28+fines)*(1.-repair);
     pavementColor=mix(pavementColor,vec3(.19,.166,.135)*(1.+grit),.48*fines);
     // The roundabout apron uses the same rain, snow and shadow passes.
     if(markingStyle<0.)pavementColor*=-markingStyle;
@@ -108,6 +114,8 @@ export function roadSurface(map, uv, color) {
     }
     float shoulder=smoothstep(3.28,3.83,3.7-edgeInset+grain*.56+grit*.16)*(1.-circular);
     pavementColor=mix(pavementColor,vec3(.30,.24,.165)*(1.+grit),shoulder*(1.-kerb));
+    float ditch=1.-smoothstep(.02,.46,edgeInset+.13*grit);
+    pavementColor*=1.-ditch*(1.-kerb)*(.51-.24*wear.g);
     // A 15 cm drainage course between the paint and the raised kerb.
     // Match the kerbstone joints in survey coordinates. Fade subpixel
     // seams into the channel without another texture or geometry pass.

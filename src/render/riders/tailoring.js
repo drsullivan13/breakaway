@@ -202,12 +202,17 @@ export function jerseyShell(low) {
             (0.006 * Math.sin(54 * y + 4 * t) +
               0.004 * Math.cos(31 * y - 6 * t))
           : 0;
+      // Rounded shoulder blades flank the spine. The cloth bridges
+      // them at the collar and falls away below the rib cage.
+      const shoulder = Math.exp(-(((y - 0.395) / 0.083) ** 2));
+      const blade = Math.exp(-(((Math.abs(t) - 0.61) / 0.37) ** 2));
+      const waist = Math.exp(-(((y - 0.223) / 0.066) ** 2));
       pos.push(
-        side * (w + bulge + gather),
+        side * (w + bulge + gather - 0.009 * waist),
         y - sag,
         (d + bulge + gather) * Math.cos(t) +
           0.027 * Math.sin(y * 6) +
-          rear * (seam + spine + ripple),
+          rear * (seam + spine + ripple + 0.021 * blade * shoulder),
       );
       uv.push(j / segments, y / 0.52);
       if (i && j)

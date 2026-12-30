@@ -111,7 +111,7 @@ export function spokeLayer(low, wheelsPerBike = 1) {
       const travel = Math.fround(spokeTravel(speed, interval, count));
       // Within one layer each spoke count identifies a single rim radius.
       if (params.getY(slot) !== count || params.getZ(slot) !== travel) {
-        params.setXYZ(slot, carbon ? 0.289 : low ? 0.317 : 0.282, count, travel);
+        params.setXYZ(slot, carbon ? 0.289 : 0.282, count, travel);
         uploadSpan(params, slot, slot + 1);
       }
     }

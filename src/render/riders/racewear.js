@@ -29,6 +29,27 @@ export function knitLayer(normals) {
       rgba[i + 3] = Math.min(88, Math.abs(shade));
     }
   c.putImageData(pixels, 0, 0);
+  // Bake broad contact shadows once into the common panel. The centre
+  // stays bright under the wordmark and the pockets sit proud of the waist.
+  function occlusion(x, y, width, height, opacity) {
+    c.save();
+    c.translate(x, y);
+    c.scale(width, height);
+    const shade = c.createRadialGradient(0, 0, 0, 0, 0, 1);
+    shade.addColorStop(0, "#050b20");
+    shade.addColorStop(1, "#050b2000");
+    c.fillStyle = shade;
+    c.globalAlpha = opacity;
+    c.fillRect(-1, -1, 2, 2);
+    c.restore();
+  }
+  occlusion(256, 3, 74, 51, 0.53);
+  occlusion(256, 51, 18, 51, 0.26);
+  occlusion(256, 252, 134, 24, 0.45);
+  for (const s of [-1, 1]) {
+    occlusion(256 + s * 117, 83, 49, 97, 0.52);
+    occlusion(256 + s * 77, 143, 39, 23, 0.33);
+  }
   // Bake the soft creases where the back panel pulls towards the side
   // seams. Fade both ends so they blend into the existing knit relief.
   for (const side of [-1, 1]) {
@@ -192,8 +213,10 @@ export function fabricFinish(material, climate) {
       vec3 fabricN=transformDirectionByInverseViewMatrix(normal,viewMatrix);
       float skyView=clamp(.48+.52*fabricN.y,0.,1.);
       vec3 fill=mix(vec3(.35,.27,.24),vec3(.93,1.,1.),skyView);
-      outgoingLight=outgoingLight*(1.13-.14*rain)
-        +diffuseColor.rgb*fill*(.29+.035*rain);
+      outgoingLight=outgoingLight*(1.18-.14*rain)
+        +diffuseColor.rgb*fill*(.17+.06*rain);
+      // Compress only the brightest fibres so light team colours retain folds.
+      outgoingLight/=1.+.42*max(outgoingLight-vec3(.63),vec3(0.));
       // Grazing light glances off the knit. The hem underneath the
       // pockets faces the ground and gets very little of this sheen.
       vec3 fuzz=mix(vec3(.81,.91,1.),diffuseColor.rgb,.52);
@@ -245,7 +268,8 @@ export function limbFinish(mesh, climate) {
         float wrap=1.-abs(sunFacing);
         // Warm reflected light at the transition to shadow and cooler
         // reflected skylight over curved, upward-facing skin.
-        vec3 skin=outgoingLight*(.68+.48*sky);
+        vec3 skin=outgoingLight*mix(vec3(.49,.41,.39),vec3(1.17,1.19,1.22),sky);
+        skin*=.86+.19*max(0.,sunFacing);
         // A shallow backlit edge transmits more warm light than the
         // centre of a limb. Keep it weak under an overcast sky.
         float thin=rim*max(0.,-sunFacing);

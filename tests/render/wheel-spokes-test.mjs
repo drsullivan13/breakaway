@@ -1,7 +1,11 @@
 import "../../tools/node-stage.mjs";
 import assert from "node:assert/strict";
-import { Matrix4 } from "three";
-import { spokeLayer, spokeTravel } from "../../src/render/bikes/wheel-spokes.js";
+import { equipment } from "../../src/render/bikes/equipment.js";
+import { Matrix4, Vector3 } from "three";
+import {
+  spokeLayer,
+  spokeTravel,
+} from "../../src/render/bikes/wheel-spokes.js";
 import { advanceCranks } from "../../src/render/riders/cycling-motion.js";
 import { wheelRadius } from "../../src/sim/gearing.js";
 import { buildBike } from "../../src/render/bikes/player-bike.js";
@@ -59,7 +63,9 @@ for (const low of [true, false]) {
 for (const low of [true, false]) {
   const { mesh, reset, add, finish } = spokeLayer(low, 2);
   const params = mesh.geometry.attributes.spokeParams;
-  const front = new Matrix4().makeRotationY(0.08).setPosition(0, wheelRadius, -0.51);
+  const front = new Matrix4()
+    .makeRotationY(0.08)
+    .setPosition(0, wheelRadius, -0.51);
   const rear = new Matrix4().makeTranslation(0, wheelRadius, 0.51);
   assert.equal(params.meshPerAttribute, 2);
   assert.equal(params.count * 2, mesh.instanceMatrix.count);
@@ -75,8 +81,14 @@ for (const low of [true, false]) {
     assert.equal(mesh.count, 2 * bikes);
     assert.equal(mesh.visible, bikes > 0);
     if (bikes) {
-      assert.deepEqual(mesh.instanceMatrix.array.slice(0, 16), new Float32Array(front.elements));
-      assert.deepEqual(mesh.instanceMatrix.array.slice(16, 32), new Float32Array(rear.elements));
+      assert.deepEqual(
+        mesh.instanceMatrix.array.slice(0, 16),
+        new Float32Array(front.elements),
+      );
+      assert.deepEqual(
+        mesh.instanceMatrix.array.slice(16, 32),
+        new Float32Array(rear.elements),
+      );
     }
     mesh.instanceMatrix.clearUpdateRanges();
   }
@@ -95,7 +107,7 @@ for (const low of [true, false]) {
   params.clearUpdateRanges();
   frame(5 / 60, 1, false);
   assert.deepEqual(params.updateRanges, [{ start: 15, count: 3 }]);
-  assert.equal(params.getX(5), Math.fround(low ? 0.317 : 0.282));
+  assert.equal(params.getX(5), Math.fround(0.282));
   assert.equal(params.getY(5), 20);
   assert.equal(params.getZ(5), Math.fround(spokeTravel(1, 1 / 60, 20)));
 }
@@ -131,3 +143,49 @@ assert(old.group.every((q) => Number.isFinite(q.wheelAngle)));
 console.log(
   "Spoke exposure, transforms, rotor faces, coasting and 176 wheel checkpoints passed",
 );
+
+// Both quality levels must keep a continuous tyre and spoke bed. Check
+// the actual merged wheels so the draw and shadow ranges agree.
+for (const low of [true, false]) {
+  const geo = {};
+  buildBike(geo, {}, low);
+  equipment(geo, {}, low);
+  for (const [wheel, segments, rings] of [
+    [geo.carbonWheel, low ? 24 : 48, low ? 8 : 10],
+    [geo.raceWheel, low ? 16 : 28, low ? 4 : 8],
+  ]) {
+    const { position, normal, color } = wheel.attributes;
+    const count = segments * rings;
+    const edges = new Map();
+    let bottom = Infinity;
+    for (let i = 0; i < count; i++) {
+      const r = Math.hypot(position.getY(i), position.getZ(i));
+      assert(r <= wheelRadius + 1e-6);
+      bottom = Math.min(bottom, position.getY(i));
+      assert(
+        Math.abs(new Vector3().fromBufferAttribute(normal, i).length() - 1) <
+          1e-6,
+      );
+      if (r > 0.342) assert(color.getX(i) < 0.05);
+    }
+    assert(Math.abs(bottom + wheelRadius) < 1e-6);
+    for (let i = 0; i < count * 6; i += 3) {
+      const ids = wheel.index.array.subarray(i, i + 3);
+      const [a, b, c] = Array.from(ids, (id) =>
+        new Vector3().fromBufferAttribute(position, id),
+      );
+      const face = b.sub(a).cross(c.sub(a));
+      const n = new Vector3();
+      for (let j = 0; j < 3; j++) {
+        const u = ids[j],
+          v = ids[(j + 1) % 3];
+        assert(u < count);
+        n.add(new Vector3().fromBufferAttribute(normal, u));
+        const edge = Math.min(u, v) * count + Math.max(u, v);
+        edges.set(edge, (edges.get(edge) || 0) + 1);
+      }
+      assert(face.dot(n) > 0);
+    }
+    assert([...edges.values()].every((n) => n === 2));
+  }
+}

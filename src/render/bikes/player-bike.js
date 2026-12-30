@@ -1,9 +1,10 @@
+import { roadRim } from "./rim.js";
 import { mergeAttributes } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { cages } from "../riders/rider-motion.js";
 import { saddleRise, carbonTyre } from "../../sim/bike-fit.js";
 import { saddleShell } from "./saddle.js";
 import { rivalBike, teamFinish } from "./rival-bike.js";
-import { sprockets, wheelRadius } from "../../sim/gearing.js";
+import { sprockets } from "../../sim/gearing.js";
 import {
   buildChain,
   driveLine,
@@ -327,21 +328,8 @@ export function buildBike(g, m, low) {
   rod(pt(0.085), pt(0.105), 0.009, team, 0.01, radial, true);
   finish("bidon");
   // Wheel local origin is its axle. Deep rims have an open centre.
-  paint(
-    new T.TorusGeometry(wheelRadius - carbonTyre, carbonTyre, low ? 5 : 8, round).rotateY(pi / 2),
-    ink,
-  );
-  const rim = new T.LatheGeometry(
-    [
-      [0.316, -0.012],
-      [0.293, -0.01],
-      [0.283, 0],
-      [0.293, 0.01],
-      [0.316, 0.012],
-    ].map(([x, y]) => new T.Vector2(x, y)),
-    round,
-  ).rotateZ(pi / 2);
-  paint(rim, carbon);
+  const rim = roadRim(round, carbonTyre, low, true);
+  paint(rim.mesh, ink);
   turn(0, 0.015, 0.085, metal, radial);
   // Both sides of a 160 mm rotor. Merge the carrier into the existing
   // wheel draw, leaving the six ventilation openings genuinely open.
@@ -384,9 +372,9 @@ export function buildBike(g, m, low) {
       );
     }
   // The tyre alone gives a stable silhouette at shadow-map resolution.
-  const tyreIndices = parts[0].index.count;
+  for (const part of parts) part.deleteAttribute("uv");
   finish("carbonWheel", teamFinish(matte));
-  g.carbonWheel.userData.shadowIndices = tyreIndices;
+  rim.finish(g.carbonWheel);
   // Sprocket stack rotates independently from the rear wheel on a descent.
   for (const [i, teeth] of sprockets.entries()) {
     turn(

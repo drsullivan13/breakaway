@@ -225,13 +225,14 @@ export function legSurface(low) {
   const shades = [-1, 1].map((side) => {
     const values = new Float32Array(profile.length * sides);
     for (const [j, [f, , , , zone]] of profile.entries()) {
+      // Evaluate the longitudinal profile once per ring, not per vertex.
+      const knee = Math.exp(-(((f - 1) / 0.105) ** 2));
+      const calf = Math.exp(-(((f - 1.32) / 0.21) ** 2));
+      const cuff = Math.exp(-(((f - 0.655) / 0.052) ** 2));
+      const sock = Math.exp(-(((f - 1.56) / 0.048) ** 2));
       for (const [i, [sin, cos]] of ring.entries()) {
         const inside = Math.max(0, -side * sin);
         const rear = Math.max(0, cos);
-        const knee = Math.exp(-(((f - 1) / 0.105) ** 2));
-        const calf = Math.exp(-(((f - 1.32) / 0.21) ** 2));
-        const cuff = Math.exp(-(((f - 0.655) / 0.052) ** 2));
-        const sock = Math.exp(-(((f - 1.56) / 0.048) ** 2));
         const panel = zone === 0 && side * sin > 0.55 ? 1.52 : 1;
         const muscle =
           zone === 2
@@ -239,13 +240,13 @@ export function legSurface(low) {
               0.3 * knee * rear -
               0.24 * cuff -
               0.15 * sock +
-              calf * (0.29 * rear - 0.17 * inside) +
+              calf * (0.48 * rear - 0.28 * inside - 0.29 * rear ** 12) +
               0.14 * rear * rear
             : 1;
         values[j * sides + i] =
           panel *
           muscle *
-          (1 - 0.36 * inside) *
+          (1 - 0.55 * inside) *
           (f < 0.15 ? 0.72 : 1) *
           (f > 1.93 ? 0.76 : 1);
       }

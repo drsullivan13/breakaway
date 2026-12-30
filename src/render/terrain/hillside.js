@@ -250,7 +250,20 @@ vec3 cutFace(sampler2D stoneTexture, vec3 base, vec2 groundUV, float height, vec
   float seam=1.-smoothstep(-.34,-.09,layer);
   vec3 stone=mix(vec3(.084,.085,.091),vec3(.24,.22,.19),split);
   stone*=clamp(.93+1.32*layer+4.2*(band.g-.074),.26,1.83);
-  stone*=1.-.36*seam;
+  // Broken bedding planes follow the rock, including where projection
+  // weights change. Filter the narrow sunlit lip before it goes subpixel.
+  float bed=height*.94+dot(world.xz,vec2(.16,-.24));
+  float crack=fract(bed+layer*.94+.53*band.g);
+  float sharp=1.-smoothstep(.028,.16,max(abs(ay.y),abs(by.y))*8.);
+  float recess=1.-smoothstep(.012,.13,min(crack,1.-crack));
+  float lip=1.-smoothstep(.0,.13,abs(crack-.16));
+  float fracture=(.46*lip-.68*recess)*sharp;
+  stone*=max(.27,1.+fracture-.48*seam);
+  // Moss takes hold in damp seams on upward-facing ledges.
+  float moss=smoothstep(.18,.57,up)*smoothstep(.018,.23,band.g-layer)
+             *(1.-smoothstep(1350.,1910.,height));
+  stone=mix(stone,stone*vec3(.60,.88,.39),moss);
+  stone*=1.+.4*clamp((band.g-.074)*6.,-.65,.85);
   // Snow is applied by the terrain shader after the bare stone blend.
   float exposed=smoothstep(.08,.76,steep+layer*.59);
   return mix(base,stone,fade*(.52+.44*exposed));

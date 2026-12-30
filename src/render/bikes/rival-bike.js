@@ -90,10 +90,14 @@ export function teamFinish(material) {
     shader.vertexShader =
       "attribute float teamPaint;\n" +
       shader.vertexShader.replace(
-        "#include <color_vertex>",
+        "#include <normal_vertex>",
         `
-      #include <color_vertex>
-      vColor.rgb = mix(color.rgb, instanceColor.rgb, teamPaint);
+      #include <normal_vertex>
+      // The cylindrical tubes face a dark road below and open sky above.
+      // Shade once at each vertex, including the lower-detail pack bikes.
+      float upBike = dot(normalize(transformedNormal), viewMatrix[1].xyz);
+      vec3 enamel = instanceColor.rgb * mix(vec3(.51,.48,.47),vec3(1.13,1.18,1.27), .5+.5*upBike);
+      vColor.rgb = mix(color.rgb, enamel, teamPaint);
     `,
       );
   };

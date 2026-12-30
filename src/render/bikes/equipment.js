@@ -1,3 +1,4 @@
+import { roadRim } from "./rim.js";
 import { wheelRadius } from "../../sim/gearing.js";
 import { wheels } from "./drivetrain.js";
 import { saddleShell } from "./saddle.js";
@@ -133,37 +134,10 @@ export function equipment(geo, materials, low) {
   finish("bunchFrame", new T.MeshLambertMaterial({ vertexColors: true }));
   // Wheel axis is local X. Rim stripe and spokes rotate together.
   const segments = low ? 16 : 28;
-  paint(
-    new T.TorusGeometry(wheelRadius - raceTyre, raceTyre, low ? 4 : 6, segments).rotateY(
-      Math.PI / 2,
-    ),
-    rubber,
-  );
-  const tyreIndices = parts[0].index.count;
-  if (!low) {
-    // A deep carbon rim has a visible side wall. Taper toward the spoke bed.
-    for (const sign of [-1, 1]) {
-      tube(
-        [sign * 0.008, 0, 0],
-        [sign * 0.013, 0, 0],
-        0.278,
-        0x333743,
-        0.316,
-        segments,
-      );
-      // The outside of a tapered rim faces away from the hub.
-      const wall = parts.at(-1),
-        indices = wall.index.array;
-      for (let i = 0; i < indices.length; i += 3) {
-        const first = indices[i];
-        indices[i] = indices[i + 1];
-        indices[i + 1] = first;
-      }
-      wall.computeVertexNormals();
-    }
-  }
+  const raceRim = roadRim(segments, raceTyre, low, false);
+  paint(raceRim.mesh, rubber);
   tube([-0.05, 0, 0], [0.05, 0, 0], 0.017, alloy);
   finish("raceWheel");
-  geo.raceWheel.userData.shadowIndices = tyreIndices;
+  raceRim.finish(geo.raceWheel);
   geo.distantBall = new T.SphereGeometry(1, low ? 5 : 6, low ? 3 : 4);
 }

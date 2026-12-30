@@ -1,3 +1,4 @@
+import { garmentNormals } from "./tailoring.js";
 import { riderLimit } from "../visibility.js";
 import * as T from "three";
 
@@ -29,7 +30,7 @@ export function bunchKit(g, materials, low) {
   back.setAttribute("uv", new T.Float32BufferAttribute(uv, 2));
   back.setAttribute("tile", front.attributes.tile.clone());
   back.setIndex(index);
-  back.computeVertexNormals();
+  garmentNormals(back, n + 1, n);
   const cloth = (materials.bunchJersey = new T.MeshLambertMaterial({
     map: materials.jersey.map,
   }));

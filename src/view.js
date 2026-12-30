@@ -77,7 +77,7 @@ import { loadSurvey } from "./render/terrain/survey.js";
 import { detailSelection, riderProjection, riderFeatures, roadModel, backNumber, rearFace } from "./render/riders/rider-detail.js";
 import { bankGround, bankGeometry, rockHeight } from "./render/road/road-bank.js";
 import { createValley, valleyShader } from "./render/terrain/valley.js";
-import { cutting } from "./render/road/cutting.js";
+import { cutting, cliffMaterial } from "./render/road/cutting.js";
 import { balance, brakeHand, grip, gripPitch, topGrip } from "./render/riders/cycling-motion.js";
 import { flagClock, courseWind, flags } from "./render/scenery/flags.js";
 import { spectatorZone } from "./stage/summit.js";
@@ -1443,7 +1443,7 @@ function* segment(n) {
     edgeShift,
     delineatorAt,
   );
-  cutting(batch, start, frame, edgeAt, materials, soft);
+  cutting(batch, start, frame, edgeAt, materials.cutting, soft);
   yield batch;
   yield* roadside(batch, start, frame, edgeAt);
   yield batch;
@@ -2076,6 +2076,7 @@ export async function create(mode = "auto", initial = 0, progress) {
       return result;
     }),
   );
+  materials.cutting = cliffMaterial(materials.stone.map, ridges.uniforms.cragMap);
   const clouds = await baseMaps;
   clouds.wrapS = T.RepeatWrapping;
   const sky = new T.Mesh(

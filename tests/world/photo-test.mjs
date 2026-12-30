@@ -2,7 +2,7 @@ import "../../tools/node-stage.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import * as T from "three";
-import { cutting } from "../../src/render/road/cutting.js";
+import { cutting, cliffMaterial } from "../../src/render/road/cutting.js";
 const { shoulder, at } = await import("../../src/race.js");
 const { stations, photoCache, stationAt, photoStart } =
   await import("../../src/render/terrain/panorama.js");
@@ -84,7 +84,12 @@ assert.equal(closed, loaded + 5);
 for (const soft of [true, false]) {
   let prev = null;
   const row = (soft ? 7 : 13) * 3;
-  const materials = { stone: { map: null } };
+  const fractures = { value: new T.Texture() };
+  const material = cliffMaterial(new T.Texture(), fractures);
+  const shader = { uniforms: {}, fragmentShader: T.ShaderLib.lambert.fragmentShader };
+  material.onBeforeCompile(shader);
+  assert.equal(shader.uniforms.cragMap, fractures);
+  assert(shader.fragmentShader.includes("dFdx(heightField)"));
   for (const start of [480, 640, 800]) {
     const batch = new T.Group();
     cutting(
@@ -92,7 +97,7 @@ for (const soft of [true, false]) {
       start,
       (s) => new T.Matrix4().makeTranslation(0, 0, -s),
       shoulder,
-      materials,
+      material,
       soft,
     );
     const g = batch.children[0].geometry;

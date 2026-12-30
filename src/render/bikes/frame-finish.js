@@ -79,13 +79,20 @@ export function frameFinish(materials, sky, weather) {
       sky,
       weather,
       `
-      vec3 eye=normalize(vViewPosition);
-      vec3 rayBike=transformDirectionByInverseViewMatrix(reflect(-eye,normal),viewMatrix);
-      vec3 cloud=reflectedSky(rayBike,3.5);
-      vec3 environment=mix(vec3(.045,.05,.055),cloud,smoothstep(.05,.24,rayBike.y));
-      float rim=pow(1.-clamp(dot(normal,eye),0.,1.),4.);
-      float gloss=.065+.48*rim;
-      outgoingLight=mix(outgoingLight,environment*1.65,gloss*base);
+      // Skip the panorama on the saddle, bars and drivetrain. The
+      // lacquer reflects dark ground, a narrow horizon and open sky.
+      if(base>.5){
+        vec3 eye=normalize(vViewPosition);
+        vec3 rayBike=transformDirectionByInverseViewMatrix(reflect(-eye,normal),viewMatrix);
+        vec3 environment=vec3(.034,.038,.047);
+        if(rayBike.y>0.)
+          environment=mix(environment,reflectedSky(rayBike,2.8)*1.8,smoothstep(.0,.18,rayBike.y));
+        float edge=1.-clamp(dot(normal,eye),0.,1.);
+        float rim=edge*edge;
+        float gloss=.125+.55*rim*rim+.06*min(stageWeather,1.);
+        float horizon=1.-smoothstep(.0,.12,abs(rayBike.y-.04));
+        outgoingLight=mix(outgoingLight,environment,gloss)+horizon*vec3(.09,.11,.13);
+      }
     `,
     );
   }
