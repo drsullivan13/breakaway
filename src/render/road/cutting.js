@@ -71,6 +71,11 @@ export function cutting(batch, start, frame, edge, material, soft) {
     const h =
       1.1 +
       envelope * (9 + 1.5 * Math.sin(s * 0.142) + 0.6 * Math.cos(s * 0.61));
+    // The lower beds jut out from the wall, with a setback at their
+    // upper lip. Evaluate the bank's long waves once for the whole column.
+    const baseOffset = width + 1.82 + 0.21 * Math.sin(s * 0.07);
+    const shelf = 0.36 + 0.12 * Math.sin(s * 0.16);
+    const overhang = envelope * (0.38 + 0.24 * Math.sin(s * 0.41));
     for (let j = 0; j <= steps; j++) {
       const u = j / steps,
         y = -0.76 + h * u;
@@ -81,11 +86,10 @@ export function cutting(batch, start, frame, edge, material, soft) {
         0.13 * Math.cos(s * 6.72 + y * 3) +
         0.24 * Math.tanh(3 * Math.sin(2.31 * y + s * 0.65));
       const x =
-        width +
-        1.82 +
+        baseOffset +
         u * u * 3.6 +
         fault * (0.54 + u * 0.34) +
-        0.21 * Math.sin(s * 0.07);
+        overhang * T.MathUtils.smoothstep(u, shelf, shelf + 0.12);
       p.set(x, y, 0).applyMatrix4(transform);
       const k = pos.length / 3;
       pos.push(p.x, p.y, p.z);

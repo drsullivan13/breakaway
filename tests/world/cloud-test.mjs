@@ -1,4 +1,4 @@
-import { cloudField } from "../../src/render/terrain/alpine.js";
+import { cloudCover, cloudField } from "../../src/render/terrain/alpine.js";
 import { RepeatWrapping, LinearFilter } from "three";
 import assert from "node:assert/strict";
 
@@ -27,3 +27,19 @@ for (const stride of [1, width]) {
   assert(edge * (width - 1) < 1.6 * inside);
 }
 console.log({ clear, shadow, bytes: data.byteLength });
+
+// Reconstruct the map's texel centres, including negative repetitions,
+// at two camera heights and times. A half-texel drift breaks the join
+// between the local sunlight and the mountain shadow.
+for (const [h, t] of [[620, 0], [1820, 91]]) {
+  for (let j = -2; j < height; j += 7)
+    for (let i = -3; i < width; i += 5) {
+      const u = ((i + 0.5) * 3760) / width;
+      const v = ((j + 0.5) * 3760) / height;
+      const x = 0.8 * u + 0.6 * v + 255.5 * 28.06 + ((3450 - h) * 20) / 15 + 5 * t;
+      const z = 1023.5 * 28.06 - (0.8 * v - 0.6 * u) - ((3450 - h) * 14) / 15 - 1.5 * t;
+      const raw = data[((j + height) % height) * width + ((i + width) % width)] / 255;
+      const a = Math.max(0, Math.min(1, (raw - 0.43) / 0.23));
+      assert(Math.abs(cloudCover(field, x, h, z, t) - a * a * (3 - 2 * a)) < 1e-10);
+    }
+}

@@ -1,6 +1,7 @@
 import { loadPavement } from "./road/road-surface.js";
 import { knitLayer, insignia } from "./riders/racewear.js";
 import { crown, crownMaterial } from "./scenery/treeline.js";
+import { villageWall } from "./scenery/wall.js";
 import { slates, pavingMaterial } from "./scenery/village.js";
 import { treeEdges } from "./scenery/woodland.js";
 import { fabricNormals, jerseyShell, sleeveSheet } from "./riders/tailoring.js";
@@ -289,11 +290,7 @@ export async function assets(renderer, g, road, low) {
   materials.supporters.map = supporters;
   materials.railfans = railfans && materials.fans.clone();
   if (railfans) materials.railfans.map = railfans;
-  materials.wall = new T.MeshLambertMaterial({
-    map: wall,
-    side: T.DoubleSide,
-    vertexColors: true,
-  });
+  materials.wall = villageWall(wall, asphalt, low);
   materials.slate = slates();
   materials.paving = pavingMaterial(asphalt);
 }

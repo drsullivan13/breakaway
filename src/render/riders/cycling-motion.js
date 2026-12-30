@@ -470,15 +470,23 @@ export function balance(
   const available = (1 - reach) * (1 - Math.abs(glance));
   const corner = bend * available * (1 - stand);
   const turnYaw = direct ? steeringLook(r) * available * (1 - free) : 0;
-  const roll = -rock * 1.27 - corner * (0.22 + (r.id % 5) * 0.018);
-  const headRoll = -rock * 0.8 - corner * (0.64 + (r.id % 7) * 0.024);
+  // The loaded arm draws the shoulder down after the hip has started
+  // the stroke. Ease out of the pull at the dead centres and leave room
+  // for braking, bottle reaches and a look over the shoulder.
+  const pull = stroke * effort * available * (0.45 * weight * (1 - free) + 0.55 * sprint);
+  const recoil = (1 - stroke * stroke) * baseWave;
+  const follow = (0.013 * load + 0.023 * weight) * available * (1 - free) * (1 - brace);
+  const roll = -rock * 1.27 - corner * (0.22 + (r.id % 5) * 0.018)
+    + follow * (stroke - 0.65 * recoil);
+  // The eyes counter the frame roll while the torso moves underneath.
+  const headRoll = -rock * (0.8 + 0.14 * weight) - corner * (0.64 + (r.id % 7) * 0.024);
   const kneeOpen = corner * (1 - pedal) * (0.48 + (r.id % 6) * 0.04);
   const twist =
     0.21 * glance +
     0.1 * turnYaw * (1 - stand) +
     drive *
       (0.017 + (0.055 * stand + 0.021 * sprint) * leverage) *
-      Math.sin(t + 0.38);
+      Math.sin(t + 0.38) + 0.024 * pull - 0.46 * follow * recoil;
   const y = 1.063 + lift,
     z = 0.166 - shift;
   const torso = reachScale * 1.06;
@@ -503,7 +511,7 @@ export function balance(
     brakeBrace: r.brakeLoad ? r.brakeLoad * (1 - drive) * (1 - stand) * (1 - free) : 0,
     // Positive stroke loads the left pedal. Pull on that drop and
     // relax the other arm, easing off when either hand leaves the bars.
-    barPull: stroke * effort * available * (0.45 * weight * (1 - free) + 0.55 * sprint),
+    barPull: pull,
     footLoad: corner * (1 - pedal) * (1 - free),
     // Crank torque relative to 55 Nm. Limit the low-cadence estimate
     // around push-off and suppress it entirely while freewheeling.

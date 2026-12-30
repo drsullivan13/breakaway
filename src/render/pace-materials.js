@@ -8,7 +8,7 @@ import { fogDensity, mistRGB, stormDensity } from "./terrain/fog.js";
 
 // Forward lighting for the low-power path. The road and roadside ribbon
 // have a low frequency lighting gradient, so interpolate it across cells.
-export function ribbon(map, road, stone = null, shade = null) {
+export function ribbon(map, road, stone = null, shade = null, cloudShade = { value: 0 }) {
   return new T.ShaderMaterial({
     side: T.DoubleSide,
     vertexColors: !road,
@@ -18,6 +18,7 @@ export function ribbon(map, road, stone = null, shade = null) {
       ...(map.isCompressedTexture ? { INVERT_T: 1 } : {}),
     },
     uniforms: {
+      cloudShade,
       pavementField,
       chalkMap: chalk,
       forestShade: { value: shade },
@@ -34,7 +35,7 @@ export function ribbon(map, road, stone = null, shade = null) {
     #ifdef GRASS
       varying vec3 bank;
     #endif
-    uniform float weather;
+    uniform float weather, cloudShade;
     void main(){
       vec4 eye=modelViewMatrix*vec4(position,1.);
       gl_Position=projectionMatrix*eye;
@@ -58,6 +59,7 @@ export function ribbon(map, road, stone = null, shade = null) {
           tint=diffuse;
         #endif
       #endif
+      tint*=mix(vec3(1.),vec3(.54,.65,.79),cloudShade);
       float d=weather<.5?${fogDensity[0]}:${stormDensity};
       haze=1.-exp(-d*d*dot(eye.xyz,eye.xyz));
     }`,

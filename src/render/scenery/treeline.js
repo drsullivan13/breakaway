@@ -80,7 +80,10 @@ export function crown(kind, low) {
       [b, 1, top, 1.14],
     ]) {
       vertex(
-        v.clone().addScaledVector(axis, sgn),
+        // A narrow attachment at the branch root opens a real gap
+        // between neighbouring sprays. Arch the leaf tips downwards.
+        v.clone().addScaledVector(axis, sgn * (v === a ? 0.58 : 1))
+          .addScaledVector(normal, v === b ? -width * (sgn + 1) * 0.12 : 0),
         flip === (sgn === 1) ? left : right,
         t,
         light * l,
@@ -128,7 +131,7 @@ export function crown(kind, low) {
         start.clone().lerp(end, 0.67),
         fir ? 0.006 : 0.011,
         0.002,
-        low ? 3 : 4,
+        3, // Small interior stems are seen through two layers of leaves.
       );
     const lean = (rand() - 0.5) * 1.45;
     fan(start, end, width, angle, lean, tile, light);
@@ -218,8 +221,11 @@ export function crownMaterial(map, low) {
             vec2 root = instanceMatrix[3].xz;
             float phase = dot(root,vec2(.17,.073));
             float gust = sin(treeTime*1.82+phase);
-            float ripple = sin(treeTime*4.24+phase+position.y*12.);
-            float bend = tip*(.6+position.y)*(.005*gust+.002*ripple+.006*crosswind);
+            // Branch keys keep each pair of leaf sprays together. Gusts
+            // propagate through the stand while individual limbs lag.
+            float ripple = sin(treeTime*4.24+phase+growth.w*17.);
+            float bend = tip*(.6+position.y)*(.004*gust+.003*ripple+.006*crosswind);
+            vColor.rgb*=1.+tip*.075*ripple*gust;
             // Project world wind onto the equally scaled horizontal tree axes.
             transformed.xz += bend*normalize(vec2(instanceMatrix[0].x,instanceMatrix[2].x));
           }

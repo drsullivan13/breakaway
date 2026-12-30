@@ -86,7 +86,7 @@ import {
   coarse,
   contour,
   reliefShader,
-  cloudField,
+  cloudField, cloudCover,
   cragMap,
   woodMap,
   pastureMap,
@@ -1533,6 +1533,11 @@ function* segment(n) {
       const marking = side ? 0 : markingAt(markings, metres, kerbs?.[(s - start) / 2]);
       const spread = side && 0.47 + 0.53 * clamp((s - 770) / 120, 0, 1);
       const dip = side && 0.065 * Math.cos(s / 41);
+      // Sculpt the existing outer verge rows into a shallow drainage
+      // channel and a broken lip. Keep the asphalt and paved kerbs fixed.
+      const ditch = side && !kerbs?.[(s - start) / 2] && !urban(s)
+        ? 0.11 + 0.045 * Math.sin(s * 0.19 + side) + 0.035 * Math.cos(s * 0.61)
+        : 0;
       const ring = side && roundabout(s);
       const vergeShift = side && edgeShift.get(side * s);
       for (let j = 0; j < strip.length; j++) {
@@ -1563,6 +1568,9 @@ function* segment(n) {
           // Drop the grass into the slope, then close any steeper cut in stone.
           const delta = clamp(ground - 0.28 - tmp.y, -1.25, 0.18);
           tmp.y += delta * f * f;
+          if (ditch && !ring && j < 5) {
+            tmp.y += ditch * (j === 3 ? -1 : 0.64);
+          }
           if (j === strip.length - 1)
             bank.add(tmp, s === begin, ground, base.matrix.elements);
         }
@@ -1580,7 +1588,8 @@ function* segment(n) {
           paintCoordinates(writing, s, x);
         } else {
           uv.push(tmp.x / 9, tmp.z / 9);
-          const occlusion = shadeWindow.verge(s, x);
+          const shade = shadeWindow.verge(s, x);
+          const occlusion = j === 3 && !ring ? Math.min(1, shade + 2.9 * ditch) : shade;
           shoulderColors.push(
             1 - 0.52 * occlusion,
             1 - 0.46 * occlusion,
@@ -1750,10 +1759,20 @@ function* segment(n) {
           shape(species, 0x98adad, offset, rise - 7, 0, width, 14, 1, 0, turn + Math.PI / 2);
         }
         const top = 1.7 + 0.6 * Math.sin(s * 0.23) + 0.5 * Math.cos(s);
-        shape(
-          s % 12 ? "leaf3" : "leaf2", 0xb6c8c4, -edge - depth, top - 5, -1,
-          8.8 + Math.sin(s), 10, 1, 0, 1.02 + 0.32 * Math.cos(s),
-        );
+        // Interleave full crowns with the darker backdrop, keeping
+        // trunk bases below the rail and reusing the near tree batch.
+        if (geo.crown3 && s % 40 === 0) {
+          const height = 7 + 2 * brush;
+          shape(
+            "crown3", 0xabbda4, -edge - depth, top + 2.5 - height, -1,
+            height * 0.73, height, height * 0.73, 0, s * 0.67,
+          );
+        } else {
+          shape(
+            s % 12 ? "leaf3" : "leaf2", 0xb6c8c4, -edge - depth, top - 5, -1,
+            8.8 + Math.sin(s), 10, 1, 0, 1.02 + 0.32 * Math.cos(s),
+          );
+        }
         shape(
           "leaf3", 0xb8c5ae, -edge - 3.2, -1.26 + brush * 0.62, 0,
           span * 1.22, 4.87, 1, 0, 1.15 + 0.28 * Math.sin(s),
@@ -1768,6 +1787,24 @@ function* segment(n) {
             "leaf2", 0xb1bc9e, -edge - 2.3, -1.17, -1.95,
             span * 0.83, 4.45 + brush, 1, 0, 0.99 + 0.24 * Math.sin(s),
           );
+        }
+      }
+      // Continue the tree line below the avenue until the valley opens.
+      // Plant on the actual bank so the crowns retain parallax in rear view.
+      if (side === -1 && s >= 816 && s < 900 && s % 8 === 0) {
+        const offset = -15.7 - 2.4 * Math.sin(s * 0.41);
+        const point = tmp.set(offset, 0, 0).applyMatrix4(base.matrix);
+        const root = groundAtBank(point.x, point.z);
+        if (root != null && clearSlope(point.x, point.z, 5)) {
+          const bottom = root - point.y - 0.7;
+          const height = 10.8 + 2.3 * Math.sin(s * 0.13);
+          const width = height * 0.76;
+          if (geo.crown3 && s % (soft ? 48 : 24) === 0) {
+            shape("crown3", 0xb2c8b4, offset, bottom, 0, width, height, width, 0, s);
+          } else {
+            shape("leaf3", 0xacbcb5, offset, bottom + height / 2, 0,
+              width, height, 1, 0, 0.89 + 0.37 * Math.sin(s));
+          }
         }
       }
       const tree = treeAt(s, side, surface);
@@ -2032,7 +2069,8 @@ export async function create(mode = "auto", initial = 0, progress) {
   const viewVolume = new T.Frustum();
   landscape.renderOrder = 0;
   scene.add(landscape);
-  scene.add(new T.HemisphereLight(0xc5deff, 0xffd5b0, 1.58), bikes);
+  const daylight = new T.HemisphereLight(0xc5deff, 0xffd5b0, 1.58);
+  scene.add(daylight, bikes);
   const sun = new T.DirectionalLight(0xffe8c9, 3.74);
   sun.position.set(...sunVector);
   scene.add(sun);
@@ -2077,6 +2115,7 @@ export async function create(mode = "auto", initial = 0, progress) {
     }),
   );
   materials.cutting = cliffMaterial(materials.stone.map, ridges.uniforms.cragMap);
+  const cloudShade = { value: 0 };
   const clouds = await baseMaps;
   clouds.wrapS = T.RepeatWrapping;
   const sky = new T.Mesh(
@@ -2098,8 +2137,8 @@ export async function create(mode = "auto", initial = 0, progress) {
     ])
       m.map.anisotropy = 1;
     asphalt.map.anisotropy = software ? 1 : 2;
-    dryRoad = ribbon(asphalt.map, true, false, shadeWindow.map);
-    dryGrass = ribbon(grass.map, false, rock.map);
+    dryRoad = ribbon(asphalt.map, true, false, shadeWindow.map, cloudShade);
+    dryGrass = ribbon(grass.map, false, rock.map, null, cloudShade);
   }
   armKit(geo, materials, soft);
   sleeves(geo, soft);
@@ -2563,6 +2602,12 @@ export async function create(mode = "auto", initial = 0, progress) {
       asphalt.specular.set(weather ? 0x989da0 : 0x34302e);
       asphalt.shininess = weather ? 52 : 11;
     }
+    const cover = weather ? 0 : cloudCover(
+      ridges.uniforms.cloudMap.value, roadX, poses[playerSlot + 1], roadZ, flagClock.value,
+    );
+    cloudShade.value = cover;
+    if (!weather) sun.intensity = 3.74 * (1 - 0.59 * cover);
+    daylight.intensity = 1.58 + 0.24 * cover;
     bikes.spray.finish();
     // The blended panoramas need the landscape as their underlay.
     landscape.renderOrder = !rear && !weather && s < 900 ? -7 : 0;

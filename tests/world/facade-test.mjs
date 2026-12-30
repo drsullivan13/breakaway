@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { facade } from "../../src/render/scenery/facade.js";
+import { facade, paneMask } from "../../src/render/scenery/facade.js";
 
 const near = (a, b) => assert(Math.abs(a - b) < 1e-8, a + " vs " + b);
 const point = (x, y, z = 0) => [x, y, z];
@@ -64,3 +64,17 @@ for (let id = 0; id < 9; id++) {
 }
 assert(openings > 100);
 console.log({ faces, openings });
+
+for (const size of [64, 128]) {
+  const pixels = paneMask(size);
+  assert.equal(pixels.length, 9 * size * size);
+  function mask(tile, x, y) {
+    const u = (tile % 3) * size + Math.floor(x * size / 418);
+    const v = (3 - Math.floor(tile / 3)) * size - 1 - Math.floor(y * size / 418);
+    return pixels[v * size * 3 + u];
+  }
+  assert.equal(mask(0, 70, 95), 255);
+  assert.equal(mask(1, 237, 81), 0); // projecting shutter
+  assert.equal(mask(3, 159, 265), 0); // ground-floor arch
+  assert.equal(mask(0, 12, 16), 0);
+}

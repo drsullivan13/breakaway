@@ -101,3 +101,32 @@ export function facade(panel, point, l, r, y, Y, texture, shade) {
   }
   flat(u * 418, U * 418, start, V);
 }
+
+// Rasterise only the measured glass openings. Keep shutters, shop
+// awnings and exterior doors matte. Atlas coordinates increase upwards.
+export function paneMask(size) {
+  const width = 3 * size;
+  const pixels = new Uint8Array(width * width);
+  for (const [id, openings] of rows.entries()) {
+    const x = (id % 3) * size;
+    const y = (3 - Math.floor(id / 3)) * size;
+    const scale = size / 418;
+    for (const row of openings) {
+      if (row[1] - row[0] > 160) continue;
+      const top = y - Math.round((row[0] + 6) * scale);
+      const bottom = y - Math.round((row[1] - 6) * scale);
+      for (let j = 2; j < row.length; j += 2) {
+        if (row[j] < 0) continue;
+        const left = x + Math.round((row[j] + 4) * scale);
+        const right = x + Math.round((row[j + 1] - 4) * scale);
+        const mullion = (left + right) >> 1;
+        for (let v = bottom; v < top; v++) {
+          const offset = v * width;
+          pixels.fill(255, offset + left, offset + right);
+          pixels[offset + mullion] = 0;
+        }
+      }
+    }
+  }
+  return pixels;
+}

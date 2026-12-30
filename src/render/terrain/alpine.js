@@ -267,3 +267,21 @@ export function cloudField() {
   map.needsUpdate = true;
   return map;
 }
+
+// Match mountainAir's cloud projection and repeat-filtering. The road,
+// pack and buildings occupy one patch of daylight around the camera.
+export function cloudCover(map, x, height, z, time) {
+  const { data, width: size } = map.image;
+  const altitude = (3450 - height) / 15;
+  const east = x - 255.5 * 28.06 - altitude * 20 - 5 * time;
+  const north = 1023.5 * 28.06 - z - altitude * 14 - 1.5 * time;
+  const u = ((0.8 * east - 0.6 * north) * size) / 3760 - 0.5;
+  const v = ((0.6 * east + 0.8 * north) * size) / 3760 - 0.5;
+  const i = Math.floor(u), j = Math.floor(v);
+  const mask = size - 1;
+  const left = i & mask, right = (i + 1) & mask;
+  const bottom = (j & mask) * size, top = ((j + 1) & mask) * size;
+  const a = T.MathUtils.lerp(data[bottom + left], data[bottom + right], u - i);
+  const b = T.MathUtils.lerp(data[top + left], data[top + right], u - i);
+  return T.MathUtils.smoothstep(T.MathUtils.lerp(a,b,v-j) / 255, 0.43, 0.66);
+}

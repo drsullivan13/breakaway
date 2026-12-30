@@ -331,12 +331,16 @@ export function buildBike(g, m, low) {
   const rim = roadRim(round, carbonTyre, low, true);
   paint(rim.mesh, ink);
   turn(0, 0.015, 0.085, metal, radial);
+  // Valve stem and threaded collar rotate with the deep-section rim.
+  // Both sit between the spokes and share the wheel's shadow exclusion.
+  rod(pt(0.252), pt(0.285), 0.0032, dark, 0.0032, 4);
+  rod(pt(0.276), pt(0.285), 0.0058, metal, 0.0058, 4);
   // Both sides of a 160 mm rotor. Merge the carrier into the existing
   // wheel draw, leaving the six ventilation openings genuinely open.
   for (const side of [-1, 1]) {
     const x = -0.034 + side * 0.0009;
-    const face = (inner, outer, n, a = 0, span = tau) =>
-      new T.RingGeometry(inner, outer, n, 1, a, span)
+    const face = (inner, outer, n) =>
+      new T.RingGeometry(inner, outer, n)
         .rotateY(-pi / 2)
         .translate(x, 0, 0);
     function disc(part, c) {
@@ -344,15 +348,23 @@ export function buildBike(g, m, low) {
         const idx = part.index.array;
         for (let i = 0; i < idx.length; i += 3)
           [idx[i], idx[i + 1]] = [idx[i + 1], idx[i]];
-        part.computeVertexNormals();
       }
+      part.computeVertexNormals();
       paint(part, c);
     }
     disc(face(0.063, 0.08, low ? 18 : 36), 0xadb2b5);
-    disc(face(0.013, 0.027, low ? 12 : 24), carbon);
+    disc(face(0.013, 0.027, low ? 8 : 18), carbon);
+    // Sweep each spider arm in the direction of rotation. Two triangles
+    // per arm leave the ventilation gaps open from both sides.
     for (let i = 0; i < 6; i++) {
       const a = (tau * i) / 6;
-      disc(face(0.026, 0.064, 3, a, 0.17), 0x595e64);
+      const arm = new T.BufferGeometry();
+      const pos = [];
+      for (const [r, angle] of [[0.024,a], [0.065,a+0.29], [0.065,a+0.46], [0.024,a+0.32]])
+        pos.push(x, r * Math.sin(angle), r * Math.cos(angle));
+      arm.setAttribute("position", new T.Float32BufferAttribute(pos, 3));
+      arm.setIndex([0,1,2,0,2,3]);
+      disc(arm, 0x474e58);
     }
   }
   for (let j = 0; j < 3; j++)

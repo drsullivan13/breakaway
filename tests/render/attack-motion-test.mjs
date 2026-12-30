@@ -61,3 +61,19 @@ for (const hz of [30, 60, 120, 144]) {
   assert(degrees < 10 * dt && millimetres < 140 * dt);
   console.log({ hz, degrees, millimetres });
 }
+
+// Opposite downstrokes mirror the shoulder pull. The helmet is more
+// stable than the leaning frame, even near maximum sprint power.
+for (let i = 0; i < 120; i++) {
+  const atPhase = (phase) => balance(
+    { ...rider, phase, watts: 780, rpm: 86, barLoad: 1, strokeLoad: 1 },
+    1, 0, 1, 0,
+  );
+  const a = atPhase(i * Math.PI / 60);
+  const b = atPhase(i * Math.PI / 60 + Math.PI);
+  for (const key of ["roll", "twist", "barPull", "headRoll"])
+    assert(Math.abs(a[key] + b[key]) < 1e-10);
+  assert(Math.abs(a.headRoll + a.rock) <= Math.abs(a.rock) * 0.07);
+  if (Math.abs(a.barPull) > 0.8)
+    assert((a.roll + 1.27 * a.rock) * a.barPull > 0);
+}
