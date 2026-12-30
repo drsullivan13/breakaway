@@ -30,7 +30,7 @@ try {
         draw(r, 1);
         r.tick(0.1);
         draw(r, 0.1);
-        // A panorama must never occlude the player. Sample the jersey around screen centre.
+        // Scenery must never occlude the player. Sample the jersey around screen centre.
         if (s === 20) {
           const canvas = document.querySelector("canvas"),
             gl = canvas.getContext("webgl2");

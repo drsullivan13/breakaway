@@ -24,14 +24,12 @@ try {
   });
   await check(true);
   await page.screenshot({ path: "../scratch/look-touch.jpg", quality: 96 });
-  assert(await page.isHidden("#attribution"));
   await cdp.send("Input.dispatchTouchEvent", {
     type: "touchCancel",
     touchPoints: [],
   });
   await check(false);
-  await page.waitForSelector("#attribution");
-  console.log("Touch hold, cancellation and panorama restoration passed");
+  console.log("Touch hold, cancellation and forward camera control passed");
   await page.setViewportSize({ width: 320, height: 700 });
   await page.keyboard.down("l");
   await check(true);

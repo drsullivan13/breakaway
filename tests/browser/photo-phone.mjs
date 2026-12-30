@@ -41,18 +41,15 @@ try {
       await p.selectOption("#weather", String(mode));
       await p.tap("#resume");
     }
-    await p.waitForFunction(
-      (mode) => document.getElementById("attribution").hidden === !!mode,
-      mode,
-    );
+    assert.equal(await p.inputValue("#weather"), String(mode));
+    await p.waitForSelector("#speed");
     await p.screenshot({
       path: "../scratch/d618-" + name + ".jpg",
       quality: 95,
     });
     console.log(name, requested);
   }
-  assert.deepEqual(requested, ["775.webp"]);
-  assert(!requested.includes("0.webp"));
+  assert.deepEqual(requested, []);
   assert.deepEqual(errors, []);
 } finally {
   await b.close();

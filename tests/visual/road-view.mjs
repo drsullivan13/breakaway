@@ -36,16 +36,7 @@ try {
         continue;
       const w = 0;
       await page.evaluate(([s, w]) => window.shot(s, w), [s, w]);
-      if (s < 900 && !process.argv[2]) {
-        await page.waitForFunction(
-          ([s, w]) => {
-            window.shot(s, w);
-            return !document.querySelector("#attribution").hidden;
-          },
-          [s, w],
-          { polling: 350 },
-        );
-      } else await page.waitForTimeout(600);
+      await page.waitForTimeout(600);
       await page.evaluate(([s, w]) => window.shot(s, w), [s, w]);
       await page.screenshot({
         path:

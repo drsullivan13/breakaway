@@ -35,7 +35,7 @@ Run `npm ci` and `npm run build` at the repository root before running individua
 | `node tests/world/terrain-grid-test.mjs` | Check all 105 mountain tiles against route samples, survey data and grid indices in both modes. Count coordinate lookups and shared buffer bytes. |
 | `node tests/world/terrain-range-test.mjs` | Check terrain clipping against independent triangle bounds |
 | `node tests/world/terrain-tiles-test.mjs` | Verify texture eviction and late bitmap cleanup after checkpoint jumps |
-| `node tests/world/photo-test.mjs` | Check panorama streaming, credit visibility and cliff seams |
+| `node tests/world/photo-test.mjs` | Check panorama exclusion and cliff seams |
 | `node tests/world/road-clearance-test.mjs` | Check tree and meadow clearance against exhaustive route scans on both sides of the entire stage |
 | `node tests/world/road-profiles-test.mjs` | Verify wind and curvature against the survey at all 13,001 stations, check each riding line’s braking limits and count heading and grade lookups |
 | `node tests/world/road-pose-test.mjs` | Compare 3,168 rider transforms with independent placements across the grid, corners and finish and check reuse of two-metre section samples |
@@ -67,7 +67,7 @@ Run `node tests/render/visibility-test.mjs` to compare the closest 64 riders wit
 
 Run `node tests/world/hillside-test.mjs` to verify deterministic rock placement, road and building clearances, terrain seams and the 160-rock budget per high-detail section across the stage.
 
-Run `node tests/render/section-visibility-test.mjs` to check draw and shadow thresholds, including rear views and the opening panorama. It rejects repeat scans of a loaded section and redundant writes to unchanged static instances. Each section indexes its meshes once in O(m) time and at most O(m) additional references for m children. Static range checks take O(1) per section on steady frames and O(k) to update a group of k meshes when a threshold changes. Crowd, vegetation and rock culling still run each frame. Use `node tests/browser/stream-test.mjs` with the server running to exercise section changes, weather and portrait resizing in WebGL.
+Run `node tests/render/section-visibility-test.mjs` to check draw and shadow thresholds, including rear views in the opening village. It rejects repeat scans of a loaded section and redundant writes to unchanged static instances. Each section indexes its meshes once in O(m) time and at most O(m) additional references for m children. Static range checks take O(1) per section on steady frames and O(k) to update a group of k meshes when a threshold changes. Crowd, vegetation and rock culling still run each frame. Use `node tests/browser/stream-test.mjs` with the server running to exercise section changes, weather and portrait resizing in WebGL.
 
 Once physics has established road order, the wheel and chase searches use a binary search on the previous stations followed by a scan of nearby riders. Each query takes O(log n + k) time and O(1) extra space, where k includes riders who could have entered the search area during the last step. A tightly packed field can still require a linear scan. Before the first step, a saved ride can be unordered and the searches check everyone.
 

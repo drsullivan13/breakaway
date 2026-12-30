@@ -601,7 +601,7 @@ async function begin(snapshot) {
     if (snapshot) nextRace.direct = true;
     draw = await engine.create(
       graphics.value,
-      nextRace.weather ? 901 : nextRace.p.s,
+      nextRace.p.s,
       progress,
     );
     await waitForVisibility();

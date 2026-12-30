@@ -10,7 +10,6 @@ let full = 0,
 for (const [dir, dims] of [
   ["valley", "768x768"],
   ["ridges", "1024x1280"],
-  ["d618", "1280x736"],
 ]) {
   const files = readdirSync("dist/" + dir)
     .filter((p) => /\.(jpg|webp)$/.test(p))
@@ -32,7 +31,7 @@ for (const [dir, dims] of [
     compact += statSync("dist/compact/" + f).size;
   }
 }
-assert.equal(count, 113);
+assert.equal(count, 96);
 assert(compact < full * 0.56);
 console.log({ count, full, compact });
 for (const mode of ["high", "low", "missing", "cancel"]) {
@@ -47,16 +46,16 @@ for (const mode of ["high", "low", "missing", "cancel"]) {
   };
   globalThis.createImageBitmap = async (blob, opts) => opts;
   const pending = surveyPhoto(
-    "d618/0.webp",
+    "valley/71-20.jpg",
     mode !== "high",
     controller.signal,
-    1280,
-    736,
+    768,
+    768,
   );
   if (mode === "cancel") await assert.rejects(pending);
   else {
     const options = await pending;
-    assert.equal(options.resizeWidth, mode === "missing" ? 1280 : undefined);
+    assert.equal(options.resizeWidth, mode === "missing" ? 768 : undefined);
   }
   assert.equal(seen.length, mode === "missing" ? 2 : 1);
   assert.equal(seen[0].startsWith("compact/"), mode !== "high");

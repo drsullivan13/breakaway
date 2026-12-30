@@ -32,14 +32,14 @@ export function sectionVisibility(batch, start, materials, soft) {
     )
       buildings.meshes.push(mesh);
   }
-  return (s, rear, backdrop, camera, light) => {
+  return (s, rear, camera, light) => {
     const ahead = start - s;
     const show = ahead < (soft ? 95 : 210) && -ahead < (rear ? 320 : 170);
     const cast = ahead < 29;
     instances.update(show, cast);
     paving.update(ahead < (soft ? 88 : 155) && -ahead < (rear ? 320 : 176));
     buildings.update(
-      ahead < (soft ? 175 : 320) && !(backdrop && start < 960 && s < 960),
+      ahead < (soft ? 175 : 320),
       ahead < 52 && -ahead < 212,
     );
     batch.updatePlants?.(s, rear);

@@ -127,7 +127,6 @@ import {
   spray,
   surfaces,
 } from "./render/effects.js";
-import { photoStart } from "./render/terrain/panorama.js";
 import {
   atlas,
   sleeves,
@@ -1759,12 +1758,14 @@ function* segment(n) {
         base.position.set(x, y, z);
         base.rotation.set(0, 0, 0);
         base.updateMatrix();
-        if (geo["crown" + kind]) {
-          color.setRGB(
-            light * (0.78 + 0.24 * warmth),
-            light,
-            light * (0.95 - 0.23 * warmth),
-          );
+        color.setRGB(
+          light * (0.78 + 0.24 * warmth),
+          light,
+          light * (0.95 - 0.23 * warmth),
+        );
+        // Setback trees behind the spectators use two folded canopy
+        // shells. Keep the full branch meshes for the roadside trees.
+        if (s >= 460 && geo["crown" + kind]) {
           shape(
             "crown" + kind,
             color.getHex(),
@@ -1779,11 +1780,6 @@ function* segment(n) {
           );
         } else
           for (const angle of [turn, turn + Math.PI / 2]) {
-            color.setRGB(
-              light * (0.78 + 0.24 * warmth),
-              light,
-              light * (0.95 - 0.23 * warmth),
-            );
             shape(
               "leaf" + kind,
               color.getHex(),
@@ -1966,7 +1962,7 @@ function* segment(n) {
   batch.updateVisibility = sectionVisibility(batch, start, materials, soft);
   return batch;
 }
-export async function create(mode = "auto", initial = 0, progress) {
+export async function create(mode = "auto", _initial = 0, progress) {
   makeChalk();
   const canvas = document.createElement("canvas");
   const probe = document.createElement("canvas").getContext("webgl2");
@@ -2008,7 +2004,6 @@ export async function create(mode = "auto", initial = 0, progress) {
     rock.map = stone;
     return clouds;
   });
-  const photos = photoStart(scene, soft, initial);
   const landscape = new T.Group();
   const viewVolume = new T.Frustum();
   landscape.renderOrder = 0;
@@ -2046,12 +2041,11 @@ export async function create(mode = "auto", initial = 0, progress) {
     granite(geo, materials, soft),
     mountains(landscape, baseMaps, viewVolume),
     assets(renderer, geo, asphalt, soft),
-    photos.ready,
     shadeData,
   ];
   let ready = 0;
   progress?.(ready, stages.length);
-  const [ground, , ridges, , , canopy] = await Promise.all(
+  const [ground, , ridges, , canopy] = await Promise.all(
     stages.map(async (task) => {
       const result = await task;
       progress?.(++ready, stages.length);
@@ -2181,7 +2175,7 @@ export async function create(mode = "auto", initial = 0, progress) {
   if (stones) scene.add(stones);
   // Streamed terrain and road sections already use world coordinates.
   // Bikes move through instance buffers. Only the light and target, limb
-  // origins, sky and opening panorama need per-frame object transforms.
+  // origins and sky need per-frame object transforms.
   scene.updateMatrixWorld(true);
   scene.matrixWorldAutoUpdate = false;
   let currentSection = -1;
@@ -2257,7 +2251,7 @@ export async function create(mode = "auto", initial = 0, progress) {
     const { x: roadX, z: roadZ } = pavementCentre(s, centre);
     const slope = roadSlope(s);
     ground(roadX, roadZ);
-    // The regional survey and street panorama already cover the grid.
+    // The regional survey already covers the grid.
     // Start detailed imagery during the countdown, after the first frame.
     if (!(race.countdown > 2.4 && s < 20 && !race.weather && !rear)) {
       ridges.update(roadX, dt);
@@ -2419,9 +2413,8 @@ export async function create(mode = "auto", initial = 0, progress) {
       lightVolume = sun.shadow.getFrustum();
     }
     const weather = race.weather || 0;
-    const backdrop = photos(weather ? 901 : s, cam, rear || !!trackSide);
     for (const g of chunks.values()) {
-      g.updateVisibility(s, rear, backdrop, viewVolume, lightVolume);
+      g.updateVisibility(s, rear, viewVolume, lightVolume);
       if (soft && (sectionChanged || weather !== previousWeather)) {
         g.road.material = weather ? asphalt : dryRoad;
         if (g.apron) g.apron.material = g.road.material;
@@ -2553,8 +2546,6 @@ export async function create(mode = "auto", initial = 0, progress) {
     if (!weather) sun.intensity = 3.74 * (1 - 0.59 * cover);
     daylight.intensity = 1.58 + 0.24 * cover;
     bikes.spray.finish();
-    // The blended panoramas need the landscape as their underlay.
-    landscape.renderOrder = !rear && !weather && s < 900 ? -7 : 0;
     sky.position.copy(cam.position);
     sky.updateMatrixWorld();
     legs.mesh.updateMatrixWorld();

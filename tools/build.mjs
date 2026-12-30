@@ -5,7 +5,11 @@ import { resolve } from "node:path";
 // Match the existing asset URLs. Offline inputs stay out of the deployment.
 rmSync("dist", { recursive: true, force: true });
 for (const dir of ["public", "assets/stage", "assets/textures"])
-  cpSync(dir, "dist", { recursive: true });
+  cpSync(dir, "dist", {
+    recursive: true,
+    // Keep the licensed reference photographs offline, alongside their bake.
+    filter: (path) => !path.endsWith(".webp") || !path.includes("/d618/"),
+  });
 for (const pack of ["route-pack", "survey", "relief-mips", "pavement"])
   await import("./" + pack + ".mjs");
 

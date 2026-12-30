@@ -58,45 +58,37 @@ for (const soft of [false, true]) {
       for (const ahead of [
         -320, -212, -176, -170, -160, 0, 29, 52, 88, 95, 155, 175, 210, 320,
       ])
-        for (const offset of [-0.01, 0, 0.01])
-          for (const backdrop of [false, true, false]) {
-            const s = start - ahead + offset;
-            const distance = start - s;
-            const show =
-              distance < (soft ? 95 : 210) && -distance < (rear ? 320 : 170);
-            rock.light = undefined;
-            const prior = writes;
-            const changed =
-              instance.visible !== show ||
-              instance.castShadow !== distance < 29;
-            update(s, rear, backdrop, camera, light);
-            frames++;
-            if (!changed) assert.equal(writes, prior);
-            assert.equal(instance.visible, show);
-            assert.equal(instance.castShadow, distance < 29);
-            assert.equal(rock.visible, show);
-            assert.equal(
-              rock.light,
-              show ? (distance < 29 ? light : null) : undefined,
-            );
-            assert.equal(
-              paving.visible,
-              distance < (soft ? 88 : 155) && -distance < (rear ? 320 : 176),
-            );
-            assert.equal(paving.castShadow, true);
-            for (const mesh of [wall, slate]) {
-              assert.equal(
-                mesh.visible,
-                distance < (soft ? 175 : 320) &&
-                  !(s < 960 && start < 960 && backdrop),
-              );
-              assert.equal(mesh.castShadow, distance < 52 && -distance < 212);
-            }
+        for (const offset of [-0.01, 0, 0.01]) {
+          const s = start - ahead + offset;
+          const distance = start - s;
+          const show =
+            distance < (soft ? 95 : 210) && -distance < (rear ? 320 : 170);
+          rock.light = undefined;
+          const prior = writes;
+          const changed =
+            instance.visible !== show || instance.castShadow !== distance < 29;
+          update(s, rear, camera, light);
+          frames++;
+          if (!changed) assert.equal(writes, prior);
+          assert.equal(instance.visible, show);
+          assert.equal(instance.castShadow, distance < 29);
+          assert.equal(rock.visible, show);
+          assert.equal(
+            rock.light,
+            show ? (distance < 29 ? light : null) : undefined,
+          );
+          assert.equal(
+            paving.visible,
+            distance < (soft ? 88 : 155) && -distance < (rear ? 320 : 176),
+          );
+          assert.equal(paving.castShadow, true);
+          for (const mesh of [wall, slate]) {
+            assert.equal(mesh.visible, distance < (soft ? 175 : 320));
+            assert.equal(mesh.castShadow, distance < 52 && -distance < 212);
           }
+        }
     assert.equal(fans, frames);
     assert.equal(plants, frames);
   }
 }
-console.log(
-  "Section visibility passed forward, rear, shadow and panorama transitions.",
-);
+console.log("Section visibility passed forward, rear and shadow transitions.");

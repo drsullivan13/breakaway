@@ -298,7 +298,7 @@ function motionMask(material, name, alpha) {
   };
 }
 
-// One display-space pass. Keep the rider sharp and restrict speed streaks to the edges.
+// One display-space pass. Keep the rider sharp and restrict motion to the passing road at the bottom.
 export function lens(renderer, soft) {
   if (soft) {
     renderer.domElement.style.filter = "contrast(1.04) saturate(1.06)";
@@ -327,9 +327,10 @@ export function lens(renderer, soft) {
  vec2 r=st-vec2(.5,.54);
  vec4 centre=texture2D(frame,st);
  vec3 c=centre.rgb;
- float outer=smoothstep(.2,.6,length(r))*smoothstep(.1,.34,abs(r.x));
+ // Leave the horizon, roadside and spectators sharp at every speed.
+ float outer=(1.-smoothstep(.06,.28,st.y))*smoothstep(.1,.34,abs(r.x));
  float motion=clamp(5.*centre.a-4.,0.,1.);
- vec2 offset=outer*speed*motion*clamp(flow.xy+(st-.5)*flow.z,vec2(-.55),vec2(.55))*.016;
+ vec2 offset=outer*speed*motion*clamp(flow.xy+(st-.5)*flow.z,vec2(-.55),vec2(.55))*.004;
  if(dot(offset,offset)>.00015*.00015){
   c=(c*2.+scenery(st+offset,c)+scenery(st-offset,c)
      +scenery(st+offset*2.,c)+scenery(st-offset*2.,c))/6.;

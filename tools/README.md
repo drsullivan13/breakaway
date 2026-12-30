@@ -2,8 +2,6 @@
 
 Run `npm run build` from the repository root. [build.mjs](build.mjs) generates all required packs, mipmaps and browser modules. Run `npm run compact` with ImageMagick to refresh Performance photos after changing their originals.
 
-For new D618 photos, keep the source URLs in [the credits](../public/d618/credits.txt) in sync with [the camera stations](../src/render/terrain/panorama.js). Run `node tools/route-textures.mjs` and `npm run compact`.
-
 Run the terrain and foliage tools from the repository root after building. Source surveys live in `assets/source/`, stage data in `assets/stage/`, and full-size textures in `assets/textures/`. Ridge, valley and roadside photos live in `public/`.
 
 ## Roadside assets
@@ -41,7 +39,7 @@ node_modules/basisu/bin/linux/x64/basisu -ktx2 -mipmap -resample 1248 1248 -q 22
 
 ## D618 photographic textures
 
-The game includes 17 full-size roadside photos and their Performance copies. To rebuild them from the licensed originals, run `node tools/route-textures.mjs` from the game directory. This requires curl and FFmpeg with libwebp. An optional argument names an existing directory containing the original JPEGs named by station. The bake uses a 2560 × 1472 angular window starting 544 rows down. The second sequence joins the two sides of the equirectangular seam before scaling. Keep the attribution and share-alike terms in public/d618/credits.txt with all derived views.
+The repository retains 17 roadside reference photos and their compact copies. The build excludes these images from deployment. To rebuild them from the licensed originals, run `node tools/route-textures.mjs` from the game directory. This requires curl and FFmpeg with libwebp. An optional argument names an existing directory containing the original JPEGs named by station. The bake uses a 2560 × 1472 angular window starting 544 rows down. The second sequence joins the two sides of the equirectangular seam before scaling. Keep the attribution and share-alike terms in public/d618/credits.txt with all derived views.
 
 If the 3D village or tree placement changes, run `node tools/canopy.mjs` from the game directory to refresh baked shade and then run `npm run build` and `node tests/world/canopy-test.mjs`.
 

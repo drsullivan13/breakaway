@@ -29,7 +29,8 @@ for (let tile = 0; tile < data.length; tile += 2403) {
   }
 }
 assert(boundaries > 1000);
-let trees = 0;
+const { clearSlope } = await import("../../src/render/terrain/hillside.js");
+let trees = 0, village = 0;
 for (let s = 0; s < 65000; s += 4)
   for (let side of [-1, 1]) {
     const tree = treeAt(s, side, height);
@@ -37,8 +38,13 @@ for (let s = 0; s < 65000; s += 4)
     assert(Number.isFinite(tree.y));
     assert(Math.abs(height(tree.x, tree.z) - tree.y - 0.9) < 1e-6);
     assert.deepEqual(treeAt(s, side, height), tree);
+    if (s < 460) {
+      assert(clearSlope(tree.x, tree.z, 5));
+      village++;
+    }
     trees++;
   }
+assert(village > 0 && village <= 115);
 assert(trees > 5000);
 for (const limit of [2048, 4096]) {
   const w = canopyWindow(bits, limit);

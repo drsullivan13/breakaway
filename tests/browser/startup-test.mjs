@@ -99,7 +99,7 @@ try {
       assert.equal(stats.resources.filter((t) => t.path === pack).length, 1, pack);
       assert(!stats.resources.some((t) => t.path === name + ".bin"));
     }
-    assert(stats.resources.some((t) => t.path === "compact/d618/0.webp"));
+    assert(!stats.resources.some((t) => t.path.includes("d618/")));
     for (const name of [
       "sky",
       "france",

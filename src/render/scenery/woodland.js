@@ -1,3 +1,4 @@
+import { clearSlope } from "../terrain/hillside.js";
 import { clearTree } from "../../stage/road-clearance.js";
 import { at, direction, section, verge } from "../../race.js";
 
@@ -10,19 +11,22 @@ export const cols = 96,
 // The game and the offline shadow bake must agree even when other roadside
 // props change. Use a separate repeatable sequence per roadside station.
 export function treeAt(s, side, surface) {
+  // Stagger the town trees behind the barriers, with space for buildings
+  // and spectators. Share the placement with the offline canopy bake.
+  const town = s < 460;
   const id = section(s),
-    cover = verge[id + (side > 0 ? 2 : 0)];
-  if (s < 460 || s >= 65000 || cover < 2) return;
+    cover = town ? 3 : verge[id + (side > 0 ? 2 : 0)];
+  if (s >= 65000 || cover < 2 || (town && s % 8 !== (side < 0 ? 0 : 4))) return;
   let seed = (Math.imul(s + side, 0x9e3779b1) ^ 0xab1dd373) >>> 0;
   const rand = () =>
     (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
-  if (verge[id + 5] === 1 && rand() > 0.3) return;
+  if (!town && verge[id + 5] === 1 && rand() > 0.3) return;
   const station = s + (rand() - 0.5) * 3.1;
   const course = direction(station),
-    offset = side * (6.65 + rand() * 7.5);
+    offset = side * (town ? 14 + rand() * 14 : 6.65 + rand() * 7.5);
   const x = at(station, 0) + offset * Math.cos(course);
   const z = at(station, 1) - offset * Math.sin(course);
-  if (!clearTree(station, x, z)) return;
+  if (town ? !clearSlope(x, z, 5) : !clearTree(station, x, z)) return;
   const kind =
     cover === 4
       ? Math.floor(rand() * 2)

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { serveModule, launchBrowser, trackErrors } from "../helpers/browser.mjs";
 
-// Two identical stripes near opposite edges. Only the left one moves
+// Two identical stripes near opposite edges. Only the right one moves
 // with the camera. Read the finished frame, including antialiasing.
 const browser = await launchBrowser();
 try {
@@ -38,7 +38,7 @@ try {
       stripe.scale.setScalar(0.25);
       scene.add(stripe);
     }
-    window.shot = (speed, distance = 8, background = 0.8, aligned = false) => {
+    window.shot = (speed, distance = 8, background = 0.8, aligned = false, y = 4) => {
       renderer.setClearAlpha(background);
       // Keep the stripe exactly four pixels wide as its depth changes.
       const stripe = scene.children[1];
@@ -50,27 +50,31 @@ try {
       const rearward = stripe.position.clone().normalize().negate();
       finish(speed, aligned ? camera.projectionMatrix : null, rearward);
       const row = new Uint8Array(512 * 4);
-      gl.readPixels(0, 32, 512, 1, gl.RGBA, gl.UNSIGNED_BYTE, row);
+      gl.readPixels(0, y, 512, 1, gl.RGBA, gl.UNSIGNED_BYTE, row);
       if (gl.getError() !== gl.NO_ERROR) throw Error("GL read failed");
       if (!row.every((value, i) => i % 4 !== 3 || value === 255))
         throw Error("Rider mask leaked into display alpha");
       return Array.from(row.filter((_, i) => i % 4 === 0));
     };
   });
+  for (const y of [20, 32, 52]) {
+    const edge = speed => page.evaluate(([v, y]) => window.shot(v, 8, 1, false, y), [speed, y]);
+    assert.deepEqual(await edge(1), await edge(0), "horizon and roadside stay sharp");
+  }
   const still = await page.evaluate(() => window.shot(0));
   const fast = await page.evaluate(() => window.shot(1));
   assert.deepEqual(errors, []);
-  assert(still[24] > 100 && still[488] > 100);
+  assert(still[24] > 100 && still[486] > 100);
   assert.deepEqual(fast.slice(0, 64), still.slice(0, 64));
-  assert(fast[488] < still[488] - 30);
-  assert.equal(fast[484], still[484], "sky stays sharp next to a near object");
+  assert(fast[486] < still[486] - 10);
+  assert.equal(fast[485], still[485], "sky stays sharp next to a near object");
   const aligned = await page.evaluate(() => window.shot(1, 8, 0.8, true));
   assert.deepEqual(aligned, still);
   const foreground = await page.evaluate(() => window.shot(1, 8, 1));
-  assert(foreground[484] > still[484] + 10);
+  assert(foreground[485] > still[485] + 10);
   const middle = await page.evaluate(() => window.shot(1, 24));
   const far = await page.evaluate(() => window.shot(1, 240));
-  assert(middle[488] > fast[488] && middle[488] < still[488]);
+  assert(middle[486] > fast[486] && middle[486] < still[486]);
   assert.deepEqual(far, still);
   assert.deepEqual(errors, []);
   await page.emulateMedia({ reducedMotion: "reduce" });
