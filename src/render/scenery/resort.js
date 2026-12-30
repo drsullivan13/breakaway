@@ -116,7 +116,7 @@ export function resort(batch, base, asphalt, grass, soft) {
         radius * Math.sin(a),
         2.7,
         h,
-        1,
+        2.7,
         0,
         a + j * Math.PI * 0.5,
       );
@@ -131,7 +131,7 @@ export function resort(batch, base, asphalt, grass, soft) {
         2 * Math.sin(a),
         3.8,
         5.7,
-        1,
+        3.8,
         0,
         a + j * Math.PI * 0.5,
       );

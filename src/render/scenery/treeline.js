@@ -244,9 +244,47 @@ export function crownMaterial(map, low) {
   return mat;
 }
 
-// The roadside fallback uses a whole-tree atlas. Shade both crossed
-// planes by world position so the same side of the tree faces the sun.
-// Reuse the vertical colour ramp and the four vertices already in the mesh.
+// Distant groves only need the rectangle, independent of the shape of
+// the nearby crown. Keep the same padding for both levels of detail.
+const treeEdges = [0, 0.208, 0.472, 0.697, 1];
+export const leafRects = treeEdges.slice(1).map((right, i) => [
+  treeEdges[i] + 0.009, right - 0.009,
+]);
+
+// Fold the atlas around a protruding crown. The trunk stays on its survey
+// point. Trim transparent corners to reduce alpha-tested overdraw.
+export function leafShell(kind) {
+  const [left, right] = leafRects[kind];
+  const fir = kind < 2;
+  const pos = [], uv = [], color = [], indices = [];
+  const foot = fir ? 0 : 0.34;
+  const waist = fir ? 0 : 0.27;
+  const points = [
+    [0.48, 0.61, 0.26, 0.89],
+    [foot, 0, 0, 0.31], [1 - foot, 0, 0, 0.31],
+    [1, waist, -0.06, 0.43], [1, 0.84, 0.02, 0.81],
+    [0.84, 1, 0.04, 1.08], [0.21, 1, -0.04, 0.98],
+    [0, 0.82, -0.08, 0.83], [0, waist, 0.03, 0.41],
+  ];
+  if (fir) {
+    points.pop();
+    points.splice(3, 1);
+  }
+  for (const [x, y, depth, light] of points) {
+    pos.push(x - 0.5, y - 0.5, depth);
+    uv.push(left + (right - left) * x, y);
+    color.push(light, light, light * (1.3 - 0.31 * y));
+  }
+  for (let i = 1; i < points.length; i++)
+    indices.push(0, i, i + 1 === points.length ? 1 : i + 1);
+  const g = new T.BufferGeometry();
+  g.setAttribute("position", new T.Float32BufferAttribute(pos, 3));
+  g.setAttribute("uv", new T.Float32BufferAttribute(uv, 2));
+  g.setAttribute("color", new T.Float32BufferAttribute(color, 3));
+  g.setIndex(indices);
+  return g;
+}
+
 export function roadsideLeafLight(material) {
   material.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader.replace(
@@ -254,7 +292,8 @@ export function roadsideLeafLight(material) {
       `#include <color_vertex>
       #ifdef USE_INSTANCING
         vec2 across = normalize(instanceMatrix[0].xz);
-        float sun = dot(across,vec2(-.819,.573))*position.x;
+        vec2 radial = across*position.x + normalize(instanceMatrix[2].xz)*position.z;
+        float sun = dot(radial,vec2(-.819,.573));
         float standTint = fract(dot(instanceMatrix[3].xz,vec2(.083,.031)))-.5;
         float top = uv.y;
         vColor.rgb *= mix(vec3(.52,.67,.96),vec3(.99,1.02,.94),top)
@@ -263,6 +302,42 @@ export function roadsideLeafLight(material) {
       #endif`,
     );
   };
+}
+
+// One crossed silhouette per surveyed tree, including village plots.
+// Rotate the upper ends around the trunk, keeping the root, atlas flip
+// and 12-index layout used by gardenWindow. The perpendicular axis costs
+// no extra trigonometry or temporary vectors.
+export function groveBuilder(sun) {
+  const positions = [], indices = [], uv = [], colors = [];
+  const horizontal = Math.hypot(sun[0], sun[2]);
+  function add(x, y, z, radius, height, angle, kind, flip, light, twist, sign = 1) {
+    const edges = leafRects[kind];
+    let dx = radius * Math.cos(angle), dz = radius * Math.sin(angle);
+    for (let plane = 0; plane < 2; plane++) {
+      const first = positions.length / 3;
+      const exposure = (dx * sun[0] + dz * sun[2]) / (radius * horizontal);
+      for (let j = 0; j < 4; j++) {
+        const side = j % 2 ? 1 : -1;
+        const curl = j < 2 ? twist * side : 0;
+        positions.push(x + dx * side - dz * curl, y + (j < 2 ? height : 0),
+          z + dz * side + dx * curl);
+        uv.push(edges[(j & 1) ^ flip], j < 2 ? 1 : 0);
+        const intensity = (j < 2 ? 1 : 0.27) * light;
+        const sunlit = exposure * side * (j < 2 ? 1 : 0.25);
+        colors.push(
+          (0.85 + 0.44 * sunlit) * intensity,
+          (1 + 0.32 * sunlit) * intensity,
+          (0.92 + 0.09 * sunlit) * intensity,
+        );
+      }
+      indices.push(first, first + 2, first + 1, first + 1, first + 2, first + 3);
+      const next = -dz * sign;
+      dz = dx * sign;
+      dx = next;
+    }
+  }
+  return { add, positions, indices, uv, colors };
 }
 
 // Every grove quad has two vertices per row. Thin out the cropped sides

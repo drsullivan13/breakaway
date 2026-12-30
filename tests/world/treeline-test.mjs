@@ -1,5 +1,5 @@
 import { ShaderLib } from "three";
-import { crown, crownMaterial, roadsideLeafLight } from "../../src/render/scenery/treeline.js";
+import { crown, crownMaterial, groveBuilder, leafRects, leafShell, roadsideLeafLight } from "../../src/render/scenery/treeline.js";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
@@ -9,6 +9,54 @@ const cardShader = { ...ShaderLib.basic };
 card.onBeforeCompile(cardShader);
 assert(cardShader.vertexShader.includes("vec2 across"));
 assert.equal(cardShader.fragmentShader, ShaderLib.basic.fragmentShader);
+
+// The folded silhouette and the shadow bake share the same UV bounds.
+// Sum projected triangle areas to catch flipped faces and excess fill.
+for (let kind = 0; kind < 4; kind++) {
+  const g = leafShell(kind);
+  const { position, uv, color } = g.attributes;
+  const [lo, hi] = leafRects[kind];
+  assert.equal(position.count, color.count);
+  assert(g.index.count <= 8 * 3);
+  assert(position.getZ(0) > 0.2);
+  for (let i = 0; i < position.count; i++) {
+    const u = (uv.getX(i) - lo) / (hi - lo);
+    assert(Math.abs(u - position.getX(i) - 0.5) < 1e-6);
+    assert(Math.abs(uv.getY(i) - position.getY(i) - 0.5) < 1e-6);
+    if (uv.getY(i) === 0) assert.equal(position.getZ(i), 0);
+  }
+  let area = 0;
+  for (let i = 0; i < g.index.count; i += 3) {
+    const [a, b, c] = g.index.array.subarray(i, i + 3);
+    const x = (j) => position.getX(j) - position.getX(a);
+    const y = (j) => position.getY(j) - position.getY(a);
+    const face = (x(b) * y(c) - x(c) * y(b)) / 2;
+    assert(face > 0);
+    area += face;
+  }
+  assert(area > 0.8 && area < (kind < 2 ? 1 : 0.9));
+}
+
+// Compare the compact perpendicular axis against the survey convention.
+for (const sign of [-1, 1]) {
+  const grove = groveBuilder([-20, 15, 14]);
+  for (let i = 0; i < 32; i++) {
+    const turn = sign * i * 0.13;
+    grove.add(15, 100, 8, 3, 7, turn, i % 4, i % 2 === 1, 0.9, 0.25, sign);
+    for (let j = 0; j < 2; j++) {
+      const theta = turn + sign * j * Math.PI / 2;
+      const k = i * 8 + j * 4;
+      const base = (k + 3) * 3;
+      assert(Math.abs(grove.positions[base] - 15 - 3 * Math.cos(theta)) < 1e-6);
+      assert(Math.abs(grove.positions[base + 2] - 8 - 3 * Math.sin(theta)) < 1e-6);
+      assert.equal(grove.uv[k * 2], leafRects[i % 4][i % 2]);
+      assert.equal(grove.positions[k * 3 + 1], 107);
+    }
+    assert.equal(grove.indices.length, (i + 1) * 12);
+    assert(grove.indices.slice(-12).every((v) => v >= i * 8 && v < i * 8 + 8));
+  }
+  assert(grove.colors.every((v) => v > 0 && Number.isFinite(v)));
+}
 
 const tex = readFileSync("dist/branches.ktx2");
 assert.equal(tex.readUInt32LE(20), 1024);

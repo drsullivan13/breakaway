@@ -1,20 +1,16 @@
 import { loadPavement } from "./road/road-surface.js";
 import { knitLayer, insignia } from "./riders/racewear.js";
-import { crown, crownMaterial, roadsideLeafLight } from "./scenery/treeline.js";
+import { crown, crownMaterial, leafShell, roadsideLeafLight } from "./scenery/treeline.js";
 import { villageWall } from "./scenery/wall.js";
 import { slates, pavingMaterial } from "./scenery/village.js";
-import { treeEdges } from "./scenery/woodland.js";
 import { fabricNormals, jerseyShell, sleeveSheet } from "./riders/tailoring.js";
 import { meadowMaterial } from "./road/roadside.js";
 import * as T from "three";
 
 import { KTX2Loader } from "three/examples/jsm/loaders/KTX2Loader.js";
 export const materials = {};
-function plane(g, key, material, lo = 0, hi = 1) {
-  const p = new T.PlaneGeometry();
-  let uv = p.attributes.uv;
-  for (let i = 0; i < uv.count; i++) uv.setX(i, lo + (hi - lo) * uv.getX(i));
-  g[key] = p;
+function plane(g, key, material) {
+  g[key] = new T.PlaneGeometry();
   materials[key] = material;
 }
 import { raceNumbers } from "./riders/race-numbers.js";
@@ -267,16 +263,9 @@ export async function assets(renderer, g, road, low) {
     }
   }
   roadsideLeafLight(mat);
-  const edges = treeEdges;
   for (let i = 0; i < 4; i++) {
-    plane(g, "leaf" + i, mat, edges[i] + 0.009, edges[i + 1] - 0.009);
-    g["leaf" + i].setAttribute(
-      "color",
-      new T.Float32BufferAttribute(
-        [0.98, 1, 0.98, 1, 1, 0.98, 0.32, 0.39, 0.45, 0.34, 0.4, 0.46],
-        3,
-      ),
-    );
+    g["leaf" + i] = leafShell(i);
+    materials["leaf" + i] = mat;
   }
   plane(
     g,

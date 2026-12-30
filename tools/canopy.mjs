@@ -1,3 +1,4 @@
+import { leafRects } from "../src/render/scenery/treeline.js";
 import { gardenTrees } from "../src/render/scenery/gardens.js";
 import { shadeVillage } from "./building-shade.mjs";
 import fs from "node:fs";
@@ -6,7 +7,6 @@ import { gzipSync } from "node:zlib";
 import "./node-stage.mjs";
 const {
   treeAt,
-  treeEdges,
   sunVector,
   terrainHeight,
   cols,
@@ -88,8 +88,7 @@ function addPlanes(t) {
       v = -Math.sin(theta);
     const det = sx * v - sz * u;
     if (Math.abs(det) < 0.03) continue;
-    const lo = treeEdges[t.kind] + 0.009,
-      hi = treeEdges[t.kind + 1] - 0.009;
+    const [lo, hi] = leafRects[t.kind];
     planes.push({
       ...t,
       u,

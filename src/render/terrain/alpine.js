@@ -98,31 +98,43 @@ vec3 woodLight(vec2 m,float h,float up,float depth,float storm,vec3 aerial){
   crowns*=vec3(1.+.64*group,1.+.22*group,1.-.54*group);
   return mix(vec3(1.),crowns,mask*trees*(storm>.5?.52:1.));
 }
-vec3 pastureLight(vec2 m,float h,float up,float warp,float depth,float storm,vec3 aerial){
-  float mask=smoothstep(1320.,1610.,h)*smoothstep(17.,85.,depth)*(1.-smoothstep(2050.,3550.,depth));
-  if(mask<=0. || storm>1.5)return vec3(1.);
+vec3 pastureLight(vec2 m,float h,float up,float warp,float depth,float storm,vec3 aerial,float cliffBand){
+  float mask=smoothstep(1320.,1610.,h)*smoothstep(17.,85.,depth)*(1.-smoothstep(2800.,4600.,depth));
   vec2 p=m+vec2(.09,-.08)*h;
-  vec2 broad=texture2D(pastureMap,p/226.,-.5).rg-.502;
-  vec2 fine=texture2D(pastureMap,(mat2(.8,-.6,.6,.8)*p+vec2(14.,-18.)*warp)/61.,-.42).rg-.502;
+  mat2 turn=mat2(.8,-.6,.6,.8);
+  #ifdef FAST_TERRAIN
+    // Both rock projections have already been filtered by cliffLight.
+    // Reuse their contrast instead of reading a third fracture scan.
+    if(mask<=0. || storm>1.5)return vec3(1.);
+    vec2 broad=texture2D(pastureMap,p/418.,-.42).rg-.502;
+    vec2 fine=texture2D(pastureMap,(turn*p+vec2(8.,-11.)*warp)/103.,-.32).rg-.502;
+    float fracture=.52*(cliffBand-1.);
+  #else
+    // Take gradients before divergent land-cover tests. The camera only
+    // chooses the mip, never the scale or location of a terrain feature.
+    vec2 bed=mat2(.83,.56,-.56,.83)*m;
+    vec2 strata=vec2(bed.x+.12*h,-h+.17*bed.y+.065*bed.x)/vec2(301.,153.);
+    vec2 dx=dFdx(p),dy=dFdy(p);
+    vec2 sx=dFdx(strata),sy=dFdy(strata);
+    if(mask<=0. || storm>1.5)return vec3(1.);
+    vec2 broad=textureGrad(pastureMap,p/418.,dx*(.75/418.),dy*(.75/418.)).rg-.502;
+    vec2 fine=textureGrad(pastureMap,(turn*p+vec2(8.,-11.)*warp)/103.,turn*dx*(.80/103.),turn*dy*(.80/103.)).rg-.502;
+    float fracture=textureGrad(cragMap,strata,sx*.75,sy*.75).r-.502;
+  #endif
   float green=(aerial.g-aerial.b)/max(.04,aerial.g);
   float turf=smoothstep(.04,.4,green+.14*broad.r+.13*fine.r)
             *smoothstep(.58,.91,up+.08*broad.g);
-  // Exposed bedding breaks through the grass in bands. Sample the
-  // existing fracture scan in a vertical plane so grazing views retain
-  // detail even when the overhead survey covers only a few pixels.
-  vec2 strata=mat2(.83,.56,-.56,.83)*m+vec2(.12,-.18)*h;
-  float fracture=texture2D(cragMap,strata/vec2(169.,105.),-.42).r-.502;
   float exposure=smoothstep(.035,.34,1.-up+.42*broad.g-.25*broad.r+.32*fracture);
   float rock=exposure*smoothstep(-.17,.15,fracture+.43*fine.g);
   float dry=smoothstep(-.12,.21,broad.r+.42*fine.r-.31*broad.g);
   // Cooler, darker grass follows drainage lines. Keep exposed scree
   // pale against the pasture instead of tinting the whole slope yellow.
   float drainage=smoothstep(-.06,.24,-broad.g-.55*fine.g-.32*fracture);
-  vec3 grass=mix(vec3(.41,.78,.49),vec3(1.09,1.05,.68),dry);
+  vec3 grass=mix(vec3(.51,.74,.62),vec3(.99,.95,.77),dry);
   grass*=mix(vec3(1.),vec3(.54,.72,.81),drainage);
   float light=mix(1.32*broad.g+1.14*fine.g,.91*broad.r+1.15*fine.r,turf);
   vec3 tint=mix(vec3(.85,.86,.89),grass,turf);
-  tint=mix(tint,vec3(1.28,1.03,1.56),.91*rock);
+  tint=mix(tint,vec3(1.04,.98,1.22),.91*rock);
   light+=exposure*clamp(1.52*fracture+.66*fine.g,-.58,.65);
   return mix(vec3(1.),tint*clamp(1.+light,.27,2.05),mask*(storm>.5?.56:1.));
 }
@@ -138,17 +150,28 @@ float cliffLight(vec2 m,float h,vec3 normal,float warp,float storm){
   w/=max(.0001,w.x+w.y+w.z);
   // Keep the two vertical strata at different scales. A small offset
   // breaks up repeats without folding seams back across themselves.
-  vec2 a=vec2(u.x,-h+.17*u.x)/vec2(214.,177.);
-  vec2 b=vec2(u.y,-h-.12*u.y)/vec2(273.,199.);
-  vec2 c=mat2(.6,-.8,.8,.6)*m/237.;
-  vec2 d=vec2(.38,-.25)*warp;
-  float wallA=texture2D(cragMap,a+d,-.32).r;
-  float wallB=texture2D(cragMap,b-d,-.32).r;
-  float shelf=texture2D(cragMap,c+.5*d,-.32).r;
+  vec2 a=vec2(u.x,-h+.17*u.x)/vec2(325.,217.);
+  vec2 b=vec2(u.y,-h-.12*u.y)/vec2(397.,250.);
+  #ifdef FAST_TERRAIN
+    // The Performance material already samples the overhead rock field.
+    // Reuse it for shelves and keep the two vertical scans on steep faces.
+    float shelf=.502+clamp(4.*warp,-.35,.35);
+    float wallA=texture2D(cragMap,a,-.32).r;
+    float wallB=texture2D(cragMap,b,-.32).r;
+  #else
+  vec2 c=mat2(.6,-.8,.8,.6)*m/311.;
+  // Filter the projected footprint before perturbing it. The offset comes
+  // from a different scan whose derivatives can erase entire rock bands.
+  vec2 d=vec2(.20,-.14)*warp;
+  const float bias=exp2(-.32);
+  float wallA=textureGrad(cragMap,a+d,dFdx(a)*bias,dFdy(a)*bias).r;
+  float wallB=textureGrad(cragMap,b-d,dFdx(b)*bias,dFdy(b)*bias).r;
+  float shelf=textureGrad(cragMap,c+.5*d,dFdx(c)*bias,dFdy(c)*bias).r;
+  #endif
   float cracks=dot(w,vec3(wallA,wallB,shelf))-.502;
   float rock=1.-smoothstep(.57,.95,normal.y+warp*.42);
   float exposed=smoothstep(1450.,2050.,h)*(1.-step(.5,storm));
-  float strength=mix(.24,1.65,rock)*mix(1.,.48,step(.5,storm))*(1.+.38*exposed);
+  float strength=mix(.32,1.92,rock)*mix(1.,.48,step(.5,storm))*(1.+.38*exposed);
   return clamp(1.+strength*cracks,.38,1.68);
 }
 

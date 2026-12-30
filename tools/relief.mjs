@@ -55,8 +55,9 @@ for (let y = 0; y < h; y++)
     // correction on bright faces to leave headroom for sunlit rock.
     const detail = spur(x, y, a);
     const energy = light + detail * light * (1 - light / 1.6);
-    // Seven bits keep the residuals compact. Filtering restores smooth
-    // gradients between survey samples at the original irradiance scale.
-    result[y * w + x] = 2 * Math.round(127 * clamp(energy / 1.6));
+    // Keep one-code steps in dark gullies where a change in irradiance
+    // is most visible. Sunlit slopes retain the compact two-code steps.
+    const value = 254 * clamp(energy / 1.6);
+    result[y * w + x] = value < 84 ? Math.round(value) : 2 * Math.round(value / 2);
   }
 writeFileSync("assets/stage/relief.bin", result);

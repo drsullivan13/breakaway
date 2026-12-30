@@ -29,7 +29,7 @@ import { setKitIndex, setTrim, setRiderColor } from "./render/riders/rider-color
 import { riderLight } from "./render/riders/rider-light.js";
 import { audienceMesh, crowdMaterial, railGroup } from "./render/scenery/spectators.js";
 import { frontGrid } from "./stage/start-grid.js";
-import { groveEdges } from "./render/scenery/treeline.js";
+import { groveEdges, groveBuilder } from "./render/scenery/treeline.js";
 import { sleeveRotation } from "./render/riders/tailoring.js";
 import { fabricFinish, limbFinish } from "./render/riders/racewear.js";
 import { armSurface } from "./render/riders/rider-arm.js";
@@ -892,11 +892,7 @@ function mesh(pos, indices, uv, mat, colors) {
 let groundAtBank, surface, grassLOD, dryRoad, dryGrass;
 // Static trees share one atlas draw per terrain tile. Each trunk is anchored to the local height field.
 function woodland(pts = [], ox, oz, gardens = []) {
-  const positions = [],
-    indices = [],
-    uv = [],
-    colors = [];
-  const sunLength = Math.hypot(sunVector[0], sunVector[2]);
+  const { add, positions, indices, uv, colors } = groveBuilder(sunVector);
   for (let i = 0; i < pts.length; i += soft ? 6 : 3) {
     let x = ox + pts[i],
       z = oz + pts[i + 1],
@@ -907,64 +903,13 @@ function woodland(pts = [], ox, oz, gardens = []) {
     const variation = (seed * 73.63) % 1;
     let h = 11 + variation * 10,
       w = h * ((variant < 2 ? 0.235 : 0.31) + 0.1 * ((seed * 149.73) % 1));
-    let edges = geo["leaf" + variant].attributes.uv;
-    for (let angle of [seed * 3, seed * 3 + 1.571]) {
-      let dx = w * Math.cos(angle),
-        dz = w * Math.sin(angle),
-        first = positions.length / 3;
-      // Bake one continuous light gradient across both crossing crowns.
-      const exposure = (dx * sunVector[0] + dz * sunVector[2]) / (w * sunLength);
-      for (let j = 0; j < 4; j++) {
-        let side = j % 2 ? 1 : -1;
-        positions.push(x + dx * side, y + (j < 2 ? h : 0), z + dz * side);
-        uv.push(edges.getX(variation < 0.5 ? j ^ 1 : j), edges.getY(j));
-        let intensity = (j < 2 ? 0.84 : 0.23) * (0.73 + seed * 0.27);
-        const sunlit = exposure * side * (j < 2 ? 1 : 0.25);
-        colors.push(
-          (0.85 + 0.32 * sunlit) * intensity,
-          (1 + 0.23 * sunlit) * intensity,
-          (0.92 + 0.08 * sunlit) * intensity,
-        );
-      }
-      indices.push(
-        first,
-        first + 2,
-        first + 1,
-        first + 1,
-        first + 2,
-        first + 3,
-      );
-    }
+    add(x, y, z, w, h, seed * 3, variant, variation < 0.5,
+      (0.73 + seed * 0.27) * 0.84, (variation - 0.5) * 0.62);
   }
-  // Keep the surveyed village trees in the existing woodland batch.
-  // The signed axis and atlas flip also drive the offline shadow bake.
-  for (const t of gardens) {
-    const edges = geo["leaf" + t.kind].attributes.uv;
-    for (const theta of [t.turn, t.turn + Math.PI / 2]) {
-      const dx = Math.cos(theta) * t.width * 0.5,
-        dz = -Math.sin(theta) * t.width * 0.5;
-      const first = positions.length / 3;
-      for (let j = 0; j < 4; j++) {
-        const side = j % 2 ? 1 : -1;
-        positions.push(
-          t.x + dx * side,
-          t.y + (j < 2 ? t.height : 0),
-          t.z + dz * side,
-        );
-        uv.push(edges.getX(t.flip < 0 ? j ^ 1 : j), edges.getY(j));
-        const value = t.light * (j < 2 ? 1 : 0.27);
-        colors.push(0.98 * value, 1.06 * value, 0.84 * value);
-      }
-      indices.push(
-        first,
-        first + 2,
-        first + 1,
-        first + 1,
-        first + 2,
-        first + 3,
-      );
-    }
-  }
+  // The garden survey measures angles clockwise and stores full widths.
+  for (const t of gardens)
+    add(t.x, t.y, t.z, t.width * 0.5, t.height, -t.turn, t.kind,
+      t.flip < 0, t.light, (t.light - 0.92) * 1.8, -1);
   return mesh(positions, indices, uv, materials.grove, colors);
 }
 async function localTerrain(scene, canopy, volume) {
@@ -1151,8 +1096,9 @@ async function mountains(scene, baseMaps, volume) {
       tone*=mix(1.,relief,.49+.12*ridgeDetail);
       float cliff=1.-smoothstep(.64,.91,incline+.48*(fine-.078));
       if(mountainWeather<1.5)tone=mix(tone,vec3(.18,.176,.165)*relief,cliff*.43);
-      tone*=mix(1.,cliffLight(metres,rockHeight,surveyNormal,field-.074,mountainWeather),smoothstep(28.,185.,vFogDepth));
-      tone*=pastureLight(metres,rockHeight,incline,field-.074,vFogDepth,mountainWeather,sampleColor);
+      float band=cliffLight(metres,rockHeight,surveyNormal,field-.074,mountainWeather);
+      tone*=mix(1.,band,smoothstep(28.,185.,vFogDepth));
+      tone*=pastureLight(metres,rockHeight,incline,field-.074,vFogDepth,mountainWeather,sampleColor,band);
       tone*=woodLight(metres,rockHeight,incline,vFogDepth,mountainWeather,sampleColor);
       if(mountainWeather>1.5)tone=mix(tone,snow.rgb*(.94+.06*relief),snow.a);
       vec3 irradiance=alpineLight(uv,mountainWeather);
@@ -1755,8 +1701,8 @@ function* segment(n) {
           const width = 9 + 4 * brush;
           const turn = 0.85 + Math.sin(s * 0.26) * 0.45;
           const species = s % 24 ? "leaf3" : "leaf2";
-          shape(species, 0xb0c7b7, offset, rise - 7, 0, width, 14, 1, 0, turn);
-          shape(species, 0x98adad, offset, rise - 7, 0, width, 14, 1, 0, turn + Math.PI / 2);
+          shape(species, 0xb0c7b7, offset, rise - 7, 0, width, 14, width, 0, turn);
+          shape(species, 0x98adad, offset, rise - 7, 0, width, 14, width, 0, turn + Math.PI / 2);
         }
         const top = 1.7 + 0.6 * Math.sin(s * 0.23) + 0.5 * Math.cos(s);
         // Interleave full crowns with the darker backdrop, keeping
@@ -1770,22 +1716,20 @@ function* segment(n) {
         } else {
           shape(
             s % 12 ? "leaf3" : "leaf2", 0xb6c8c4, -edge - depth, top - 5, -1,
-            8.8 + Math.sin(s), 10, 1, 0, 1.02 + 0.32 * Math.cos(s),
+            8.8 + Math.sin(s), 10, 8.8, 0, 1.02 + 0.32 * Math.cos(s),
           );
         }
-        shape(
-          "leaf3", 0xb8c5ae, -edge - 3.2, -1.26 + brush * 0.62, 0,
-          span * 1.22, 4.87, 1, 0, 1.15 + 0.28 * Math.sin(s),
-        );
+        // Leave gaps between the close shrubs. A continuous row hides
+        // both the deeper stand and the movement of the branch tips.
         if (geo.crown3 && s % 8 === 0) {
           shape(
-            "crown3", 0xbdcdad, -edge - 2.85, -1.68, -1.8,
-            span * 0.73, 2.48 + brush + 0.25 * Math.sin(s), span, 0, s,
+            "crown3", 0xbdcdad, -edge - 3.12, -1.44, -1.8,
+            span * 0.94, 3.02 + brush + 0.4 * Math.sin(s), span, 0, s,
           );
         } else {
           shape(
-            "leaf2", 0xb1bc9e, -edge - 2.3, -1.17, -1.95,
-            span * 0.83, 4.45 + brush, 1, 0, 0.99 + 0.24 * Math.sin(s),
+            s % 12 ? "leaf2" : "leaf3", 0xaac3ab, -edge - 3.65, -1.53, -0.9,
+            span * 0.98, 4.15 + brush, span, 0, 0.99 + 0.24 * Math.sin(s),
           );
         }
       }
@@ -1803,7 +1747,7 @@ function* segment(n) {
             shape("crown3", 0xb2c8b4, offset, bottom, 0, width, height, width, 0, s);
           } else {
             shape("leaf3", 0xacbcb5, offset, bottom + height / 2, 0,
-              width, height, 1, 0, 0.89 + 0.37 * Math.sin(s));
+              width, height, width, 0, 0.89 + 0.37 * Math.sin(s));
           }
         }
       }
@@ -1848,7 +1792,7 @@ function* segment(n) {
               0,
               width * flip,
               height,
-              1,
+              width,
               0,
               angle,
             );

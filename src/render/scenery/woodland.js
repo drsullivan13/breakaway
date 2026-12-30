@@ -1,7 +1,6 @@
 import { clearTree } from "../../stage/road-clearance.js";
 import { at, direction, section, verge } from "../../race.js";
 
-export const treeEdges = [0, 0.208, 0.472, 0.697, 1];
 export const sunVector = [-20, 15, 14];
 export const cols = 96,
   rows = 1024,

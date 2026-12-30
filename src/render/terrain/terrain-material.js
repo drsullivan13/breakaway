@@ -21,7 +21,7 @@ export function terrainMaterial(ortho, ridges, ground, rock) {
       surfaceMap: { value: ground?.map },
       weather: climate,
     },
-    defines: ground ? { NEAR_GROUND: 1 } : {},
+    defines: { FAST_TERRAIN: 1, ...(ground ? { NEAR_GROUND: 1 } : {}) },
     vertexShader:
       terrainFog +
       (ground ? "" : mountainBlend) +
@@ -96,8 +96,9 @@ export function terrainMaterial(ortho, ridges, ground, rock) {
     float cliff=1.-smoothstep(.56,.91,slope.y+.36*(crags-.074));
     c=mix(c,vec3(.18,.176,.165),cliff*.42*tint.z);
     c=c*mix(1.,textureLight,tint.z*.82)+tint.z*vec3(.005,.007,.01);
-    c*=mix(1.,cliffLight(m,slope.x,vec3(bankNormal.x,slope.y,bankNormal.y),crags-.074,weather),slope.z);
-    c*=pastureLight(m,slope.x,slope.y,crags-.074,slope.w,weather,c);
+    float band=cliffLight(m,slope.x,vec3(bankNormal.x,slope.y,bankNormal.y),crags-.074,weather);
+    c*=mix(1.,band,slope.z);
+    c*=pastureLight(m,slope.x,slope.y,crags-.074,slope.w,weather,c,band);
     vec3 lit=c*woodland*mix(vec3(1.),alpineLight(photo,weather),tint.z);
     vec3 ground=sqrt(mountainAir(lit*tint.r*tint.r,m,slope.x,slope.w,weather));
     if(weather>.5)ground*=.79;
